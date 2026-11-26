@@ -1,0 +1,28 @@
+{
+  "verifiedDate": "2026-11-26",
+  "target": "Local production build; not a measurement of the public deployment",
+  "runtime": "Official Playwright v1.65.1-noble browser binaries in Docker",
+  "profile": {
+    "device": "Pixel 5",
+    "cpuSlowdown": 4,
+    "downloadBytesPerSecond": 200000,
+    "uploadBytesPerSecond": 100000,
+    "latencyMs": 150,
+    "externalRequests": "blocked"
+  },
+  "metrics": {
+    "lcp": 3080,
+    "cls": 0,
+    "domReady": 1739.1999999997206,
+    "bytes": 225233,
+    "width": 393,
+    "contentWidth": 393
+  },
+  "limits": {
+    "lcpMs": 6000,
+    "cls": 0.1,
+    "resourceTransferBytes": 400000,
+    "horizontalOverflowPx": 1
+  },
+  "result": "passed"
+}

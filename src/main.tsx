@@ -9,6 +9,7 @@ import { registerPwaServiceWorker } from './lib/pwaRegistration.ts';
 import { reloadOnceForStaleChunk } from './lib/chunkRecovery.ts';
 import './index.css';
 import './styles/studio.css';
+import './styles/studio-components.css';
 import './styles/studio-responsive.css';
 
 // Auto-recuperación de "Failed to fetch dynamically imported module": pasa

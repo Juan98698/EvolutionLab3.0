@@ -264,6 +264,9 @@ export const TrainerDashboard: React.FC = () => {
 
   if (!profile) return null;
 
+  const attentionCount = Object.values(alertasClientes).filter(alerts => alerts.length > 0).length;
+  const attentionAthlete = clientes.find(client => alertasClientes[client.id]?.length > 0);
+
   return (
     <div style={{ background: 'transparent', minHeight: '100vh', color: 'white', paddingBottom: '60px' }}>
       {toastState.visible && (
@@ -287,10 +290,15 @@ export const TrainerDashboard: React.FC = () => {
       )}
 
       <div className="studio-page-heading">
-        <div><p className="studio-eyebrow">{profile.marca?.nombre_display || profile.nombre}</p><h1>Tu equipo, al día.</h1><p>Planificación y seguimiento, en un solo espacio.</p></div>
+        <div><p className="studio-eyebrow">{profile.marca?.nombre_display || profile.nombre}</p><h1>Tu equipo se mueve.</h1><p>Un siguiente paso para cada atleta.</p></div>
         <div><button className="btn btn-ghost" onClick={() => setIs1RMModalOpen(true)}>Calculadora 1RM</button><button className="btn btn-ghost studio-standalone-signout" onClick={handleLogout}>Salir</button></div>
       </div>
       <div className="studio-summary"><div><span>Atletas vinculados</span><strong>{clientes.length}</strong></div><div><span>Sesiones recientes</span><strong>{actividades.length}</strong></div><div><span>Seguimientos disponibles</span><strong>{Object.values(alertasClientes).filter(alerts => alerts.length > 0).length}</strong></div></div>
+      <section className={`studio-attention${attentionCount ? ' studio-attention--pending' : ''}`} aria-labelledby="studio-attention-title">
+        <span className="studio-attention-mark" aria-hidden="true">↗</span>
+        <div><h2 id="studio-attention-title">{attentionCount ? `${attentionCount} ${attentionCount === 1 ? 'atleta con seguimiento disponible' : 'atletas con seguimiento disponible'}` : 'Cada atleta, un siguiente paso.'}</h2><p>{attentionAthlete ? `Empieza por revisar el seguimiento de ${attentionAthlete.nombre}.` : 'Consulta las sesiones de tu equipo y acompaña su progreso.'}</p></div>
+        <button type="button" className="studio-text-button" onClick={() => setActiveSubTab('auditoria')}>Revisar seguimiento <span aria-hidden="true">→</span></button>
+      </section>
       <div className="studio-tabs" aria-label="Vistas del equipo"><button onClick={() => setActiveSubTab('atletas')} aria-pressed={activeSubTab === 'atletas'}>Atletas</button><button onClick={() => setActiveSubTab('auditoria')} aria-pressed={activeSubTab === 'auditoria'}>Auditoría / Sesiones</button></div>
       {/* Banner de Suscripción Sutil del Entrenador */}
       <div style={{

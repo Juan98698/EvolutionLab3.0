@@ -38,7 +38,7 @@ const TrainerClientsTab: React.FC<TrainerClientsTabProps> = (props) => {
       <div className="studio-client-list">{props.filteredClientes.map(athlete => <article key={athlete.id} className="studio-client-row" aria-label={`Atleta ${athlete.nombre}`}>
         <div className="studio-client-identity"><span className="studio-client-avatar" aria-hidden="true">{athlete.nombre.split(' ').map(word => word[0]).join('').slice(0, 2)}</span><div><h3>{athlete.nombre}</h3><p>{athlete.email}</p></div></div>
         <p className="studio-client-meta">{athlete.objetivo || 'Objetivo por definir'}<br />{athlete.modalidad === 'presencial' ? 'Presencial' : 'Remoto'}</p>
-        <button className="btn btn-primary" onClick={() => props.navigate(`/trainer/plan/${athlete.id}`)}>Planificar <span aria-hidden="true">→</span></button>
+        <button className="btn btn-ghost studio-client-plan-button" onClick={() => props.navigate(`/trainer/plan/${athlete.id}`)}>Planificar <span aria-hidden="true">→</span></button>
         <details className="studio-details"><summary>Seguimiento y herramientas</summary>
           <div className="studio-client-details"><span>Inicio: {athlete.fecha_inicio ? athlete.fecha_inicio.split('-').reverse().join('/') : 'Sin fecha'}</span>
             <label>Vigencia (días)<input type="number" min="1" max="9999" aria-label={`Vigencia de ${athlete.nombre}`} disabled={props.updatingVigenciaId === athlete.id} value={athlete.vigencia_dias ?? ''} onChange={e => props.handleVigenciaLocalChange(athlete.id, e.target.value)} onBlur={e => { const value = Number(e.target.value); if (value >= 1 && value <= 9999) props.handleVigenciaSave(athlete.id, value); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>

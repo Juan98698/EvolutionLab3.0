@@ -4,6 +4,7 @@ import { useSupabase } from '../../context/SupabaseContext';
 import { supabase } from '../../lib/supabaseClient';
 import { isRealEmailDomain } from '../../lib/validations';
 import { isInAppBrowser } from '../../lib/inAppBrowser';
+import { authErrorMessage } from '../../lib/authErrorMessage';
 import { beginPasswordRecovery, clearPasswordRecovery, getPasswordRecovery, hasPasswordRecoverySession, subscribePasswordRecovery, verifyPasswordRecovery } from '../../lib/passwordRecovery';
 
 export function useAuthFlow() {
@@ -83,7 +84,7 @@ export function useAuthFlow() {
       console.error('Error de login:', err);
       // Restaurar a false si falla el inicio de sesión
       skipAutoRedirect.current = false;
-      setErrorMsg(err instanceof Error ? err.message : 'Correo o contraseña incorrectos.');
+      setErrorMsg(authErrorMessage(err, 'No pudimos iniciar sesión. Inténtalo de nuevo.'));
       setLoading(false);
     }
   };
@@ -108,7 +109,7 @@ export function useAuthFlow() {
       setRecoveryCode('');
       setInfoMsg('Si el correo tiene una cuenta, recibirás un código de recuperación. Revisa también la carpeta de spam y usa el mensaje más reciente.');
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'No pudimos enviar el correo de recuperación. Intentá nuevamente.');
+      setErrorMsg(authErrorMessage(err, 'No pudimos enviar el correo de recuperación. Inténtalo de nuevo.'));
     } finally {
       setLoading(false);
     }
@@ -132,7 +133,7 @@ export function useAuthFlow() {
       setPassword('');
       setConfirmNewPassword('');
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'No pudimos verificar el código. Solicita uno nuevo.');
+      setErrorMsg(authErrorMessage(err, 'No pudimos verificar el código. Solicita uno nuevo.'));
     } finally {
       skipAutoRedirect.current = false;
       setLoading(false);
@@ -190,7 +191,7 @@ export function useAuthFlow() {
         setPassword('');
         setConfirmNewPassword('');
         setErrorMsg('Tu sesión de recuperación venció. Solicita un código nuevo para continuar.');
-      } else setErrorMsg(err instanceof Error ? err.message : 'No pudimos actualizar tu contraseña. Solicita un código nuevo.');
+      } else setErrorMsg(authErrorMessage(err, 'No pudimos actualizar tu contraseña. Solicita un código nuevo.'));
       setLoading(false);
     }
   };
@@ -214,7 +215,7 @@ export function useAuthFlow() {
     } catch (err: unknown) {
       console.error('Error al iniciar sesión con Google:', err);
       skipAutoRedirect.current = false;
-      setErrorMsg(err instanceof Error ? err.message : 'No pudimos iniciar sesión con Google. Intentá nuevamente.');
+      setErrorMsg(authErrorMessage(err, 'No pudimos iniciar sesión con Google. Inténtalo de nuevo.'));
     }
   };
 
@@ -285,7 +286,7 @@ export function useAuthFlow() {
       setErrorMsg(null);
     } catch (err: any) {
       console.error('Error al registrarse:', err);
-      setErrorMsg(err.message || 'Ocurrió un error al registrar tu cuenta.');
+      setErrorMsg(authErrorMessage(err, 'Ocurrió un error al registrar tu cuenta.'));
     } finally {
       setLoading(false);
     }

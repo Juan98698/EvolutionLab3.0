@@ -1,25 +1,36 @@
+import { useLayoutEffect, useRef } from 'react';
 import { AuthField } from './AuthField';
 import { useAuthFlow } from '../../hooks/auth/useAuthFlow';
 import { isRealEmailDomain } from '../../lib/validations';
 import { isInAppBrowser } from '../../lib/inAppBrowser';
 import { BootSplash } from '../common/BootSplash';
 import { StudioWelcome } from './StudioWelcome';
+import { StudioBrand } from '../common/StudioBrand';
 
 export function StudioLogin() {
   const auth = useAuthFlow();
+  const formTitle = useRef<HTMLHeadingElement>(null);
+  const mode = auth.isRecoveryMode ? 'password' : auth.isCodeMode ? 'code' : auth.isForgotMode ? 'forgot' : auth.isRegisterMode ? 'register' : 'login';
+  const previousMode = useRef(mode);
+  useLayoutEffect(() => {
+    if (previousMode.current === mode) return;
+    previousMode.current = mode;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    formTitle.current?.focus({ preventScroll: true });
+  }, [mode]);
   if (auth.authLoading || auth.isCheckingRecovery) return <BootSplash />;
   const recovering = auth.isRecoveryMode || auth.isForgotMode || auth.isCodeMode;
-  const title = auth.isRecoveryMode ? 'Elige una nueva contraseña' : auth.isCodeMode ? 'Verifica tu correo' : auth.isForgotMode ? 'Recupera tu acceso' : auth.isRegisterMode ? 'Empieza tu próximo capítulo' : 'Bienvenido a tu espacio';
+  const title = auth.isRecoveryMode ? 'Elige una nueva contraseña' : auth.isCodeMode ? 'Verifica tu correo' : auth.isForgotMode ? 'Recupera tu acceso' : auth.isRegisterMode ? 'Empieza tu próximo capítulo' : 'Qué bueno verte.';
   const submit = auth.isRecoveryMode ? auth.handleUpdatePassword : auth.isCodeMode ? auth.handleVerifyRecoveryCode : auth.isForgotMode ? auth.handleForgotPassword : auth.isRegisterMode ? auth.handleRegister : auth.handleLogin;
   const emailError = auth.emailTouched && auth.email.length > 0 && !isRealEmailDomain(auth.email) ? '⚠️ Formato de correo no válido (ej: usuario@gmail.com)' : undefined;
   const mismatch = auth.confirmPasswordTouched && auth.confirmRegisterPassword.length > 0;
   return <div className="studio-auth">
-    <header className="studio-auth-header"><a className="studio-wordmark" href="/">evolution<span>lab</span></a><a href="#studio-method">Conoce el espacio <span aria-hidden="true">↗</span></a></header>
+    <header className="studio-auth-header"><a className="studio-wordmark" href="/"><StudioBrand /></a><a href="#studio-method"><span>Conoce el espacio</span><span aria-hidden="true">↗</span></a></header>
     <main className="studio-auth-grid">
       <StudioWelcome />
       <section className="studio-auth-panel" aria-labelledby="studio-auth-form-title">
         <p className="studio-eyebrow">Evolution Lab · Mi cuenta</p>
-        <h2 id="studio-auth-form-title">{title}</h2>
+        <h2 id="studio-auth-form-title" ref={formTitle} tabIndex={-1}>{title}</h2>
         <p className="studio-auth-description">{auth.isRecoveryMode ? 'Tu correo está verificado. Guarda una contraseña nueva para continuar.' : auth.isCodeMode ? 'Ingresa tu correo y el código del mensaje más reciente. Si abriste un enlace anterior y no tienes un código, solicita uno nuevo.' : auth.isForgotMode ? 'Te enviaremos un código para restablecer tu contraseña.' : auth.isRegisterMode ? auth.trainerName ? `Invitación de ${auth.trainerName}` : 'Crea tu cuenta y organiza tu entrenamiento.' : 'Retoma tu entrenamiento desde donde lo dejaste.'}</p>
         {auth.errorMsg && <p className="studio-message studio-message--error" role="alert">{auth.errorMsg}</p>}
         {auth.infoMsg && <p className="studio-message" role="status">{auth.infoMsg}</p>}

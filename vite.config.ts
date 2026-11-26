@@ -178,8 +178,8 @@ export default defineConfig({
         name: 'Evolution Lab',
         short_name: 'Evolution Lab',
         description: 'Plataforma inteligente de entrenamiento y sobrecarga progresiva',
-        theme_color: '#121716',
-        background_color: '#121716',
+        theme_color: '#101916',
+        background_color: '#101916',
         display: 'standalone',
         orientation: 'portrait',
         icons: [

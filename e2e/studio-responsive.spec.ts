@@ -1,5 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 
+// Initial navigation includes the six-second auth guard, plan loading and
+// cold Vite imports. Wait for the actual ready control before testing layout;
+// subsequent interactions and geometry retain the normal assertion budget.
+const INITIAL_LOAD_TIMEOUT = 15_000;
+
 async function expectViewportFit(page: Page) {
   const geometry = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth }));
   expect(geometry.content, `El documento desborda ${geometry.content - geometry.viewport}px`).toBeLessThanOrEqual(geometry.viewport + 1);
@@ -20,7 +25,7 @@ for (const width of [320, 390, 768, 1440]) {
   test(`Acceso: formulario utilizable a ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/login');
-    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
     await expectViewportFit(page);
     const email = page.getByLabel('Correo electrónico', { exact: true });
     await expect(email).toBeVisible();
@@ -29,12 +34,15 @@ for (const width of [320, 390, 768, 1440]) {
     await page.getByRole('button', { name: /Regístrate gratis/i }).click();
     await expectViewportFit(page);
     await expect(page.getByLabel('Nombre completo')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Empieza tu próximo capítulo' })).toBeFocused();
+    await expect(page.locator('.studio-auth-header')).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
   test(`Entrenador: navegación, búsqueda y herramientas a ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/trainer?preview=trainer');
-    await expect(page.getByRole('heading', { name: 'Tu equipo, al día.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tu equipo se mueve.' })).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
     await expectViewportFit(page);
     await page.getByLabel('Buscar atleta').fill('Valeria');
     await expect(page.locator('.studio-client-row')).toHaveCount(1);
@@ -59,7 +67,7 @@ for (const width of [320, 390, 768, 1440]) {
   test(`Atleta: entrenamiento y pestañas a ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/dashboard?preview=athlete');
-    await expect(page.locator('#start-session-btn')).toBeVisible();
+    await expect(page.locator('#start-session-btn')).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
     await expectViewportFit(page);
     if (width < 768) {
       await page.getByRole('button', { name: 'Progreso', exact: true }).click();
@@ -82,11 +90,25 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 667 }
   test(`Cabecera y portada completas a ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/login');
-    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
     const header = await page.locator('.studio-auth-header').boundingBox();
     const title = await page.locator('#studio-auth-title').boundingBox();
     expect(header!.y).toBeGreaterThanOrEqual(0);
     expect(title!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
+    await expectViewportFit(page);
+  });
+}
+
+for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 667 }, { width: 1024, height: 600 }]) {
+  test(`Acceso sin desplazamiento previo a ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/login');
+    // Visibility alone also passes for controls below the fold. The initial
+    // viewport must contain the whole primary action, without scrolling it in.
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeInViewport({ ratio: 1, timeout: INITIAL_LOAD_TIMEOUT });
+    await expect(page.getByLabel('Correo electrónico', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByLabel('Contraseña', { exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expectViewportFit(page);
   });
 }
@@ -96,7 +118,7 @@ for (const width of [320, 768, 1440]) {
     test.setTimeout(90000);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/admin?preview=admin');
-    await expect(page.locator('.studio-main')).toBeVisible();
+    await expect(page.locator('.studio-main')).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
     await expectViewportFit(page);
     await page.goto('/trainer?preview=trainer');
     await page.getByLabel('Buscar atleta').fill('Valeria');
@@ -109,7 +131,7 @@ for (const width of [320, 768, 1440]) {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
     await page.getByRole('button', { name: 'Nutrición', exact: true }).click();
-    await expect(page.locator('.nutrition-modal-window')).toBeVisible();
+    await expect(page.locator('.nutrition-modal-window')).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
     await expectViewportFit(page);
     const size = await page.locator('.nutrition-modal-window').evaluate(e => ({ content:e.scrollWidth, viewport:e.clientWidth }));
     expect(size.content).toBeLessThanOrEqual(size.viewport + 1);
@@ -122,13 +144,13 @@ for (const width of [320, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const route of ['/trainer/plan/test-client-id', '/trainer/config', '/trainer/branding']) {
       await page.goto(`${route}?preview=trainer`);
-      await expect(page.locator('.studio-main')).toBeVisible();
+      await expect(page.locator('.studio-main')).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
       await expect(page.locator('.studio-main')).not.toContainText('Cargando');
       await expectViewportFit(page);
     }
     for (const route of ['/historial', '/analytics', '/biblioteca']) {
       await page.goto(`${route}?preview=athlete`);
-      await expect(page.locator('.studio-main')).toBeVisible();
+      await expect(page.locator('.studio-main')).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
       await expect(page.locator('.studio-main')).not.toContainText('Cargando');
       await expectViewportFit(page);
     }

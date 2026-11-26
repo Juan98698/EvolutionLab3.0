@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { Login } from '../Login';
+import { supabase } from '../../../lib/supabaseClient';
 
 // ─── Mock: react-router-dom ────────────────────────────────────────────────
 vi.mock('react-router-dom', () => ({
@@ -42,6 +43,19 @@ describe('Login Component - UX & Validation Features', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('explains a connection failure without blaming the password or discarding the email', async () => {
+    vi.mocked(supabase.auth.signInWithPassword).mockResolvedValueOnce({ data: { user: null, session: null }, error: new TypeError('Failed to fetch (example.supabase.co)') } as never);
+    render(<Login />);
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), { target: { value: 'atleta@gmail.com' } });
+    fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'test-password' } });
+    fireEvent.submit(screen.getByRole('form'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('No pudimos conectar con el servicio de acceso');
+    expect(alert.textContent).not.toContain('supabase.co');
+    expect((screen.getByLabelText('Correo electrónico') as HTMLInputElement).value).toBe('atleta@gmail.com');
+    expect((screen.getByRole('button', { name: /^Entrar$/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('muestra la advertencia de correo no válido cuando el formato de email es incorrecto', () => {

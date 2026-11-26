@@ -1,11 +1,35 @@
 /* Shared constraints for legacy workspaces. Explicitly named layouts retain
    their semantics instead of relying on viewport clipping to hide overflow. */
+/* Keep authentication in normal document flow. On a short screen, the
+   essential actions take precedence over the secondary welcome content. */
+@media (min-width:651px) and (max-height:800px) {
+  .studio-auth-header { padding-block:calc(18px + env(safe-area-inset-top,0px)) 18px; }
+  .studio-auth-grid { padding-block:24px; }
+  .studio-auth-panel { padding:26px; }
+  .studio-auth-description { margin-bottom:20px; }
+  .studio-auth-form { gap:16px; }
+  .studio-auth-divider { margin-block:12px; }
+  .studio-register { margin-top:16px; }
+}
+@media (max-width:650px) {
+  .studio-auth-header { padding-block:calc(16px + env(safe-area-inset-top,0px)) 16px; gap:12px; }
+  .studio-auth-grid { padding-top:16px; }
+  .studio-auth-panel { padding:20px; }
+  .studio-auth-intro { display:block; }
+  .studio-auth-intro h1 { margin:16px 0; }
+  .studio-welcome-eyebrow { margin-bottom:0; }
+  .studio-auth-panel h2 { font-size:22px; margin-block:8px; }
+  .studio-auth-description { margin-bottom:16px; }
+  .studio-auth-form { gap:12px; }
+  .studio-auth-divider { margin-block:12px; }
+  .studio-register { margin-top:12px; }
+}
 .studio-main :is(input,select,textarea) { max-width:100%; min-width:0; }
 .studio-main :is(.container,.main-content,.planner-container,.planner-workspace,.dashboard-grid,.form-row,.modal-box) { min-width:0; max-width:100%; }
 .studio-athlete-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:20px; }
 .studio-athlete-toolbar p { color:var(--studio-muted); }
 .studio-athlete-toolbar strong { color:var(--studio-text); font-weight:500; }
-.studio-athlete-toolbar>div { display:flex; gap:8px; flex-wrap:wrap; }
+.studio-athlete-toolbar>div:not(.studio-athlete-welcome) { display:flex; gap:8px; flex-wrap:wrap; }
 .studio-shell .active-session-root { min-height:70dvh; }
 .studio-shell .session-preview-root { min-height:65dvh; }
 .studio-shell :is(.active-session-footer,.active-session-bottom-bar) { max-width:100%; }

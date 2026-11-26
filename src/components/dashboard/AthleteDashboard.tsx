@@ -15,6 +15,7 @@ import { TrainingDay, GlobalVariable, Rule, LocalSesion, FilosofiaPilar } from '
 
 import AthleteNavbar from '../common/AthleteNavbar';
 import WorkoutBanner from './WorkoutBanner';
+import { WeeklyActivity } from './WeeklyActivity';
 import WorkoutCard from './WorkoutCard';
 import { analizarSobrecargaProgresiva as analyzeOverload, DEFAULT_OVERLOAD_CONFIG } from '../../lib/overload';
 import { recalculatePlanWeights } from '../../lib/periodizationEngine';
@@ -624,7 +625,7 @@ export const AthleteDashboard: React.FC = () => {
     const inicioStr = profile?.fecha_inicio || plan?.portada?.startDate || '-';
 
     return (
-      <div style={{ background: 'transparent', minHeight: '100vh', color: 'white', paddingBottom: '60px' }}>
+      <div style={{ background: 'transparent', minHeight: '100vh', color: 'var(--studio-text)', paddingBottom: '60px' }}>
         <AthleteNavbar />
         <div className="container stagger-3" style={{ padding: '0 20px', maxWidth: '600px', margin: '40px auto 0 auto' }}>
           <div style={{
@@ -765,7 +766,7 @@ export const AthleteDashboard: React.FC = () => {
   // Si la cuenta del entrenador ha expirado, bloquear el acceso del atleta
   if (isCoachExpired) {
     return (
-      <div style={{ background: 'transparent', minHeight: '100vh', color: 'white', paddingBottom: '60px' }}>
+      <div style={{ background: 'transparent', minHeight: '100vh', color: 'var(--studio-text)', paddingBottom: '60px' }}>
         <AthleteNavbar />
         <div className="container stagger-3" style={{ padding: '0 20px', maxWidth: '600px', margin: '40px auto 0 auto' }}>
           <div style={{
@@ -924,7 +925,7 @@ export const AthleteDashboard: React.FC = () => {
   const notificationBadgeCount = visibleNotificaciones.length;
 
   return (
-    <div style={{ background: 'transparent', minHeight: '100vh', color: 'white', paddingBottom: '60px' }}>
+    <div style={{ background: 'transparent', minHeight: '100vh', color: 'var(--studio-text)', paddingBottom: '60px' }}>
       <PendingCoachInvitations key={user?.id} />
       <AthleteNavbar onOpenCalculator={() => setIs1RMModalOpen(true)} />
 
@@ -966,218 +967,7 @@ export const AthleteDashboard: React.FC = () => {
              cover-page: filosofia, datos atleta, semanas
              HOY tab continues below with week/day tabs + WorkoutCard
         ════════════════════════════════════════════ */}
-        <div className={`mobile-tab-panel${activeMobileTab === 'plan' ? ' mobile-tab-panel--active' : ''}`} data-tab="plan" style={{ display: activeMobileTab === 'plan' ? 'block' : 'none' }}>
-        <ErrorBoundary label="Tab Plan (coach)">
 
-        <div className="cover-page" style={{ position: 'relative', marginTop: '20px' }}>
-          
-          {/* Central Title */}
-          <div style={{ textAlign: 'center', marginBottom: '30px' }}>
-            <h1 className="theme-text-gradient" style={{ fontFamily: "'Inter', sans-serif", fontSize: '1.9rem', fontWeight: 800, borderBottom: '4px solid var(--theme-primary)', display: 'inline-block', paddingBottom: '8px', letterSpacing: '0' }}>
-              PLAN DE ENTRENAMIENTO PERSONALIZADO
-            </h1>
-            <p style={{ fontFamily: "'Inter', sans-serif", fontSize: '0.95rem', color: 'var(--text2)', marginTop: '12px', fontWeight: 600, textTransform: 'none', letterSpacing: '0' }}>
-              Estrategia inteligente, ejecución impecable
-            </p>
-          </div>
-
-          {/* Philosophy Collapsible */}
-          <div style={{ marginBottom: '25px' }}>
-            <button
-              type="button"
-              className={`philosophy-toggle${philosophyOpen ? ' open' : ''}`}
-              onClick={() => setPhilosophyOpen(!philosophyOpen)}
-              aria-expanded={philosophyOpen}
-              style={{
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                borderRadius: '12px',
-                padding: '16px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                cursor: 'pointer',
-                transition: 'all 0.3s ease',
-                width: '100%',
-                textAlign: 'left',
-                font: 'inherit',
-                color: 'inherit'
-              }}
-            >
-              <span className="philosophy-toggle-title" style={{ fontWeight: 700, fontSize: '13px', fontFamily: "'Inter', sans-serif", color: 'var(--theme-primary)', letterSpacing: '0', textTransform: 'none', display: 'flex', alignItems: 'center' }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '6px' }}>
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                </svg>
-                Nuestra Filosofía de Entrenamiento
-              </span>
-              <span className="philosophy-toggle-icon" style={{ fontSize: '12px', color: 'var(--theme-primary)', transition: 'transform 0.3s ease' }}>
-                {philosophyOpen ? '▲' : '▼'}
-              </span>
-            </button>
-
-            <div
-              className="philosophy-collapsible"
-              style={{
-                maxHeight: philosophyOpen ? '3000px' : '0px',
-                overflow: 'hidden',
-                transition: 'max-height 0.6s cubic-bezier(0.4, 0, 0.2, 1)'
-              }}
-            >
-              <div className="philosophy-section">
-                <h2 className="philosophy-title">SISTEMA DE ENTRENAMIENTO</h2>
-                <p className="philosophy-author">
-                  Por <span id="trainerNameDisplay">{trainerProfile?.marca?.nombre_display || portada.trainerName || 'Evolution Lab'}</span>
-                </p>
-
-                <div className="philosophy-quote">
-                  <p style={{ whiteSpace: 'pre-line' }}>
-                    {trainerProfile?.marca?.eslogan || portada?.trainerEslogan || 'NO NECESITAS ENTRENAR MÁS.\nNECESITAS ENTRENAR MEJOR.'}
-                  </p>
-                </div>
-
-                <p className="philosophy-description">
-                  Este sistema fue diseñado para maximizar resultados a través de estímulo inteligente, técnica eficiente y progresión estructurada.
-                </p>
-
-                <h3 className="philosophy-subtitle">¿QUÉ HACE DIFERENTE ESTE MÉTODO?</h3>
-
-                <div className="philosophy-grid">
-                  {trainerProfile?.filosofia && trainerProfile.filosofia.length > 0 ? (
-                    trainerProfile.filosofia.map((pilar, i) => (
-                      <div key={pilar.id} className={`philosophy-card${i === (trainerProfile.filosofia!.length - 1) && trainerProfile.filosofia!.length % 2 !== 0 ? ' full-width' : ''}`}>
-                        <span className="pillar-number">{pilar.icono} Pilar {String(i + 1).padStart(2, '0')}</span>
-                        <strong>{pilar.titulo}</strong>
-                        <p>{pilar.descripcion}</p>
-                      </div>
-                    ))
-                  ) : (
-                    <>
-                      <div className="philosophy-card">
-                        <span className="pillar-number">Pilar 01</span>
-                        <strong>ENTRENAMIENTO BASADO EN ESTÍMULO REAL</strong>
-                        <p>Cada ejercicio tiene una función específica dentro del programa. Nada está puesto al azar.</p>
-                      </div>
-                      <div className="philosophy-card">
-                        <span className="pillar-number">Pilar 02</span>
-                        <strong>INTENSIDAD CONTROLADA</strong>
-                        <p>No buscamos agotarte. Buscamos generar adaptación. La intensidad se utiliza estratégicamente para progresar sin destruir la recuperación.</p>
-                      </div>
-                      <div className="philosophy-card">
-                        <span className="pillar-number">Pilar 03</span>
-                        <strong>TÉCNICA COMO PRIORIDAD</strong>
-                        <p>La ejecución determina qué músculo trabaja realmente. Menos ego. Más control. Más resultados.</p>
-                      </div>
-                      <div className="philosophy-card">
-                        <span className="pillar-number">Pilar 04</span>
-                        <strong>PROGRESIÓN MEDIBLE</strong>
-                        <p>El objetivo es mejorar rendimiento, composición corporal y capacidad física semana tras semana.</p>
-                      </div>
-                      <div className="philosophy-card full-width">
-                        <span className="pillar-number">Pilar 05</span>
-                        <strong>RECUPERACIÓN PLANIFICADA</strong>
-                        <p>Dormir, recuperarse y manejar la fatiga también hacen parte del progreso.</p>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <div className="philosophy-footer">
-                  <p>AQUÍ NO SE ENTRENA POR MOTIVACIÓN.<br />SE ENTRENA CON ESTRUCTURA, PROPÓSITO Y DIRECCIÓN.</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Cover Info Grid & Global Notes */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px', marginBottom: '25px' }}>
-            {/* Athlete metadata */}
-            <div className="perfil-atleta-panel" style={{ background: 'var(--theme-card-bg)', border: '1px solid var(--theme-border)', borderRadius: '16px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
-              <h4 style={{ margin: 0, fontSize: '13px', fontFamily: "'Inter', sans-serif", color: 'var(--theme-primary)', letterSpacing: '0' }}>DATOS DEL ATLETA</h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--theme-border)', paddingBottom: '6px' }}>
-                  <span style={{ color: '#a4b0a8' }}>Nombre</span>
-                  <span style={{ fontWeight: 600 }}>{portada.userName || profile?.nombre || '-'}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--theme-border)', paddingBottom: '6px' }}>
-                  <span style={{ color: '#a4b0a8' }}>Objetivo</span>
-                  <span style={{ fontWeight: 600, color: 'var(--theme-secondary)' }}>{portada.userGoal || profile?.objetivo || '-'}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--theme-border)', paddingBottom: '6px' }}>
-                  <span style={{ color: '#a4b0a8' }}>Fecha inicio</span>
-                  <span style={{ fontWeight: 600 }}>{portada.startDate || profile?.fecha_inicio || '-'}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: '#a4b0a8' }}>Vigencia</span>
-                  <span style={{ fontWeight: 600 }}>{portada.planVigenciaPlan || profile?.vigencia_dias || '28'} días</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Planificación Activa */}
-            <div style={{ background: 'var(--theme-card-bg)', border: '1px solid var(--theme-border)', borderRadius: '16px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px', boxShadow: 'none', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
-              <div style={{ color: 'var(--theme-primary)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontFamily: "'Inter', sans-serif", fontWeight: 700, letterSpacing: '0', textTransform: 'none' }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="20" x2="18" y2="10" />
-                  <line x1="12" y1="20" x2="12" y2="4" />
-                  <line x1="6" y1="20" x2="6" y2="14" />
-                </svg>
-                Planificación Activa
-              </div>
-              <div style={{ fontFamily: "'Inter', sans-serif", fontSize: '28px', fontWeight: 800, color: 'white', letterSpacing: '0' }}>
-                {Object.values(weekdayMapping).filter(v => Number(v) !== -1).length || trainingDays.length || 7} Días / Sem
-              </div>
-            </div>
-
-            {/* Global notes & Trainer socials */}
-            <div style={{ background: 'var(--theme-card-bg)', border: '1px solid var(--theme-border)', boxShadow: 'none', borderRadius: '16px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
-              <div>
-                <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontFamily: "'Inter', sans-serif", color: 'var(--theme-secondary)', letterSpacing: '0' }}>INDICACIONES GENERALES</h4>
-                <p className="desc-text" style={{ margin: 0, fontSize: '12px', lineHeight: 1.5, color: '#a4b0a8', fontStyle: 'italic' }}>
-                  "{portada.globalNote || 'Entrena duro, controla tus ejecuciones y descansa lo necesario para lograr el máximo estímulo progresivo.'}"
-                </p>
-              </div>
-
-              {/* Redes Entrenador */}
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {wsHref && (
-                  <a href={wsHref} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(37, 211, 102, 0.12)', border: '1px solid rgba(37, 211, 102, 0.35)', color: '#4ade80', textDecoration: 'none', padding: '6px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 600, fontFamily: "'Inter', sans-serif" }}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '2px' }}>
-                      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                    </svg>
-                    WhatsApp Entrenador
-                  </a>
-                )}
-                {igHref && (
-                  <a href={igHref} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(251, 113, 133, 0.12)', border: '1px solid rgba(251, 113, 133, 0.35)', color: '#fda4af', textDecoration: 'none', padding: '6px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 600, fontFamily: "'Inter', sans-serif" }}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '2px' }}>
-                      <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-                      <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
-                    </svg>
-                    Instagram Entrenador
-                  </a>
-                )}
-                <button
-                  onClick={() => setIs1RMModalOpen(true)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'var(--theme-badge-bg)', border: '1px solid var(--theme-border)', color: 'var(--theme-primary)', padding: '6px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 600, fontFamily: "'Inter', sans-serif", cursor: 'pointer' }}
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '2px' }}>
-                    <rect x="4" y="2" width="16" height="20" rx="2" ry="2" />
-                    <line x1="9" y1="22" x2="9" y2="16" />
-                    <line x1="15" y1="22" x2="15" y2="16" />
-                    <line x1="9" y1="16" x2="15" y2="16" />
-                    <line x1="9" y1="12" x2="15" y2="12" />
-                    <line x1="9" y1="8" x2="15" y2="8" />
-                  </svg>
-                  Calculadora 1RM
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        </ErrorBoundary>
-        </div>{/* /mobile-tab-panel plan — cover-page + semanas (unified) */}
         <div className={`mobile-tab-panel${activeMobileTab === 'hoy' ? ' mobile-tab-panel--active' : ''}`} data-tab="hoy" style={{ display: activeMobileTab === 'hoy' ? 'block' : 'none' }}>
         <ErrorBoundary label="Tab Hoy">
 
@@ -1283,50 +1073,19 @@ export const AthleteDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* Banner Inteligente de Entrenamiento de Hoy */}
         {!planExpiration.expired && trainingDays.length > 0 && (
-          <WorkoutBanner
-            weekdayMapping={weekdayMapping}
-            trainingDays={trainingDays}
-            startDate={portada.startDate}
-            onScrollToDay={(idx) => {
-              setActiveTab(idx);
-              const el = document.getElementById('workoutCardSection');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-          />
-        )}
-        {/* ── NUEVO FLUJO DE SESIÓN — CTA principal ── */}
-        {!planExpiration.expired && trainingDays.length > 0 && (
-          <div style={{ marginTop: '12px', marginBottom: '4px' }}>
-            <button
-              id="start-session-btn"
-              className="studio-session-cta"
-              onClick={() => navigate('/session/preview')}
-              style={{
-                width: '100%', padding: '18px 20px', borderRadius: '18px', cursor: 'pointer',
-                background: 'var(--studio-accent)',
-                border: 'none',
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                transition: 'all 0.25s ease',
-                boxShadow: 'none',
-                WebkitTapHighlightColor: 'transparent',
+          <div className="studio-training-overview">
+            <WorkoutBanner
+              weekdayMapping={weekdayMapping}
+              trainingDays={trainingDays}
+              startDate={portada.startDate}
+              onStartSession={() => navigate('/session/preview')}
+              onScrollToDay={(idx) => {
+                setActiveTab(idx);
+                document.getElementById('workoutCardSection')?.scrollIntoView({ behavior: 'smooth' });
               }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--studio-bg)', fontFamily: "'Inter', sans-serif", letterSpacing: '0' }}>
-                    Entrenar ahora
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--studio-bg)', marginTop: '4px', fontWeight: 400 }}>
-                    Registro rápido · peso, reps y RIR en segundos
-                  </div>
-                </div>
-              </div>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--studio-bg)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="9 18 15 12 9 6"/>
-              </svg>
-            </button>
+            />
+            <WeeklyActivity sessions={localSesiones} onViewHistory={() => navigate('/historial')} />
           </div>
         )}
 
@@ -1558,6 +1317,218 @@ export const AthleteDashboard: React.FC = () => {
              Visible on mobile when activeMobileTab === 'plan'
              Always visible on desktop (≥ 768px)
         ════════════════════════════════════════════ */}
+        <div className={`mobile-tab-panel${activeMobileTab === 'plan' ? ' mobile-tab-panel--active' : ''}`} data-tab="plan" style={{ display: activeMobileTab === 'plan' ? 'block' : 'none' }}>
+        <ErrorBoundary label="Tab Plan (coach)">
+
+        <div className="cover-page" style={{ position: 'relative', marginTop: '20px' }}>
+
+          {/* Central Title */}
+          <div style={{ textAlign: 'center', marginBottom: '30px' }}>
+            <h1 className="theme-text-gradient" style={{ fontFamily: "'Inter', sans-serif", fontSize: '1.9rem', fontWeight: 800, borderBottom: '4px solid var(--theme-primary)', display: 'inline-block', paddingBottom: '8px', letterSpacing: '0' }}>
+              PLAN DE ENTRENAMIENTO PERSONALIZADO
+            </h1>
+            <p style={{ fontFamily: "'Inter', sans-serif", fontSize: '0.95rem', color: 'var(--text2)', marginTop: '12px', fontWeight: 600, textTransform: 'none', letterSpacing: '0' }}>
+              Estrategia inteligente, ejecución impecable
+            </p>
+          </div>
+
+          {/* Philosophy Collapsible */}
+          <div style={{ marginBottom: '25px' }}>
+            <button
+              type="button"
+              className={`philosophy-toggle${philosophyOpen ? ' open' : ''}`}
+              onClick={() => setPhilosophyOpen(!philosophyOpen)}
+              aria-expanded={philosophyOpen}
+              style={{
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid rgba(255, 255, 255, 0.06)',
+                borderRadius: '12px',
+                padding: '16px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                cursor: 'pointer',
+                transition: 'all 0.3s ease',
+                width: '100%',
+                textAlign: 'left',
+                font: 'inherit',
+                color: 'inherit'
+              }}
+            >
+              <span className="philosophy-toggle-title" style={{ fontWeight: 700, fontSize: '13px', fontFamily: "'Inter', sans-serif", color: 'var(--theme-primary)', letterSpacing: '0', textTransform: 'none', display: 'flex', alignItems: 'center' }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '6px' }}>
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                </svg>
+                Nuestra Filosofía de Entrenamiento
+              </span>
+              <span className="philosophy-toggle-icon" style={{ fontSize: '12px', color: 'var(--theme-primary)', transition: 'transform 0.3s ease' }}>
+                {philosophyOpen ? '▲' : '▼'}
+              </span>
+            </button>
+
+            <div
+              className="philosophy-collapsible"
+              style={{
+                maxHeight: philosophyOpen ? '3000px' : '0px',
+                overflow: 'hidden',
+                transition: 'max-height 0.6s cubic-bezier(0.4, 0, 0.2, 1)'
+              }}
+            >
+              <div className="philosophy-section">
+                <h2 className="philosophy-title">SISTEMA DE ENTRENAMIENTO</h2>
+                <p className="philosophy-author">
+                  Por <span id="trainerNameDisplay">{trainerProfile?.marca?.nombre_display || portada.trainerName || 'Evolution Lab'}</span>
+                </p>
+
+                <div className="philosophy-quote">
+                  <p style={{ whiteSpace: 'pre-line' }}>
+                    {trainerProfile?.marca?.eslogan || portada?.trainerEslogan || 'NO NECESITAS ENTRENAR MÁS.\nNECESITAS ENTRENAR MEJOR.'}
+                  </p>
+                </div>
+
+                <p className="philosophy-description">
+                  Este sistema fue diseñado para maximizar resultados a través de estímulo inteligente, técnica eficiente y progresión estructurada.
+                </p>
+
+                <h3 className="philosophy-subtitle">¿QUÉ HACE DIFERENTE ESTE MÉTODO?</h3>
+
+                <div className="philosophy-grid">
+                  {trainerProfile?.filosofia && trainerProfile.filosofia.length > 0 ? (
+                    trainerProfile.filosofia.map((pilar, i) => (
+                      <div key={pilar.id} className={`philosophy-card${i === (trainerProfile.filosofia!.length - 1) && trainerProfile.filosofia!.length % 2 !== 0 ? ' full-width' : ''}`}>
+                        <span className="pillar-number">{pilar.icono} Pilar {String(i + 1).padStart(2, '0')}</span>
+                        <strong>{pilar.titulo}</strong>
+                        <p>{pilar.descripcion}</p>
+                      </div>
+                    ))
+                  ) : (
+                    <>
+                      <div className="philosophy-card">
+                        <span className="pillar-number">Pilar 01</span>
+                        <strong>ENTRENAMIENTO BASADO EN ESTÍMULO REAL</strong>
+                        <p>Cada ejercicio tiene una función específica dentro del programa. Nada está puesto al azar.</p>
+                      </div>
+                      <div className="philosophy-card">
+                        <span className="pillar-number">Pilar 02</span>
+                        <strong>INTENSIDAD CONTROLADA</strong>
+                        <p>No buscamos agotarte. Buscamos generar adaptación. La intensidad se utiliza estratégicamente para progresar sin destruir la recuperación.</p>
+                      </div>
+                      <div className="philosophy-card">
+                        <span className="pillar-number">Pilar 03</span>
+                        <strong>TÉCNICA COMO PRIORIDAD</strong>
+                        <p>La ejecución determina qué músculo trabaja realmente. Menos ego. Más control. Más resultados.</p>
+                      </div>
+                      <div className="philosophy-card">
+                        <span className="pillar-number">Pilar 04</span>
+                        <strong>PROGRESIÓN MEDIBLE</strong>
+                        <p>El objetivo es mejorar rendimiento, composición corporal y capacidad física semana tras semana.</p>
+                      </div>
+                      <div className="philosophy-card full-width">
+                        <span className="pillar-number">Pilar 05</span>
+                        <strong>RECUPERACIÓN PLANIFICADA</strong>
+                        <p>Dormir, recuperarse y manejar la fatiga también hacen parte del progreso.</p>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="philosophy-footer">
+                  <p>AQUÍ NO SE ENTRENA POR MOTIVACIÓN.<br />SE ENTRENA CON ESTRUCTURA, PROPÓSITO Y DIRECCIÓN.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Cover Info Grid & Global Notes */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px', marginBottom: '25px' }}>
+            {/* Athlete metadata */}
+            <div className="perfil-atleta-panel" style={{ background: 'var(--theme-card-bg)', border: '1px solid var(--theme-border)', borderRadius: '16px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
+              <h4 style={{ margin: 0, fontSize: '13px', fontFamily: "'Inter', sans-serif", color: 'var(--theme-primary)', letterSpacing: '0' }}>DATOS DEL ATLETA</h4>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--theme-border)', paddingBottom: '6px' }}>
+                  <span style={{ color: '#a4b0a8' }}>Nombre</span>
+                  <span style={{ fontWeight: 600 }}>{portada.userName || profile?.nombre || '-'}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--theme-border)', paddingBottom: '6px' }}>
+                  <span style={{ color: '#a4b0a8' }}>Objetivo</span>
+                  <span style={{ fontWeight: 600, color: 'var(--theme-secondary)' }}>{portada.userGoal || profile?.objetivo || '-'}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--theme-border)', paddingBottom: '6px' }}>
+                  <span style={{ color: '#a4b0a8' }}>Fecha inicio</span>
+                  <span style={{ fontWeight: 600 }}>{portada.startDate || profile?.fecha_inicio || '-'}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#a4b0a8' }}>Vigencia</span>
+                  <span style={{ fontWeight: 600 }}>{portada.planVigenciaPlan || profile?.vigencia_dias || '28'} días</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Planificación Activa */}
+            <div style={{ background: 'var(--theme-card-bg)', border: '1px solid var(--theme-border)', borderRadius: '16px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px', boxShadow: 'none', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
+              <div style={{ color: 'var(--theme-primary)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontFamily: "'Inter', sans-serif", fontWeight: 700, letterSpacing: '0', textTransform: 'none' }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="18" y1="20" x2="18" y2="10" />
+                  <line x1="12" y1="20" x2="12" y2="4" />
+                  <line x1="6" y1="20" x2="6" y2="14" />
+                </svg>
+                Planificación Activa
+              </div>
+              <div style={{ fontFamily: "'Inter', sans-serif", fontSize: '28px', fontWeight: 800, color: 'white', letterSpacing: '0' }}>
+                {Object.values(weekdayMapping).filter(v => Number(v) !== -1).length || trainingDays.length || 7} Días / Sem
+              </div>
+            </div>
+
+            {/* Global notes & Trainer socials */}
+            <div style={{ background: 'var(--theme-card-bg)', border: '1px solid var(--theme-border)', boxShadow: 'none', borderRadius: '16px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
+              <div>
+                <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontFamily: "'Inter', sans-serif", color: 'var(--theme-secondary)', letterSpacing: '0' }}>INDICACIONES GENERALES</h4>
+                <p className="desc-text" style={{ margin: 0, fontSize: '12px', lineHeight: 1.5, color: '#a4b0a8', fontStyle: 'italic' }}>
+                  "{portada.globalNote || 'Entrena duro, controla tus ejecuciones y descansa lo necesario para lograr el máximo estímulo progresivo.'}"
+                </p>
+              </div>
+
+              {/* Redes Entrenador */}
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {wsHref && (
+                  <a href={wsHref} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(37, 211, 102, 0.12)', border: '1px solid rgba(37, 211, 102, 0.35)', color: '#4ade80', textDecoration: 'none', padding: '6px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 600, fontFamily: "'Inter', sans-serif" }}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '2px' }}>
+                      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                    </svg>
+                    WhatsApp Entrenador
+                  </a>
+                )}
+                {igHref && (
+                  <a href={igHref} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(251, 113, 133, 0.12)', border: '1px solid rgba(251, 113, 133, 0.35)', color: '#fda4af', textDecoration: 'none', padding: '6px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 600, fontFamily: "'Inter', sans-serif" }}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '2px' }}>
+                      <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                      <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                    </svg>
+                    Instagram Entrenador
+                  </a>
+                )}
+                <button
+                  onClick={() => setIs1RMModalOpen(true)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'var(--theme-badge-bg)', border: '1px solid var(--theme-border)', color: 'var(--theme-primary)', padding: '6px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 600, fontFamily: "'Inter', sans-serif", cursor: 'pointer' }}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '2px' }}>
+                    <rect x="4" y="2" width="16" height="20" rx="2" ry="2" />
+                    <line x1="9" y1="22" x2="9" y2="16" />
+                    <line x1="15" y1="22" x2="15" y2="16" />
+                    <line x1="9" y1="16" x2="15" y2="16" />
+                    <line x1="9" y1="12" x2="15" y2="12" />
+                    <line x1="9" y1="8" x2="15" y2="8" />
+                  </svg>
+                  Calculadora 1RM
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        </ErrorBoundary>
+        </div>{/* /mobile-tab-panel plan — cover-page + semanas (unified) */}
         <div className={`mobile-tab-panel${activeMobileTab === 'plan' ? ' mobile-tab-panel--active' : ''}`} data-tab="plan" style={{ display: activeMobileTab === 'plan' ? 'block' : 'none' }}>
         <ErrorBoundary label="Tab Plan (solo lifter)">
 

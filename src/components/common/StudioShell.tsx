@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSupabase } from '../../context/SupabaseContext';
 import { useConfirm } from '../../context/ConfirmDialogContext';
+import { StudioBrand } from './StudioBrand';
 
 const coachLinks = [
   ['/trainer', 'Mi equipo', 'team'], ['/trainer?view=auditoria', 'Seguimiento', 'progress'],
@@ -44,11 +45,11 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
   return <div className="studio-shell">
     <a className="studio-skip-link" href="#studio-main">Ir al contenido</a>
     <header className="studio-mobile-header">
-      <Link className="studio-wordmark" to="/">evolution<span>lab</span></Link>
+      <Link className="studio-wordmark" to="/"><StudioBrand /></Link>
       <button className="studio-menu-button" type="button" aria-expanded={menuOpen} aria-controls="studio-navigation" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? 'Cerrar menú' : 'Menú'}</button>
     </header>
     <aside className={`studio-sidebar${menuOpen ? ' studio-sidebar--open' : ''}`}>
-      <Link className="studio-wordmark" to="/">evolution<span>lab</span><small>Espacio de entrenamiento</small></Link>
+      <Link className="studio-wordmark" to="/"><StudioBrand subtitle="Espacio de entrenamiento" /></Link>
       <nav id="studio-navigation" aria-label="Navegación del espacio">
         {links.map(([to, label, kind]) => {
           const active = isActive(to);

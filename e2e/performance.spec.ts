@@ -14,7 +14,7 @@ test('Portada de producción: Android, CPU ×4 y red limitada', async ({ page, c
     new PerformanceObserver(list => { for (const entry of list.getEntries()) { const shift = entry as PerformanceEntry & { hadRecentInput: boolean; value: number }; if (!shift.hadRecentInput) metrics.cls += shift.value; } }).observe({ type: 'layout-shift', buffered: true });
   });
   await page.goto('/login');
-  await expect(page.getByRole('heading', { name: 'Tu próximo paso. Una mejor versión.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'La próxima versión de ti empieza hoy.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(750);

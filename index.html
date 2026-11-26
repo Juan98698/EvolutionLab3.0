@@ -6,26 +6,28 @@
     <link rel="icon" type="image/png" href="/icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
     <title>Evolution Lab</title>
+    <meta name="theme-color" content="#101916" />
     <!-- Inter se sirve con la app (studio.css), también disponible sin conexión.
          Las fuentes opcionales de marca se cargan bajo demanda. -->
     <!-- Splash de arranque: transparente sobre el fondo de la app. Compartido con
          src/components/common/BootSplash.tsx para que no haya salto visual cuando
          React reemplaza este contenido. -->
     <style>
+      html, body { background: #101916; }
       .evolab-boot {
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         min-height: 100vh;
-        color: #edf2ee;
+        color: #f0f3e9;
         font-family: 'Inter', sans-serif;
       }
       .evolab-boot__spinner {
         width: 40px;
         height: 40px;
         border: 3px solid rgba(255, 255, 255, 0.08);
-        border-top-color: #91b6a1;
+        border-top-color: #c3e68a;
         border-radius: 50%;
         animation: evolab-boot-spin 1s linear infinite;
         margin-bottom: 15px;

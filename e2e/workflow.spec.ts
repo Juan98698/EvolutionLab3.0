@@ -142,7 +142,7 @@ test.describe('Evolution Lab 3.0 E2E Workflows', () => {
 
     // Verify athlete header greeting and calendar cards load successfully (using a 30s assertion timeout)
     const topBar = page.locator('.studio-athlete-toolbar');
-    await expect(topBar).toContainText('Hola, Juan Perez', { timeout: 30000 });
+    await expect(topBar.getByRole('heading', { name: 'Vamos a por hoy, Juan.' })).toBeVisible({ timeout: 30000 });
 
     // On mobile, the gamification panel resides inside the "Progreso" tab. Switch to it if the tab bar is visible.
     const progresoTab = page.locator('button[aria-label="Progreso"]');

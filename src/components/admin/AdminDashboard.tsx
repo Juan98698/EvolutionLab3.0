@@ -12,9 +12,9 @@ import { useModalA11y } from '../../hooks/useModalA11y';
 type RolOption = 'admin' | 'entrenador' | 'cliente';
 
 const ROLE_COLORS: Record<RolOption, { bg: string; border: string; text: string; label: string }> = {
-  admin: { bg: 'rgba(239, 68, 68, 0.12)', border: 'rgba(239, 68, 68, 0.35)', text: '#f87171', label: 'Administrador' },
-  entrenador: { bg: 'rgba(99, 102, 241, 0.12)', border: 'rgba(99, 102, 241, 0.35)', text: '#a5b4fc', label: 'Entrenador' },
-  cliente: { bg: 'rgba(20, 184, 166, 0.12)', border: 'rgba(20, 184, 166, 0.35)', text: '#5eead4', label: 'Cliente' },
+  admin: { bg: 'var(--studio-raised)', border: 'var(--studio-border)', text: 'var(--studio-text)', label: 'Administrador' },
+  entrenador: { bg: 'var(--studio-raised)', border: 'var(--studio-border)', text: 'var(--studio-sage)', label: 'Entrenador' },
+  cliente: { bg: 'var(--studio-surface)', border: 'var(--studio-border)', text: 'var(--studio-accent)', label: 'Cliente' },
 };
 
 export const AdminDashboard: React.FC = () => {
@@ -363,7 +363,8 @@ export const AdminDashboard: React.FC = () => {
   };
 
   return (
-    <div style={{ background: 'transparent', minHeight: '100vh', color: 'white', paddingBottom: '60px', width: '100%', maxWidth: '100vw', overflowX: 'hidden', boxSizing: 'border-box' }}>
+    <div className="studio-admin-dashboard" style={{ background: 'transparent', minHeight: '100vh', color: 'var(--studio-text)', paddingBottom: '60px', width: '100%', maxWidth: '100vw', overflowX: 'hidden', boxSizing: 'border-box' }}>
+      <div className="studio-page-heading"><div><p className="studio-eyebrow">Administración</p><h1>Tu plataforma, en orden.</h1><p>Personas, accesos y suscripciones en un mismo espacio.</p></div></div>
       {/* HEADER */}
       <div className="top-bar studio-legacy-nav" style={{ marginBottom: '10px', padding: '12px 0', width: '100%', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', maxWidth: '1200px', margin: '0 auto', padding: isMobile ? '0 12px' : '0 20px', width: '100%', boxSizing: 'border-box' }}>
@@ -400,7 +401,7 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Banner de Suscripción Sutil del Administrador */}
-      <div style={{
+      <div className="studio-membership-bar" style={{
         background: 'rgba(255, 255, 255, 0.02)',
         borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
         borderTop: '1px solid rgba(255, 255, 255, 0.02)',
@@ -421,14 +422,14 @@ export const AdminDashboard: React.FC = () => {
         width: '100%',
         boxSizing: 'border-box'
       }}>
-        <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: '#ef4444' }} />
+        <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--studio-sage)' }} />
         <span>PLAN ACTUAL: ADMINISTRADOR DEL SISTEMA | ACCESO ILIMITADO</span>
         <button
           onClick={() => setShowPlanInfoModal(true)}
           style={{
             background: 'none',
             border: 'none',
-            color: '#ef4444',
+            color: 'var(--studio-accent)',
             fontSize: '12px',
             cursor: 'pointer',
             padding: '2px 4px',
@@ -567,6 +568,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
             <button
               onClick={() => setCreateOpen(true)}
+              className="studio-admin-primary"
               style={{
                 background: 'linear-gradient(135deg, #ef4444, #dc2626)',
                 border: 'none', borderRadius: '10px', color: 'white',
@@ -1045,7 +1047,7 @@ export const AdminDashboard: React.FC = () => {
               )}
 
               <button
-                type="submit" disabled={creatingUser}
+                type="submit" disabled={creatingUser} className="studio-admin-primary"
                 style={{
                   background: 'linear-gradient(135deg, #ef4444, #dc2626)',
                   border: 'none', borderRadius: '10px', color: 'white',
@@ -1215,7 +1217,7 @@ export const AdminDashboard: React.FC = () => {
               )}
 
               <button
-                type="submit" disabled={savingEdit}
+                type="submit" disabled={savingEdit} className="studio-admin-primary"
                 style={{
                   background: 'linear-gradient(135deg, #ef4444, #dc2626)',
                   border: 'none', borderRadius: '10px', color: 'white',

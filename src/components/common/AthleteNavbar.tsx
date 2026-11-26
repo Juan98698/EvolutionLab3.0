@@ -110,7 +110,7 @@ export const AthleteNavbar: React.FC<{ onOpenCalculator?: () => void }> = ({ onO
   return (
     <>
       <div className="studio-athlete-toolbar">
-        <p>Hola, <strong>{profile?.nombre || 'Atleta'}</strong></p>
+        <div className="studio-athlete-welcome"><p className="studio-eyebrow">Tu espacio de entrenamiento</p><h1>Vamos a por hoy, {profile?.nombre?.trim().split(/\s+/)[0] || 'atleta'}.</h1><p>Tu plan está listo. Tú marcas el ritmo.</p></div>
         <div>
           {onOpenCalculator && <button className="btn btn-ghost" onClick={onOpenCalculator}>Calculadora 1RM</button>}
           {isSoloClient && <><button className="btn btn-ghost" onClick={() => navigate('/solo/planner')}>Editar plan</button><button className="btn btn-ghost" onClick={() => navigate('/solo/config')}>Motor de progresión</button></>}
@@ -119,7 +119,7 @@ export const AthleteNavbar: React.FC<{ onOpenCalculator?: () => void }> = ({ onO
       </div>
 
       {/* Banner de Suscripción Sutil */}
-      <div style={{
+      <div className="studio-membership-bar" style={{
         background: 'rgba(255, 255, 255, 0.02)',
         borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
         borderTop: '1px solid rgba(255, 255, 255, 0.02)',

@@ -18,7 +18,7 @@ test.describe('Estudio — regresión visual', () => {
 
   test('Trainer Dashboard Layout - Visual Verification', async ({ page }) => {
     await page.goto('/trainer?preview=trainer');
-    await expect(page.getByRole('heading', { name: 'Tu equipo, al día.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tu equipo se mueve.' })).toBeVisible();
     await expect(page.locator('.studio-client-row')).toHaveCount(3);
     await expect(page.locator('.studio-topline')).toHaveScreenshot('studio-trainer-navigation.png', { maxDiffPixelRatio: 0.02 });
     await expect(page).toHaveScreenshot('studio-trainer-dashboard.png', { fullPage: true, maxDiffPixelRatio: 0.02 });

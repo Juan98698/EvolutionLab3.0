@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 interface UseModalA11yOptions {
   /** true mientras el modal está abierto/visible */
@@ -36,7 +36,9 @@ export function useModalA11y<T extends HTMLElement = HTMLDivElement>({
   onCloseRef.current = onClose;
   const modalId = useRef(Symbol('dialog'));
 
-  useEffect(() => {
+  // Register keyboard handling before the dialog is painted. A lazy-mounted
+  // dialog must already handle Escape when it first becomes visible.
+  useLayoutEffect(() => {
     if (!isOpen) return;
 
     const id = modalId.current;
