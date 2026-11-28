@@ -10,8 +10,8 @@ self.addEventListener('push', (event) => {
     const title = data.title || 'Evolution Lab';
     const options = {
       body: data.body || '',
-      icon: data.icon || '/icon-192.png',
-      badge: '/icon-192.png',
+      icon: data.icon || '/brand/orbita-192.png',
+      badge: '/brand/orbita-badge-96.png',
       data: {
         url: data.url || '/dashboard'
       },

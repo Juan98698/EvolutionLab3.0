@@ -80,7 +80,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const payload = JSON.stringify({
       title,
       body,
-      icon: icon || '/icon-192.png',
+      icon: icon || '/brand/orbita-192.png',
       url: isInternalPath(url) ? url : '/dashboard'
     });
 

@@ -95,7 +95,7 @@ html[data-design="studio"] .table-container { border-color:var(--studio-border);
 .studio-shell { display:grid; grid-template-columns:220px minmax(0,1fr); min-height:100dvh; }
 .studio-sidebar { position:sticky; top:0; align-self:start; height:100dvh; display:flex; flex-direction:column; gap:44px; padding:30px 22px 24px; border-right:1px solid var(--studio-border); background:linear-gradient(180deg,#14231a,var(--studio-bg) 65%); }
 .studio-wordmark { display:inline-flex; align-items:center; gap:9px; min-width:0; color:var(--studio-text); text-decoration:none; font-size:22px; font-weight:600; letter-spacing:-1.1px; line-height:1.4; }
-.studio-brand-mark { display:grid; place-items:center; flex:0 0 28px; width:28px; height:30px; border-radius:9px; background:var(--studio-accent); color:var(--studio-accent-ink); font-size:25px; font-weight:650; letter-spacing:-2px; padding-right:2px; }
+.studio-brand-mark { display:block; flex:0 0 28px; width:28px; height:28px; object-fit:contain; }
 .studio-brand-copy { min-width:0; }
 .studio-brand-copy>span { color:var(--studio-sage); font-weight:400; }
 .studio-wordmark small { display:block; margin-top:6px; color:var(--studio-muted); font-size:11px; font-weight:400; letter-spacing:0; }
