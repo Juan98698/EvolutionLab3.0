@@ -11,6 +11,7 @@ import './index.css';
 import './styles/studio.css';
 import './styles/studio-components.css';
 import './styles/studio-responsive.css';
+import './styles/studio-session.css';
 
 // Auto-recuperación de "Failed to fetch dynamically imported module": pasa
 // cuando el navegador tiene un index.html/bundle viejo en memoria que

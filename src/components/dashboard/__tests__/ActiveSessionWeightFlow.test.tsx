@@ -179,6 +179,19 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
       fireEvent.click(decBtn);
       expect(pesoInput.value).toBe('0');
     });
+
+    it('acepta la coma decimal del teclado móvil y guarda el peso completo', async () => {
+      render(<ActiveSession />);
+      const input = screen.getByRole('textbox', { name: 'Peso serie 1' }) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '82,5' } });
+      expect(input.value).toBe('82.5');
+      fireEvent.click(screen.getByRole('button', { name: 'Aumentar peso serie 1' }));
+      expect(input.value).toBe('85');
+      fireEvent.click(screen.getByRole('button', { name: 'Reducir peso serie 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Marcar serie 1 como completada' }));
+      fireEvent.click(screen.getByRole('button', { name: /Finalizar sesión/i }));
+      await waitFor(() => expect(readSessionsFromCache().at(-1)?.ejercicios[0].peso).toBe(82.5));
+    });
   });
 
   describe('3. Selector de Unidad [ KG | LBS ] y Prevalencia Canónica en Kilos', () => {

@@ -42,7 +42,8 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
       await signOut(); navigate('/login');
     }
   };
-  return <div className="studio-shell">
+  const immersive = location.pathname === '/session/active' || location.pathname.startsWith('/session/active/');
+  return <div className={`studio-shell${immersive ? ' studio-shell--immersive' : ''}`}>
     <a className="studio-skip-link" href="#studio-main">Ir al contenido</a>
     <header className="studio-mobile-header">
       <Link className="studio-wordmark" to="/"><StudioBrand /></Link>

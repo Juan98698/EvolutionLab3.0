@@ -6,6 +6,7 @@ import { PlanData, ExpressBlockAudit } from '../../types/database.types';
 import { writeSessionsToCache, readSessionsFromCache, syncOfflineSessions } from '../../lib/sessions';
 import { autoRegulatePlanForNextWeek } from '../../lib/periodizationEngine';
 import { ErrorBoundary } from '../common/ErrorBoundary';
+import { SessionSeriesRow } from './SessionSeriesRow';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { useWakeLock } from '../../hooks/useWakeLock';
 import { isFunctionalExercise, lbsToKg, kgToLbs } from '../../lib/exerciseUtils';
@@ -112,6 +113,7 @@ const ActiveSession: React.FC = () => {
   const [activeMediaType, setActiveMediaType] = useState<'image' | 'gif'>('image');
   const [saving, setSaving] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const exitDialogRef = useModalA11y<HTMLDivElement>({ isOpen: showExitConfirm, onClose: () => setShowExitConfirm(false) });
   const [sessionNotes, setSessionNotes] = useState('');
   const [showFullImage, setShowFullImage] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -1046,9 +1048,9 @@ const ActiveSession: React.FC = () => {
       {/* ── Exit Confirm Overlay ── */}
       {showExitConfirm && (
         <div className="active-session-overlay">
-          <div className="active-session-exit-card">
+          <div className="active-session-exit-card" ref={exitDialogRef} role="dialog" aria-modal="true" aria-labelledby="active-exit-title" tabIndex={-1}>
             <div style={{ fontSize: '28px', marginBottom: '8px' }}>⚠️</div>
-            <h3 style={{ margin: '0 0 8px', fontSize: '16px', color: 'white' }}>
+            <h3 id="active-exit-title" style={{ margin: '0 0 8px', fontSize: '16px', color: 'white' }}>
               ¿Salir de la sesión?
             </h3>
             <p style={{ margin: '0 0 20px', fontSize: '13px', color: '#a4b0a8', lineHeight: 1.5 }}>
@@ -1190,263 +1192,24 @@ const ActiveSession: React.FC = () => {
 
       {/* ── Series Table ── */}
       <div className="active-session-series-container">
-        {/* Header row */}
-        <div className="active-session-series-header">
-          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Ronda' : 'Serie'}</span>
-          <div className="active-session-col-label" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
-            <span>{currentExercise.isFunctional ? 'Carga (opc)' : `Peso (${weightUnit})`}</span>
-            {!currentExercise.isFunctional && (
-              <div
-                role="group"
-                aria-label="Unidad de peso"
-                style={{
-                  display: 'inline-flex',
-                  background: 'rgba(255,255,255,0.06)',
-                  borderRadius: '6px',
-                  padding: '1px',
-                  border: '1px solid rgba(255,255,255,0.1)'
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleToggleWeightUnit('kg')}
-                  style={{
-                    border: 'none',
-                    background: weightUnit === 'kg' ? '#91b6a1' : 'transparent',
-                    color: weightUnit === 'kg' ? '#000000' : '#a4b0a8',
-                    fontWeight: 800,
-                    fontSize: '12px',
-                    padding: '2px 5px',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    lineHeight: 1,
-                    transition: 'all 0.15s ease'
-                  }}
-                  aria-pressed={weightUnit === 'kg'}
-                  aria-label="Seleccionar Kilos"
-                >
-                  KG
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleWeightUnit('lbs')}
-                  style={{
-                    border: 'none',
-                    background: weightUnit === 'lbs' ? '#91b6a1' : 'transparent',
-                    color: weightUnit === 'lbs' ? '#000000' : '#a4b0a8',
-                    fontWeight: 800,
-                    fontSize: '12px',
-                    padding: '2px 5px',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    lineHeight: 1,
-                    transition: 'all 0.15s ease'
-                  }}
-                  aria-pressed={weightUnit === 'lbs'}
-                  aria-label="Seleccionar Libras"
-                >
-                  LBS
-                </button>
-              </div>
-            )}
-          </div>
-          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Trabajo / Reps' : 'Reps'}</span>
-          <span className="active-session-col-label">✓</span>
+        <div className="active-session-series-toolbar">
+          <h2>{currentExercise.isFunctional ? 'Tus rondas' : 'Tus series'}</h2>
+          {!currentExercise.isFunctional && <div className="active-session-unit-toggle" role="group" aria-label="Unidad de peso">
+            <button type="button" onClick={() => handleToggleWeightUnit('kg')} aria-pressed={weightUnit === 'kg'} aria-label="Seleccionar Kilos">KG</button>
+            <button type="button" onClick={() => handleToggleWeightUnit('lbs')} aria-pressed={weightUnit === 'lbs'} aria-label="Seleccionar Libras">LBS</button>
+          </div>}
         </div>
-
-        {currentExercise.series.map((s, sIdx) => (
-          <div
-            key={sIdx}
-            className={`active-session-series-row${s.done ? ' done' : ''}`}
-          >
-            {/* Series number */}
-            <span className="active-session-series-num">{sIdx + 1}</span>
-
-            {/* Peso input with stepper buttons */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '3px', width: '100%', justifyContent: 'center' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const weightStep = weightUnit === 'lbs' ? 5 : 2.5;
-                    const baseVal = s.peso !== ''
-                      ? parseFloat(s.peso)
-                      : (weightUnit === 'lbs'
-                          ? (currentExercise.suggestedPeso ? kgToLbs(currentExercise.suggestedPeso) : 0)
-                          : parseFloat(currentExercise.suggestedPeso) || 0);
-                    const nextVal = Math.max(0, Math.round((baseVal - weightStep) * 10) / 10);
-                    handleSeriesFieldChange(currentIdx, sIdx, 'peso', String(nextVal));
-                  }}
-                  disabled={s.done}
-                  aria-label={`Reducir peso serie ${sIdx + 1}`}
-                  style={{
-                    minWidth: '24px',
-                    padding: '0 3px',
-                    height: '38px',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(255,255,255,0.08)',
-                    background: 'rgba(255,255,255,0.04)',
-                    color: 'white',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontWeight: 'bold',
-                    fontSize: '12px',
-                    transition: 'all 0.15s ease',
-                    flexShrink: 0
-                  }}
-                  title={weightUnit === 'lbs' ? 'Bajar 5 lbs' : 'Bajar 2.5 kg'}
-                >
-                  {weightUnit === 'lbs' ? '−5' : '−2.5'}
-                </button>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  className={`active-session-input${s.done ? ' done' : ''}`}
-                  value={s.peso}
-                  placeholder={weightUnit === 'lbs' && currentExercise.suggestedPeso ? String(kgToLbs(currentExercise.suggestedPeso)) : (currentExercise.suggestedPeso || '—')}
-                  onChange={e => handleSeriesFieldChange(currentIdx, sIdx, 'peso', e.target.value)}
-                  disabled={s.done}
-                  aria-label={`Peso serie ${sIdx + 1}`}
-                  style={{
-                    flex: 1,
-                    minWidth: '20px',
-                    padding: '10px 2px',
-                    fontSize: '13px',
-                    height: '38px',
-                    boxSizing: 'border-box'
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const weightStep = weightUnit === 'lbs' ? 5 : 2.5;
-                    const baseVal = s.peso !== ''
-                      ? parseFloat(s.peso)
-                      : (weightUnit === 'lbs'
-                          ? (currentExercise.suggestedPeso ? kgToLbs(currentExercise.suggestedPeso) : 0)
-                          : parseFloat(currentExercise.suggestedPeso) || 0);
-                    const nextVal = Math.round((baseVal + weightStep) * 10) / 10;
-                    handleSeriesFieldChange(currentIdx, sIdx, 'peso', String(nextVal));
-                  }}
-                  disabled={s.done}
-                  aria-label={`Aumentar peso serie ${sIdx + 1}`}
-                  style={{
-                    minWidth: '24px',
-                    padding: '0 3px',
-                    height: '38px',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(255,255,255,0.08)',
-                    background: 'rgba(255,255,255,0.04)',
-                    color: 'white',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontWeight: 'bold',
-                    fontSize: '12px',
-                    transition: 'all 0.15s ease',
-                    flexShrink: 0
-                  }}
-                  title={weightUnit === 'lbs' ? 'Subir 5 lbs' : 'Subir 2.5 kg'}
-                >
-                  {weightUnit === 'lbs' ? '+5' : '+2.5'}
-                </button>
-              </div>
-              {weightUnit === 'lbs' && s.peso && !isNaN(parseFloat(s.peso)) && parseFloat(s.peso) > 0 && (
-                <span style={{ fontSize: '12px', color: '#91b6a1', marginTop: '2px', fontWeight: 600 }}>
-                  ≈ {lbsToKg(s.peso)} kg
-                </span>
-              )}
-            </div>
-
-            {/* Reps input with +/- buttons */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '3px', width: '100%', justifyContent: 'center' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  const currentVal = parseInt(String(s.reps), 10) || currentExercise.suggestedReps || 10;
-                  handleSeriesFieldChange(currentIdx, sIdx, 'reps', String(Math.max(1, currentVal - 1)));
-                }}
-                disabled={s.done}
-                style={{
-                  width: '24px',
-                  height: '38px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  background: 'rgba(255,255,255,0.04)',
-                  color: 'white',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 'bold',
-                  fontSize: '14px',
-                  transition: 'all 0.15s ease',
-                  flexShrink: 0
-                }}
-              >
-                −
-              </button>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                className={`active-session-input${s.done ? ' done' : ''}`}
-                value={s.reps === undefined || s.reps === null || s.reps === '' ? '' : s.reps}
-                placeholder={String(currentExercise.suggestedReps || '—')}
-                onChange={e => handleSeriesFieldChange(currentIdx, sIdx, 'reps', e.target.value)}
-                disabled={s.done}
-                style={{
-                  flex: 1,
-                  minWidth: '20px',
-                  padding: '10px 2px',
-                  fontSize: '13px',
-                  height: '38px',
-                  boxSizing: 'border-box'
-                }}
-                aria-label={`Reps serie ${sIdx + 1}`}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const currentVal = parseInt(String(s.reps), 10) || currentExercise.suggestedReps || 10;
-                  handleSeriesFieldChange(currentIdx, sIdx, 'reps', String(Math.min(100, currentVal + 1)));
-                }}
-                disabled={s.done}
-                style={{
-                  width: '24px',
-                  height: '38px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  background: 'rgba(255,255,255,0.04)',
-                  color: 'white',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 'bold',
-                  fontSize: '14px',
-                  transition: 'all 0.15s ease',
-                  flexShrink: 0
-                }}
-              >
-                +
-              </button>
-            </div>
-
-            {/* Done button */}
-            <button
-              className={`active-session-check-btn${s.done ? ' done' : ''}`}
-              onClick={() => handleSeriesDone(currentIdx, sIdx)}
-              disabled={saving}
-              aria-label={s.done ? `Desmarcar serie ${sIdx + 1}` : `Marcar serie ${sIdx + 1} como completada`}
-            >
-              {s.done ? '✓' : '○'}
-            </button>
-          </div>
-        ))}
+        <div className="active-session-series-header" aria-hidden="true">
+          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Ronda' : 'Serie'}</span>
+          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Carga opcional' : 'Peso (' + weightUnit + ')'}</span>
+          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Trabajo / Reps' : 'Repeticiones'}</span>
+          <span className="active-session-col-label">Lista</span>
+        </div>
+        {currentExercise.series.map((series, index) => <SessionSeriesRow key={index} index={index} series={series}
+          functional={currentExercise.isFunctional} unit={weightUnit} suggestedWeight={currentExercise.suggestedPeso}
+          suggestedReps={currentExercise.suggestedReps} saving={saving}
+          onChange={(field, value) => handleSeriesFieldChange(currentIdx, index, field, value)}
+          onDone={() => handleSeriesDone(currentIdx, index)} />)}
 
         {/* ── Exercise Guide & Info ── */}
         {(currentExercise.image_url || currentExercise.gif_url || currentExercise.video_url || currentExercise.description) && (
