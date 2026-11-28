@@ -127,7 +127,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
     });
 
     // El nombre del primer ejercicio es Jalón al pecho polea
-    expect(screen.getByText('Jalon al pecho polea')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Jalon al pecho polea' })).toBeInTheDocument();
 
     // El botón superior muestra que la Súper Serie ya está ACTIVA (sin necesidad de tocar nada manualmente)
     expect(screen.getByText(/Súper Serie Activa/i)).toBeInTheDocument();
@@ -137,7 +137,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
     render(<ActiveSession />);
 
     await waitFor(() => {
-      expect(screen.getByText('Jalon al pecho polea')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Jalon al pecho polea' })).toBeInTheDocument();
     });
 
     // Marcar la serie 1 de Jalón al pecho como completada
@@ -151,7 +151,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
     });
 
     // La pantalla debe haber cambiado automáticamente al segundo ejercicio (A2: Extension de codo con polea)
-    expect(screen.getByText('Extension de codo con polea')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Extension de codo con polea' })).toBeInTheDocument();
     expect(screen.getByText('⚡ A2')).toBeInTheDocument();
   });
 
@@ -159,7 +159,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
     render(<ActiveSession />);
 
     await waitFor(() => {
-      expect(screen.getByText('Jalon al pecho polea')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Jalon al pecho polea' })).toBeInTheDocument();
     });
 
     // 1. Completar serie 1 de A1 -> pasa a A2
@@ -167,7 +167,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
     fireEvent.click(checkA1_set1);
 
     await waitFor(() => {
-      expect(screen.getByText('Extension de codo con polea')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Extension de codo con polea' })).toBeInTheDocument();
     });
 
     // 2. Completar serie 1 de A2 -> termina la ronda 1
@@ -181,7 +181,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
     });
 
     // Y el puntero debe regresar automáticamente a A1 (Jalon al pecho polea) para ejecutar la Serie 2
-    expect(screen.getByText('Jalon al pecho polea')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Jalon al pecho polea' })).toBeInTheDocument();
     expect(screen.getByText('⚡ A1')).toBeInTheDocument();
   });
 });

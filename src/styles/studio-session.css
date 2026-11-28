@@ -8,6 +8,12 @@
 .active-session-exit-btn { min-height:44px; }
 .active-session-topbar>button[title*="Súper Serie"] { min-height:44px; }
 .active-session-exercise-name { overflow-wrap:anywhere; }
+.active-session-exercise-name:focus-visible { outline:2px solid var(--studio-accent); outline-offset:4px; }
+.active-session-exercise-header .studio-block-sequence { margin-top:12px; }
+.active-session-series-row[data-next-set="true"] { border-color:var(--studio-sage); }
+.active-session-next-set { display:block; color:var(--studio-accent); font-size:11px; font-weight:500; }
+.active-session-rest-timer { flex-wrap:wrap; }
+.active-session-rest-skip { min-height:44px; }
 .active-session-series-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
 .active-session-series-toolbar h2 { font-size:16px; font-weight:500; color:var(--studio-text); }
 .active-session-unit-toggle { display:flex; gap:4px; padding:3px; background:var(--studio-surface); border:1px solid var(--studio-border); border-radius:10px; }
@@ -44,6 +50,7 @@
   .active-session-series-row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:12px; align-items:start; }
   .active-session-series-num { grid-column:1; grid-row:1; align-self:center; text-align:left; }
   .active-session-series-prefix { display:inline; }
+  .active-session-next-set { display:inline; margin-left:6px; }
   .active-session-check-btn { grid-column:2; grid-row:1; justify-self:end; }
   .active-session-weight-field { grid-column:1; grid-row:2; }
   .active-session-reps-field { grid-column:2; grid-row:2; }

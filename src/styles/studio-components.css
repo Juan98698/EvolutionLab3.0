@@ -1,4 +1,15 @@
 /* Estudio Vivo components share the tokens defined by studio.css. */
+.studio-block-sequence { min-width:0; width:100%; padding:12px; border:1px solid var(--studio-border); border-radius:var(--studio-radius); background:var(--studio-surface); overflow-wrap:anywhere; }
+.studio-block-title { color:var(--studio-text); font-weight:600; margin:0 0 6px; }
+.studio-block-title span,.studio-block-meta { color:var(--studio-muted); font-size:12px; font-weight:400; }
+.studio-block-sequence ol { list-style:none; margin:0; padding:0; }
+.studio-block-sequence li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:5px 0; color:var(--studio-text); font-size:13px; }
+.studio-block-sequence li[aria-current="step"] { font-weight:600; }
+.studio-block-tag,.studio-block-next { color:var(--studio-accent); }
+.studio-block-tag { font-weight:600; }
+.studio-block-next { margin:8px 0 0; font-size:13px; }
+.planner-block-picker { width:min(100%,340px); max-height:300px; overflow:auto; padding:8px; background:var(--studio-surface); border:1px solid var(--studio-border); border-radius:var(--studio-radius); overflow-wrap:anywhere; }
+.planner-block-picker button { min-height:44px; }
 .studio-orbit { position:relative; isolation:isolate; width:100%; max-width:390px; height:235px; margin:24px 0; background:radial-gradient(ellipse at 45% 55%,rgba(143,185,161,.13),transparent 70%); }
 .studio-orbit-ring { position:absolute; width:235px; height:235px; left:9%; top:0; border:1px solid var(--studio-border); border-radius:50%; transform:rotate(-25deg) scaleY(.62); }
 .studio-orbit-ring:nth-child(2) { transform:rotate(35deg) scaleY(.62); border-color:var(--studio-sage); opacity:.55; }

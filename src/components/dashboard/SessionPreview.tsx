@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PlanData } from '../../types/database.types';
 import { computeBlockTags } from '../../lib/exerciseBlockUtils';
+import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
 
 /**
  * SessionPreview — Day selector + workout preview.
@@ -115,9 +116,14 @@ const SessionPreview: React.FC = () => {
                 const peso = (vars['peso'] || '').replace(/^🤖\s*/, '');
                 const rir = vars['rir'];
                 const bTag = blockTags[ex.id];
+                const startsBlock = bTag && !selectedDayData.exercises.slice(0, idx).some(member => member.block_id === ex.block_id);
 
                 return (
-                  <div key={ex.id || idx} className="session-preview-exercise-row">
+                  <React.Fragment key={ex.id || idx}>
+                  {startsBlock && <ExerciseBlockSequence members={selectedDayData.exercises
+                    .filter(member => member.block_id === ex.block_id)
+                    .map(member => ({ ...member, tag: blockTags[member.id] }))} />}
+                  <div className="session-preview-exercise-row">
                     <span className="session-preview-exercise-num">{idx + 1}</span>
                     <div className="session-preview-exercise-info">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -146,6 +152,7 @@ const SessionPreview: React.FC = () => {
                       </div>
                     </div>
                   </div>
+                  </React.Fragment>
                 );
               });
             })()}

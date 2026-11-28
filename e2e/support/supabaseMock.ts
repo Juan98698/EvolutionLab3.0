@@ -95,6 +95,9 @@ export function installSupabaseMock(supabase: SupabaseClient) {
         ]
       }
     };
+    // The superseries specs share a simulated saved plan across navigations.
+    const savedFixture = localStorage.getItem('e2e:superset-plan');
+    if (savedFixture) mockPlanObj.datos_plan = JSON.parse(savedFixture);
 
     (supabase as any).auth = {
       getSession: () => {
@@ -255,10 +258,16 @@ export function installSupabaseMock(supabase: SupabaseClient) {
       };
     };
 
-    builder.update = (_data: any) => {
+    builder.update = (data: any) => {
       const dummyUpdate = {
         eq: (_col: string, _val: any) => dummyUpdate,
-        then: (onfulfilled: any) => Promise.resolve({ data: [], error: null }).then(onfulfilled)
+        then: (onfulfilled: any) => {
+          if (table === 'planes' && data.datos_plan && localStorage.getItem('e2e:superset-plan')) {
+            localStorage.setItem('e2e:superset-plan', JSON.stringify(data.datos_plan));
+            mockPlanObj.datos_plan = data.datos_plan;
+          }
+          return Promise.resolve({ data: [], error: null }).then(onfulfilled);
+        }
       };
       return dummyUpdate;
     };

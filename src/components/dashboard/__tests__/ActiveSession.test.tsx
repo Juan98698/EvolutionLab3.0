@@ -565,7 +565,7 @@ describe('ActiveSession Component', () => {
     fireEvent.click(checkSet1);
 
     // El ejercicio actual ya cambió a Remo con Barra...
-    expect(screen.getByText('Remo con Barra')).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Remo con Barra' })).toBeInTheDocument();
 
     // ...pero el feedback de Press Banca (RIR incluido) debe seguir
     // disponible como panel flotante, no perderse silenciosamente.

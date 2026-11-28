@@ -32,6 +32,7 @@ import { isFunctionalExercise, getFunctionalVariableLabel, getFunctionalVariable
 import { GeneratedSession } from '../../lib/sessionDistributor';
 import { mergeSkeletonIntoExistingPlan, mergeProtocolIntoExistingPlan } from '../../lib/planMerger';
 import { computeBlockTags, getBlockTypeLabel, ungroupBlock, updateBlockSettings, linkExercisesWithReorder } from '../../lib/exerciseBlockUtils';
+import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
 import {
   Chart as ChartJS,
   RadialLinearScale,
@@ -786,7 +787,8 @@ export const PlanPlanner: React.FC = () => {
           
           if (p.trainingDays) {
             const normalizedDays = p.trainingDays.map(day => {
-              const exercises = (day.exercises || []).map((ex: any) => ({
+              const exercises: Exercise[] = (day.exercises || []).map((ex: Exercise & { name?: string; videoUrl?: string; imageData?: string; gifData?: string }) => ({
+                ...ex,
                 id: ex.id || 'ex_' + Math.random().toString(36).substring(2, 11),
                 nombre: ex.nombre !== undefined ? ex.nombre : (ex.name !== undefined ? ex.name : ''),
                 nombre_original: ex.nombre_original || '',
@@ -1023,20 +1025,15 @@ export const PlanPlanner: React.FC = () => {
   const [activeSupersetMenuExId, setActiveSupersetMenuExId] = useState<string | null>(null);
 
   const handleLinkExercisesWithReorderInPlanner = (dayId: string, anchorExId: string, targetExId: string) => {
-    let feedback = '';
+    const day = trainingDays.find(item => item.id === dayId);
+    if (!day) return;
+    const result = linkExercisesWithReorder(day.exercises, anchorExId, targetExId);
+    if (result.exercises === day.exercises) return;
     setTrainingDays(prev =>
-      prev.map(d => {
-        if (d.id !== dayId) return d;
-        const res = linkExercisesWithReorder(d.exercises, anchorExId, targetExId);
-        feedback = `⚡ Se movió "${res.targetName}" junto a "${res.anchorName}" en bloque.`;
-        return {
-          ...d,
-          exercises: res.exercises
-        };
-      })
+      prev.map(d => d.id === dayId ? { ...d, exercises: result.exercises } : d)
     );
     setActiveSupersetMenuExId(null);
-    if (feedback) showToast(feedback, 'success');
+    showToast(`${result.anchorName} y ${result.targetName} están vinculados. Guarda el plan para publicar el cambio.`, 'success');
   };
 
   const handleUngroupBlockInPlanner = (dayId: string, blockId: string) => {
@@ -2320,7 +2317,7 @@ export const PlanPlanner: React.FC = () => {
 
                         const tag = blockTags[ex.id];
                         const isBlocked = !!(ex.block_id && tag);
-                        const isFirstInBlock = isBlocked && (exIndex === 0 || day.exercises[exIndex - 1]?.block_id !== ex.block_id);
+                        const isFirstInBlock = isBlocked && !day.exercises.slice(0, exIndex).some(member => member.block_id === ex.block_id);
                         const memberCount = isBlocked ? (blockCounts[ex.block_id!] || 2) : 1;
                         const blockLabel = isBlocked ? getBlockTypeLabel(memberCount) : '';
 
@@ -2378,6 +2375,9 @@ export const PlanPlanner: React.FC = () => {
                                     ✕ Desagrupar
                                   </button>
                                 </div>
+                                <ExerciseBlockSequence members={day.exercises
+                                  .filter(member => member.block_id === ex.block_id)
+                                  .map(member => ({ ...member, tag: blockTags[member.id] }))} />
                               </div>
                             )}
 
@@ -2995,19 +2995,13 @@ export const PlanPlanner: React.FC = () => {
                                     cursor: 'pointer', transition: 'all 0.2s', textTransform: 'none', letterSpacing: '0'
                                   }}
                                   title="Agrupar en Súper Serie o Circuito"
+                                  aria-expanded={activeSupersetMenuExId === ex.id}
                                 >
                                   🔗 {isBlocked ? `En Súper Serie (${tag})` : 'Súper Serie / Circuito'}
                                 </button>
 
                                 {activeSupersetMenuExId === ex.id && (
-                                  <div style={{
-                                    position: 'absolute', bottom: '100%', right: 0, marginBottom: '6px',
-                                    background: 'linear-gradient(165deg, rgba(20,20,24,0.98), rgba(12,12,16,0.99))',
-                                    backdropFilter: 'none', WebkitBackdropFilter: 'none',
-                                    border: '1px solid rgba(255,255,255,0.12)', borderRadius: '12px',
-                                    padding: '8px', minWidth: '280px', maxWidth: '340px', maxHeight: '300px', overflowY: 'auto', zIndex: 100,
-                                    boxShadow: 'none'
-                                  }}>
+                                  <div className="planner-block-picker">
                                     <div style={{ fontSize: '12px', color: '#a4b0a8', fontWeight: 700, fontFamily: "'Inter', sans-serif", padding: '4px 8px', textTransform: 'none', letterSpacing: '0' }}>
                                       VINCULAR EN SÚPER SERIE CON OTRO EJERCICIO
                                     </div>

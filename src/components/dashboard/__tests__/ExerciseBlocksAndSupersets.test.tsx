@@ -333,6 +333,22 @@ describe('Exercise Block Utils & Superset Logic', () => {
   });
 
   describe('Máquina de Estados Round-Robin (computeNextExerciseStep)', () => {
+    it('vuelve a un compañero pendiente de la misma ronda aunque esté antes en la lista', () => {
+      const state: BlockExerciseState[] = [
+        { block_id: 'ab', series: [{ done: false }, { done: false }] },
+        { block_id: 'ab', transition_rest: 0, series: [{ done: true }, { done: false }] },
+      ];
+      expect(computeNextExerciseStep(state, 1, 0)).toEqual({ nextIdx: 0, timerSeconds: 0, timerType: 'transition' });
+    });
+
+    it('al cerrar un bloque histórico intercalado retoma el ejercicio que quedó pendiente', () => {
+      const state: BlockExerciseState[] = [
+        { block_id: 'ab', series: [{ done: true }] },
+        { series: [{ done: false }] },
+        { block_id: 'ab', series: [{ done: true }] },
+      ];
+      expect(computeNextExerciseStep(state, 2, 0).nextIdx).toBe(1);
+    });
     it('ejecuta bi-serie simétrica alternando transición (10s) y descanso de ronda (90s)', () => {
       const state: BlockExerciseState[] = [
         {

@@ -1,5 +1,5 @@
 import { persistPlanSnapshot } from '../../lib/planCache';
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { PlanData, ExpressBlockAudit } from '../../types/database.types';
@@ -10,7 +10,8 @@ import { SessionSeriesRow } from './SessionSeriesRow';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { useWakeLock } from '../../hooks/useWakeLock';
 import { isFunctionalExercise, lbsToKg, kgToLbs } from '../../lib/exerciseUtils';
-import { computeBlockTags, applyExpressMode, computeNextExerciseStep, chainExercisesWithReorder, swapBlockPartner } from '../../lib/exerciseBlockUtils';
+import { computeBlockTags, applyExpressMode, computeNextExerciseStep, getPendingBlockSets, chainExercisesWithReorder, swapBlockPartner } from '../../lib/exerciseBlockUtils';
+import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -110,6 +111,14 @@ const ActiveSession: React.FC = () => {
   const [plan, setPlan] = useState<PlanData | null>(null);
   const [exercises, setExercises] = useState<ActiveExercise[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
+  const exerciseHeadingRef = useRef<HTMLHeadingElement>(null);
+  const revealExerciseRef = useRef(false);
+  useEffect(() => {
+    if (!revealExerciseRef.current) return;
+    revealExerciseRef.current = false;
+    exerciseHeadingRef.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [currentIdx, exercises]);
   const [activeMediaType, setActiveMediaType] = useState<'image' | 'gif'>('image');
   const [saving, setSaving] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
@@ -134,8 +143,19 @@ const ActiveSession: React.FC = () => {
     isOpen: showExpressModal,
     onClose: () => setShowExpressModal(false),
   });
-  const [expressModeActive, setExpressModeActive] = useState(false);
-  const [expressBlocksAudit, setExpressBlocksAudit] = useState<ExpressBlockAudit[]>([]);
+  const expressBlocksAudit = useMemo<ExpressBlockAudit[]>(() => {
+    const namesByBlock = new Map<string, string[]>();
+    for (const exercise of exercises) {
+      if (!exercise.block_id || !exercise.block_tag) continue;
+      const names = namesByBlock.get(exercise.block_id) ?? [];
+      names.push(exercise.nombre);
+      namesByBlock.set(exercise.block_id, names);
+    }
+    return Array.from(namesByBlock, ([block_id, exercise_names]) => ({
+      block_id, exercise_names,
+    }));
+  }, [exercises]);
+  const expressModeActive = expressBlocksAudit.length > 0;
   // Selección personalizada de ejercicios para encadenar en Súper Serie (2, 3, 4, 5...)
   const [selectedChainIds, setSelectedChainIds] = useState<string[]>([]);
   const [customBlockRest, setCustomBlockRest] = useState<number>(90);
@@ -175,7 +195,7 @@ const ActiveSession: React.FC = () => {
   // acaban de terminar TODAS sus series — sin esto, su panel de feedback
   // (RIR/Estímulo/Recuperación) nunca alcanza a mostrarse, porque el puntero
   // ya se movió al compañero antes del siguiente render.
-  const [pendingFeedbackIndices, setPendingFeedbackIndices] = useState<number[]>([]);
+  const [pendingFeedbackIds, setPendingFeedbackIds] = useState<string[]>([]);
 
   // ─── Rest timer ──────────────────────────────────────────────────────────
   const [restSecondsLeft, setRestSecondsLeft] = useState<number | null>(null);
@@ -191,7 +211,7 @@ const ActiveSession: React.FC = () => {
   /** Marca de tiempo (ms) de cuándo arrancó el descanso más reciente, por
    * índice de ejercicio — para medir cuánto descansó realmente el atleta
    * entre series (no lo prescrito). Ver ActiveExercise.descansosReales. */
-  const restStartedAtRef = useRef<Record<number, number>>({});
+  const restStartedAtRef = useRef<Record<string, number>>({});
 
   // ─── Load plan from localStorage & Supabase fallback ─────────────────────
   useEffect(() => {
@@ -252,10 +272,11 @@ const ActiveSession: React.FC = () => {
         const built: ActiveExercise[] = normalizedDayExercises.map((ex) => {
           const isFunc = isFunctionalExercise(ex);
           const vars = ex.variables || {};
-          const seriesKey = Object.keys(vars).find(k => {
-            const kl = k.toLowerCase();
-            return kl.includes('series de trabajo') || kl.includes('series') || kl.includes('ronda');
-          });
+          const variableKeys = Object.keys(vars);
+          const workSeriesKey = variableKeys.find(key => key.toLowerCase().includes('series de trabajo'));
+          const roundsKey = variableKeys.find(key => key.toLowerCase().includes('ronda'));
+          const seriesKey = (isFunc ? roundsKey ?? workSeriesKey : workSeriesKey ?? roundsKey)
+            ?? variableKeys.find(key => /series/i.test(key) && !/aproxim|calent|warm.up/i.test(key));
           const seriesRaw = seriesKey ? vars[seriesKey] : undefined;
           const numSeries = parseSeries(seriesRaw);
 
@@ -333,26 +354,6 @@ const ActiveSession: React.FC = () => {
         });
 
         setExercises(built);
-
-        // Si el plan ya venía configurado con Súper Series por el entrenador,
-        // activar automáticamente el modo Súper Serie y pre-poblar auditoría
-        const hasPreconfiguredBlocks = built.some(e => Boolean(e.block_id));
-        if (hasPreconfiguredBlocks) {
-          setExpressModeActive(true);
-          const auditMap: Record<string, string[]> = {};
-          built.forEach(e => {
-            if (e.block_id) {
-              auditMap[e.block_id] = auditMap[e.block_id] || [];
-              auditMap[e.block_id].push(e.nombre);
-            }
-          });
-          const initialAudit: ExpressBlockAudit[] = Object.entries(auditMap).map(([bId, names]) => ({
-            block_id: bId,
-            type: names.length === 2 ? 'superset' : names.length === 3 ? 'triset' : 'circuit',
-            exercise_names: names,
-          }));
-          setExpressBlocksAudit(initialAudit);
-        }
       } catch (e) {
         console.error('Error loading plan for ActiveSession:', e);
       }
@@ -545,7 +546,10 @@ const ActiveSession: React.FC = () => {
 
   const handleSeriesDone = useCallback(
     (exIdx: number, sIdx: number) => {
-      const isCurrentlyDone = exercises[exIdx]?.series[sIdx]?.done;
+      const exercise = exercises[exIdx];
+      const set = exercise?.series[sIdx];
+      if (!set) return;
+      const isCurrentlyDone = set.done;
 
       setExercises(prev => {
         const copy = [...prev];
@@ -575,13 +579,13 @@ const ActiveSession: React.FC = () => {
         // Se deshizo una serie que ya estaba marcada: si ese ejercicio tenía
         // un feedback pendiente flotante (por haber terminado dentro de una
         // Súper Serie), ya no aplica — vuelve a tener series sin completar.
-        setPendingFeedbackIndices(prev => prev.filter(i => i !== exIdx));
+        setPendingFeedbackIds(prev => prev.filter(id => id !== exercise.id));
       }
 
       // Start rest timer only if marked as done (was not done previously)
       if (!isCurrentlyDone) {
         // Guardar descanso real medido
-        const startedAt = restStartedAtRef.current[exIdx];
+        const startedAt = restStartedAtRef.current[exercise.id];
         if (startedAt) {
           const elapsedSeconds = Math.round((Date.now() - startedAt) / 1000);
           if (elapsedSeconds > 0) {
@@ -593,7 +597,7 @@ const ActiveSession: React.FC = () => {
             });
           }
         }
-        restStartedAtRef.current[exIdx] = Date.now();
+        restStartedAtRef.current[exercise.id] = Date.now();
 
         // Calculate next step in round-robin or standard progression
         const updatedExercisesState = exercises.map((e, idx) => {
@@ -612,10 +616,11 @@ const ActiveSession: React.FC = () => {
         // guarda como pendiente para mostrarlo aparte, sin bloquear el avance.
         const finishedAllSeries = updatedExercisesState[exIdx].series.every(s => s.done);
         if (finishedAllSeries && updatedExercisesState[exIdx].block_id && step.nextIdx !== exIdx) {
-          setPendingFeedbackIndices(prev => (prev.includes(exIdx) ? prev : [...prev, exIdx]));
+          setPendingFeedbackIds(prev => prev.includes(exercise.id) ? prev : [...prev, exercise.id]);
         }
 
         if (step.nextIdx !== currentIdx) {
+          revealExerciseRef.current = true;
           setCurrentIdx(step.nextIdx);
         }
       }
@@ -660,33 +665,19 @@ const ActiveSession: React.FC = () => {
       };
     }));
 
-    if (mode === 'reset') {
-      setExpressModeActive(false);
-      setExpressBlocksAudit([]);
-    } else {
-      setExpressModeActive(true);
-      setExpressBlocksAudit(result.expressBlocks);
-    }
     setShowExpressModal(false);
   }, [exercises]);
 
-  // Sincronizar selección inicial de Súper Serie al abrir el modal o cambiar de ejercicio
-  useEffect(() => {
-    if (showExpressModal && exercises[currentIdx]) {
-      const cur = exercises[currentIdx];
-      if (cur.block_id) {
-        // Preservar el ejercicio actual y compañeros del bloque que sigan pendientes
-        const currentBlockMembers = exercises
-          .filter(e => e.block_id === cur.block_id && (e.id === cur.id || !isExerciseFinished(e)))
-          .map(e => e.id);
-        setSelectedChainIds(currentBlockMembers);
-      } else {
-        setSelectedChainIds([cur.id]);
-      }
-      setCustomBlockRest(cur.block_rest ?? 90);
-      setCustomTransitionRest(cur.transition_rest ?? 10);
-    }
-  }, [showExpressModal, currentIdx, exercises]);
+  const openExpressModal = () => {
+    const current = exercises[currentIdx];
+    if (!current) return;
+    setSelectedChainIds(current.block_tag
+      ? exercises.filter(exercise => exercise.block_id === current.block_id).map(exercise => exercise.id)
+      : [current.id]);
+    setCustomBlockRest(current.block_rest ?? 90);
+    setCustomTransitionRest(current.transition_rest ?? 10);
+    setShowExpressModal(true);
+  };
 
   const handleChainSelectedExercises = useCallback(() => {
     const cur = exercises[currentIdx];
@@ -695,7 +686,7 @@ const ActiveSession: React.FC = () => {
     // Solo permitir encadenar el ejercicio actual y ejercicios pendientes (no 100% terminados)
     const validChainIds = selectedChainIds.filter(id => {
       const ex = exercises.find(e => e.id === id);
-      return ex && (ex.id === cur.id || !isExerciseFinished(ex));
+      return ex && (ex.id === cur.id || (cur.block_id && ex.block_id === cur.block_id) || !isExerciseFinished(ex));
     });
     if (validChainIds.length < 2) return;
 
@@ -717,6 +708,7 @@ const ActiveSession: React.FC = () => {
       customBlockRest,
       customTransitionRest
     );
+    if (!result.chainedBlockId) return;
     const blockTags = computeBlockTags(result.exercises);
     const reorderedMap = new Map(exercises.map(e => [e.id, e]));
 
@@ -732,22 +724,11 @@ const ActiveSession: React.FC = () => {
     });
 
     setExercises(newActiveExercises);
-    const newCurrentIdx = newActiveExercises.findIndex(e => e.id === cur.id);
-    if (newCurrentIdx !== -1) setCurrentIdx(newCurrentIdx);
+    const firstPending = getPendingBlockSets(newActiveExercises, result.chainedBlockId)[0];
+    const newCurrentIdx = firstPending?.exerciseIndex ?? newActiveExercises.findIndex(e => e.block_id === result.chainedBlockId);
+    revealExerciseRef.current = true;
+    setCurrentIdx(newCurrentIdx);
 
-    const blockMap: Record<string, string[]> = {};
-    result.exercises.forEach(e => {
-      if (e.block_id) {
-        if (!blockMap[e.block_id]) blockMap[e.block_id] = [];
-        blockMap[e.block_id].push(e.nombre || 'Ejercicio');
-      }
-    });
-    const audit: ExpressBlockAudit[] = Object.entries(blockMap)
-      .filter(([_, names]) => names.length >= 2)
-      .map(([bId, names]) => ({ block_id: bId, exercise_names: names }));
-
-    setExpressModeActive(true);
-    setExpressBlocksAudit(audit);
     setShowExpressModal(false);
   }, [exercises, currentIdx, selectedChainIds, customBlockRest, customTransitionRest]);
 
@@ -785,19 +766,6 @@ const ActiveSession: React.FC = () => {
     const newCurrentIdx = newActiveExercises.findIndex(e => e.id === cur.id);
     if (newCurrentIdx !== -1) setCurrentIdx(newCurrentIdx);
 
-    const blockMap: Record<string, string[]> = {};
-    resultExercises.forEach(e => {
-      if (e.block_id) {
-        if (!blockMap[e.block_id]) blockMap[e.block_id] = [];
-        blockMap[e.block_id].push(e.nombre || 'Ejercicio');
-      }
-    });
-    const audit: ExpressBlockAudit[] = Object.entries(blockMap)
-      .filter(([_, names]) => names.length >= 2)
-      .map(([bId, names]) => ({ block_id: bId, exercise_names: names }));
-
-    setExpressModeActive(true);
-    setExpressBlocksAudit(audit);
     setShowExpressModal(false);
   }, [exercises, currentIdx]);
 
@@ -844,20 +812,39 @@ const ActiveSession: React.FC = () => {
   const currentExercise = exercises[currentIdx];
   const totalExercises = exercises.length;
   const isFirst = currentIdx === 0;
-  const isLast = currentIdx === totalExercises - 1;
   const allSeriesDone = currentExercise?.series.every(s => s.done) ?? false;
+  const currentBlock = currentExercise?.block_tag
+    ? exercises.filter(exercise => exercise.block_id === currentExercise.block_id)
+    : [];
+  const nextSetIndex = currentBlock.length ? currentExercise.series.findIndex(set => !set.done) : -1;
+  const blockComplete = currentBlock.length > 0 && currentBlock.every(isExerciseFinished);
+  const nextPendingIndex = currentBlock.length > 0
+    ? getPendingBlockSets(exercises, currentExercise.block_id!).find(set => set.exerciseIndex !== currentIdx)?.exerciseIndex
+    : undefined;
+  const nextExerciseIndex = nextPendingIndex
+    ?? exercises.findIndex((exercise, index) => index > currentIdx && (currentBlock.length === 0 || !isExerciseFinished(exercise)));
+  const isLast = nextExerciseIndex < 0;
+  const stepAfterNextSet = nextSetIndex < 0 ? undefined : computeNextExerciseStep(
+    exercises.map((exercise, index) => index !== currentIdx ? exercise : {
+      ...exercise, series: exercise.series.map((set, setIndex) => setIndex === nextSetIndex ? { ...set, done: true } : set),
+    }),
+    currentIdx, nextSetIndex,
+  );
+  const nextBlockExercise = stepAfterNextSet && stepAfterNextSet.nextIdx !== currentIdx ? exercises[stepAfterNextSet.nextIdx] : undefined;
 
   const handleNext = useCallback(() => {
-    if (currentIdx < totalExercises - 1) {
-      setCurrentIdx(prev => prev + 1);
+    if (nextExerciseIndex >= 0) {
+      revealExerciseRef.current = true;
+      setCurrentIdx(nextExerciseIndex);
       // Cancel rest timer on manual nav
       if (restIntervalRef.current) clearInterval(restIntervalRef.current);
       setRestSecondsLeft(null);
     }
-  }, [currentIdx, totalExercises]);
+  }, [nextExerciseIndex]);
 
   const handlePrev = useCallback(() => {
     if (currentIdx > 0) {
+      revealExerciseRef.current = true;
       setCurrentIdx(prev => prev - 1);
       if (restIntervalRef.current) clearInterval(restIntervalRef.current);
       setRestSecondsLeft(null);
@@ -1088,7 +1075,7 @@ const ActiveSession: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => setShowExpressModal(true)}
+          onClick={openExpressModal}
           style={{
             background: expressModeActive ? 'rgba(251, 191, 36, 0.2)' : 'rgba(255, 255, 255, 0.06)',
             border: `1px solid ${expressModeActive ? '#f59e0b' : 'rgba(255, 255, 255, 0.15)'}`,
@@ -1105,7 +1092,7 @@ const ActiveSession: React.FC = () => {
           }}
           title="Entrenar en Súper Serie (Agrupar ejercicios para alternar series)"
         >
-          <span>⚡</span> {expressModeActive ? 'Súper Serie Activa' : 'Entrenar en Súper Serie'}
+          <span aria-hidden="true">⚡</span> {currentExercise.block_tag ? 'Súper Serie Activa' : 'Entrenar en Súper Serie'}
         </button>
         {/* Progress bar */}
         <div className="active-session-progress-bar-track">
@@ -1150,7 +1137,7 @@ const ActiveSession: React.FC = () => {
           {currentExercise.block_tag && (
             <button
               type="button"
-              onClick={() => setShowExpressModal(true)}
+              onClick={openExpressModal}
               style={{
                 fontSize: '12px',
                 color: '#f59e0b',
@@ -1172,7 +1159,7 @@ const ActiveSession: React.FC = () => {
             </button>
           )}
         </div>
-        <h1 className="active-session-exercise-name">
+        <h1 className="active-session-exercise-name" ref={exerciseHeadingRef} tabIndex={-1}>
           {currentExercise.nombre}
         </h1>
         {currentExercise.grupo && (
@@ -1188,112 +1175,15 @@ const ActiveSession: React.FC = () => {
             </span>
           )}
         </div>
-      </div>
-
-      {/* ── Series Table ── */}
-      <div className="active-session-series-container">
-        <div className="active-session-series-toolbar">
-          <h2>{currentExercise.isFunctional ? 'Tus rondas' : 'Tus series'}</h2>
-          {!currentExercise.isFunctional && <div className="active-session-unit-toggle" role="group" aria-label="Unidad de peso">
-            <button type="button" onClick={() => handleToggleWeightUnit('kg')} aria-pressed={weightUnit === 'kg'} aria-label="Seleccionar Kilos">KG</button>
-            <button type="button" onClick={() => handleToggleWeightUnit('lbs')} aria-pressed={weightUnit === 'lbs'} aria-label="Seleccionar Libras">LBS</button>
-          </div>}
-        </div>
-        <div className="active-session-series-header" aria-hidden="true">
-          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Ronda' : 'Serie'}</span>
-          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Carga opcional' : 'Peso (' + weightUnit + ')'}</span>
-          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Trabajo / Reps' : 'Repeticiones'}</span>
-          <span className="active-session-col-label">Lista</span>
-        </div>
-        {currentExercise.series.map((series, index) => <SessionSeriesRow key={index} index={index} series={series}
-          functional={currentExercise.isFunctional} unit={weightUnit} suggestedWeight={currentExercise.suggestedPeso}
-          suggestedReps={currentExercise.suggestedReps} saving={saving}
-          onChange={(field, value) => handleSeriesFieldChange(currentIdx, index, field, value)}
-          onDone={() => handleSeriesDone(currentIdx, index)} />)}
-
-        {/* ── Exercise Guide & Info ── */}
-        {(currentExercise.image_url || currentExercise.gif_url || currentExercise.video_url || currentExercise.description) && (
-          <div className="active-session-guide-card">
-            <div className="active-session-guide-content">
-              {/* Left side: Image thumbnail */}
-              {(currentExercise.image_url || currentExercise.gif_url) && (
-                <button
-                  type="button"
-                  className="active-session-guide-thumbnail-container"
-                  onClick={() => {
-                    setActiveMediaType('image');
-                    setShowFullImage(true);
-                  }}
-                  aria-label={`Ver imagen completa de ${currentExercise.nombre}`}
-                  style={{ padding: 0 }}
-                >
-                  <img
-                    src={currentExercise.image_url || currentExercise.gif_url || ''}
-                    alt={currentExercise.nombre}
-                    className="active-session-guide-thumbnail"
-                  />
-                  <span className="active-session-guide-zoom-badge">🔍</span>
-                </button>
-              )}
-              
-              {/* Right side: Actions & Video/Guide buttons */}
-              <div className="active-session-guide-details">
-                <span className="active-session-guide-title">Guía de ejecución</span>
-                
-                <div className="active-session-guide-actions">
-                  {currentExercise.gif_url && (
-                    <button
-                      type="button"
-                      className="active-session-guide-btn"
-                      onClick={() => {
-                        setActiveMediaType('gif');
-                        setShowFullImage(true);
-                      }}
-                      style={{
-                        background: 'rgba(145, 182, 161, 0.1)',
-                        border: '1px solid rgba(145, 182, 161, 0.25)',
-                        color: 'var(--theme-primary)'
-                      }}
-                    >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '4px' }}>
-                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                      </svg>
-                      Ver GIF
-                    </button>
-                  )}
-
-                  {currentExercise.video_url && (
-                    <a
-                      href={currentExercise.video_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="active-session-guide-video-link"
-                    >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M23 7l-7 5 7 5V7z" />
-                        <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-                      </svg>
-                      Ver Video
-                    </a>
-                  )}
-                  
-                  {currentExercise.description && (
-                    <button
-                      className="active-session-guide-btn"
-                      onClick={() => setShowGuideModal(true)}
-                    >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                      </svg>
-                      Guía Teórica
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+        <ExerciseBlockSequence
+          members={currentBlock.map(exercise => ({
+            id: exercise.id, nombre: exercise.nombre, tag: exercise.block_tag,
+            progress: `${exercise.series.filter(set => set.done).length}/${exercise.series.length} series`,
+          }))}
+          currentId={currentExercise.id}
+          next={nextBlockExercise?.nombre}
+          status={blockComplete ? 'Bloque completado' : 'Bloque activo'}
+        />
       </div>
 
       {/* ── Rest Timer ── */}
@@ -1395,6 +1285,113 @@ const ActiveSession: React.FC = () => {
           </div>
         );
       })()}
+
+      {/* ── Series Table ── */}
+      <div className="active-session-series-container">
+        <div className="active-session-series-toolbar">
+          <h2>{currentExercise.isFunctional ? 'Tus rondas' : 'Tus series'}</h2>
+          {!currentExercise.isFunctional && <div className="active-session-unit-toggle" role="group" aria-label="Unidad de peso">
+            <button type="button" onClick={() => handleToggleWeightUnit('kg')} aria-pressed={weightUnit === 'kg'} aria-label="Seleccionar Kilos">KG</button>
+            <button type="button" onClick={() => handleToggleWeightUnit('lbs')} aria-pressed={weightUnit === 'lbs'} aria-label="Seleccionar Libras">LBS</button>
+          </div>}
+        </div>
+        <div className="active-session-series-header" aria-hidden="true">
+          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Ronda' : 'Serie'}</span>
+          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Carga opcional' : 'Peso (' + weightUnit + ')'}</span>
+          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Trabajo / Reps' : 'Repeticiones'}</span>
+          <span className="active-session-col-label">Lista</span>
+        </div>
+        {currentExercise.series.map((series, index) => <SessionSeriesRow key={`${currentExercise.id}-${index}`} index={index} series={series}
+          next={index === nextSetIndex}
+          functional={currentExercise.isFunctional} unit={weightUnit} suggestedWeight={currentExercise.suggestedPeso}
+          suggestedReps={currentExercise.suggestedReps} saving={saving}
+          onChange={(field, value) => handleSeriesFieldChange(currentIdx, index, field, value)}
+          onDone={() => handleSeriesDone(currentIdx, index)} />)}
+
+        {/* ── Exercise Guide & Info ── */}
+        {(currentExercise.image_url || currentExercise.gif_url || currentExercise.video_url || currentExercise.description) && (
+          <div className="active-session-guide-card">
+            <div className="active-session-guide-content">
+              {/* Left side: Image thumbnail */}
+              {(currentExercise.image_url || currentExercise.gif_url) && (
+                <button
+                  type="button"
+                  className="active-session-guide-thumbnail-container"
+                  onClick={() => {
+                    setActiveMediaType('image');
+                    setShowFullImage(true);
+                  }}
+                  aria-label={`Ver imagen completa de ${currentExercise.nombre}`}
+                  style={{ padding: 0 }}
+                >
+                  <img
+                    src={currentExercise.image_url || currentExercise.gif_url || ''}
+                    alt={currentExercise.nombre}
+                    className="active-session-guide-thumbnail"
+                  />
+                  <span className="active-session-guide-zoom-badge">🔍</span>
+                </button>
+              )}
+              
+              {/* Right side: Actions & Video/Guide buttons */}
+              <div className="active-session-guide-details">
+                <span className="active-session-guide-title">Guía de ejecución</span>
+                
+                <div className="active-session-guide-actions">
+                  {currentExercise.gif_url && (
+                    <button
+                      type="button"
+                      className="active-session-guide-btn"
+                      onClick={() => {
+                        setActiveMediaType('gif');
+                        setShowFullImage(true);
+                      }}
+                      style={{
+                        background: 'rgba(145, 182, 161, 0.1)',
+                        border: '1px solid rgba(145, 182, 161, 0.25)',
+                        color: 'var(--theme-primary)'
+                      }}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '4px' }}>
+                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                      </svg>
+                      Ver GIF
+                    </button>
+                  )}
+
+                  {currentExercise.video_url && (
+                    <a
+                      href={currentExercise.video_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="active-session-guide-video-link"
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M23 7l-7 5 7 5V7z" />
+                        <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                      </svg>
+                      Ver Video
+                    </a>
+                  )}
+                  
+                  {currentExercise.description && (
+                    <button
+                      className="active-session-guide-btn"
+                      onClick={() => setShowGuideModal(true)}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                      </svg>
+                      Guía Teórica
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* ── Feedback (shown when all series are done) ── */}
       {allSeriesDone && (
@@ -1512,8 +1509,8 @@ const ActiveSession: React.FC = () => {
       {/* ── Feedback pendiente de ejercicios ya terminados dentro de una
            Súper Serie, cuyo turno ya pasó (el motor round-robin avanzó al
            compañero antes de que este panel alcanzara a mostrarse) ── */}
-      {pendingFeedbackIndices.filter(idx => idx !== currentIdx && exercises[idx]).map(idx => {
-        const ex = exercises[idx];
+      {exercises.map((ex, idx) => {
+        if (idx === currentIdx || !pendingFeedbackIds.includes(ex.id)) return null;
         return (
           <div key={ex.id} className="active-session-feedback" style={{ position: 'relative' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -1521,7 +1518,7 @@ const ActiveSession: React.FC = () => {
                 ¿Cómo fue {ex.nombre}{ex.block_tag ? ` (${ex.block_tag})` : ''}?
               </p>
               <button
-                onClick={() => setPendingFeedbackIndices(prev => prev.filter(i => i !== idx))}
+                onClick={() => setPendingFeedbackIds(prev => prev.filter(id => id !== ex.id))}
                 style={{
                   background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
                   color: '#a4b0a8', borderRadius: '6px', padding: '3px 10px',
@@ -1733,15 +1730,15 @@ const ActiveSession: React.FC = () => {
 
       {/* ── Modo Express Modal Overlay ── */}
       {showExpressModal && (() => {
-        const currentInBlock = !!currentExercise?.block_id;
+        const currentInBlock = currentBlock.length > 1;
         const currentBlockPartners = exercises.filter(e => e.block_id === currentExercise?.block_id && e.id !== currentExercise?.id);
         const outsideExercises = exercises.filter(
           e => e.block_id !== currentExercise?.block_id && !isExerciseFinished(e)
         );
         const candidateExercises = exercises.filter(
-          ex => ex.id === currentExercise?.id || !isExerciseFinished(ex)
+          ex => ex.id === currentExercise.id || currentBlock.includes(ex) || !isExerciseFinished(ex)
         );
-        const hasAnyBlock = expressModeActive || exercises.some(e => e.block_id);
+        const hasAnyBlock = expressModeActive;
 
         return (
           // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
@@ -1958,6 +1955,8 @@ const ActiveSession: React.FC = () => {
                       );
                     })}
                   </div>
+                  <ExerciseBlockSequence members={candidateExercises.filter(exercise => selectedChainIds.includes(exercise.id))}
+                    status="Orden que se aplicará" />
 
                   {/* Configuración de descansos para la Súper Serie */}
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', background: 'rgba(0,0,0,0.25)', padding: '8px 12px', borderRadius: '8px' }}>

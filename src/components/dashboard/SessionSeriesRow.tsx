@@ -10,6 +10,7 @@ interface Props {
   suggestedWeight: string;
   suggestedReps: number;
   saving: boolean;
+  next?: boolean;
   onChange: (field: 'peso' | 'reps', value: string) => void;
   onDone: () => void;
 }
@@ -43,7 +44,7 @@ function SessionStepper({ id, label, accessibleName, value, placeholder, inputMo
 }
 
 /** Owns presentation and stepping; completion, timers and persistence stay in ActiveSession. */
-export function SessionSeriesRow({ index, series, functional, unit, suggestedWeight, suggestedReps, saving, onChange, onDone }: Props) {
+export function SessionSeriesRow({ index, series, functional, unit, suggestedWeight, suggestedReps, saving, next, onChange, onDone }: Props) {
   const weightId = useId();
   const repsId = useId();
   const number = index + 1;
@@ -58,8 +59,8 @@ export function SessionSeriesRow({ index, series, functional, unit, suggestedWei
     const base = parseInt(String(series.reps), 10) || suggestedReps || 10;
     onChange('reps', String(direction < 0 ? Math.max(1, base - 1) : Math.min(100, base + 1)));
   };
-  return <div className={`active-session-series-row${series.done ? ' done' : ''}`} role="group" aria-label={`${functional ? 'Ronda' : 'Serie'} ${number}`}>
-    <span className="active-session-series-num"><span className="active-session-series-prefix">{functional ? 'Ronda' : 'Serie'} </span>{number}</span>
+  return <div className={`active-session-series-row${series.done ? ' done' : ''}`} data-next-set={next || undefined} role="group" aria-label={`${functional ? 'Ronda' : 'Serie'} ${number}`}>
+    <span className="active-session-series-num"><span className="active-session-series-prefix">{functional ? 'Ronda' : 'Serie'} </span>{number}{next && <span className="active-session-next-set">Sigue</span>}</span>
     <div className="active-session-weight-field">
       <SessionStepper id={weightId} label={functional ? 'Carga opcional' : `Peso (${unit})`} accessibleName={`Peso serie ${number}`}
         value={series.peso} placeholder={weightSuggestion} inputMode="decimal" disabled={series.done} onChange={value => onChange('peso', value)}

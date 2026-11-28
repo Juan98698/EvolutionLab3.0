@@ -38,7 +38,7 @@ export function getBlockTypeLabel(memberCount: number): string {
  * los ejercicios de un día de entrenamiento, garantizando letras consecutivas por bloque
  * y subíndices basados en su posición natural en el array.
  */
-export function computeBlockTags(exercises: Exercise[]): Record<string, string> {
+export function computeBlockTags(exercises: Pick<Exercise, 'id' | 'block_id'>[]): Record<string, string> {
   const result: Record<string, string> = {};
   if (!exercises || exercises.length === 0) return result;
 
@@ -275,16 +275,14 @@ export function chainExercisesWithReorder(
   const anchorEx = exercises.find(e => e.id === anchorExerciseId);
   const selectedSet = new Set(uniqueSelected);
 
-  // Determinar block_id: reutilizar el del ancla o de algún miembro seleccionado, o generar uno nuevo
-  let finalBlockId = anchorEx?.block_id;
-  if (!finalBlockId) {
-    const memberWithBlock = exercises.find(e => selectedSet.has(e.id) && e.block_id);
-    finalBlockId = memberWithBlock?.block_id || generateBlockUUID();
-  }
+  // Reuse only the selected anchor's block. Using another block's ID could
+  // silently pull in exercises the athlete did not select.
+  const finalBlockId = anchorEx && selectedSet.has(anchorEx.id) && anchorEx.block_id
+    ? anchorEx.block_id : generateBlockUUID();
 
   // Si el ancla pertenecía a un bloque previo, desvincular a los antiguos compañeros que NO fueron seleccionados
   const sanitized = exercises.map(ex => {
-    if (anchorEx?.block_id && ex.block_id === anchorEx.block_id && !selectedSet.has(ex.id)) {
+    if (ex.block_id === finalBlockId && !selectedSet.has(ex.id)) {
       const { block_id: _b, block_rest: _br, transition_rest: _tr, ...rest } = ex;
       return rest as Exercise;
     }
@@ -501,6 +499,14 @@ export interface NextBlockStepResult {
   timerType: 'transition' | 'round' | 'standard';
 }
 
+export function getPendingBlockSets(exercises: BlockExerciseState[], blockId: string) {
+  return exercises.flatMap((exercise, exerciseIndex) => {
+    if (exercise.block_id !== blockId) return [];
+    const setIndex = exercise.series.findIndex(set => !set.done);
+    return setIndex < 0 ? [] : [{ exerciseIndex, setIndex }];
+  }).sort((a, b) => a.setIndex - b.setIndex || a.exerciseIndex - b.exerciseIndex);
+}
+
 /**
  * Máquina de estados Round-Robin para ejecución de Bi-series y Circuitos.
  * Determina el siguiente ejercicio a ejecutar y la duración/tipo del temporizador de descanso.
@@ -526,69 +532,28 @@ export function computeNextExerciseStep(
     .map((e, idx) => (e.block_id === blockId ? idx : -1))
     .filter(idx => idx !== -1);
 
-  // 2. Paso 1 (Misma Ronda): Verificar si en la ronda actual (currentSetIdx) hay un compañero posterior
-  // que aún deba ejecutar su serie de esta ronda. Si existe, es una transición rápida dentro de la ronda.
-  const nextPartnerInRound = blockIndices.find(
-    idx => idx > currentExIdx && exercises[idx]?.series[currentSetIdx] && !exercises[idx].series[currentSetIdx].done
-  );
-
-  if (nextPartnerInRound !== undefined) {
-    return {
-      nextIdx: nextPartnerInRound,
-      timerSeconds: currEx?.transition_rest ?? 10,
-      timerType: 'transition',
-    };
+  if (blockIndices.length < 2) {
+    return { nextIdx: currentExIdx, timerSeconds: currEx.descanso ?? 90, timerType: 'standard' };
   }
-
-  // 3. Paso 2 (Ronda Actual Finalizada): La ronda actual concluyó para todos los miembros disponibles.
-  // Calculamos qué miembros del bloque todavía tienen series pendientes en rondas futuras.
-  const activeMembers = blockIndices.filter(idx =>
-    exercises[idx]?.series?.some(s => !s.done)
-  );
-
-  // Caso A: Todos los miembros del bloque han concluido todas sus series (Fin del bloque completo)
-  if (activeMembers.length === 0) {
-    const maxBlockIdx = Math.max(...blockIndices);
-    const nextIdx = maxBlockIdx < exercises.length - 1 ? maxBlockIdx + 1 : currentExIdx;
-    return {
-      nextIdx,
-      timerSeconds: currEx?.descanso ?? 90,
-      timerType: 'standard',
-    };
+  const partnerInRound = blockIndices.find(index => index > currentExIdx && exercises[index].series[currentSetIdx]?.done === false)
+    ?? blockIndices.find(index => index < currentExIdx && exercises[index].series[currentSetIdx]?.done === false);
+  if (partnerInRound !== undefined) {
+    return { nextIdx: partnerInRound, timerSeconds: currEx.transition_rest ?? 10, timerType: 'transition' };
   }
-
-  // Caso B: Solo 1 miembro del bloque tiene series pendientes (Ejecución solitaria por asimetría)
-  // Deja de haber ronda/bloque: el atleta descansa el tiempo individual prescrito para ese ejercicio específico.
-  if (activeMembers.length === 1) {
-    const loneMemberIdx = activeMembers[0];
-    const loneEx = exercises[loneMemberIdx];
-    return {
-      nextIdx: loneMemberIdx,
-      timerSeconds: loneEx?.descanso ?? 90,
-      timerType: 'standard',
-    };
+  const pending = getPendingBlockSets(exercises, blockId);
+  const next = pending[0];
+  if (!next) {
+    // Historical plans may still contain standalone exercises inside a block.
+    const nextIdx = exercises.findIndex((exercise, index) =>
+      index > blockIndices[0] && exercise.block_id !== blockId && exercise.series.some(set => !set.done)
+    );
+    return { nextIdx: nextIdx < 0 ? currentExIdx : nextIdx, timerSeconds: currEx.descanso ?? 90, timerType: 'standard' };
   }
-
-  // Caso C: Al menos 2 miembros siguen activos en el bloque (Siguiente Ronda de Bi-serie / Circuito)
-  // C1. Buscar el primer miembro activo con serie pendiente en la siguiente ronda (currentSetIdx + 1)
-  const nextRoundPartner = activeMembers.find(
-    idx => exercises[idx]?.series[currentSetIdx + 1] && !exercises[idx].series[currentSetIdx + 1].done
-  );
-
-  if (nextRoundPartner !== undefined) {
-    return {
-      nextIdx: nextRoundPartner,
-      timerSeconds: currEx?.block_rest ?? 90,
-      timerType: 'round',
-    };
+  if (next.setIndex <= currentSetIdx && next.exerciseIndex !== currentExIdx) {
+    return { nextIdx: next.exerciseIndex, timerSeconds: currEx.transition_rest ?? 10, timerType: 'transition' };
   }
-
-  // C2. Guard defensivo: fallback por si el estado de series tiene huecos o inconsistencias no secuenciales.
-  // En flujo normal y determinista, C1 siempre se cumple cuando activeMembers.length >= 2.
-  const fallbackPartner = activeMembers.find(idx => exercises[idx].series.some(s => !s.done));
-  return {
-    nextIdx: fallbackPartner ?? currentExIdx,
-    timerSeconds: currEx?.block_rest ?? 90,
-    timerType: 'round',
-  };
+  if (pending.length === 1 || next.setIndex <= currentSetIdx) {
+    return { nextIdx: next.exerciseIndex, timerSeconds: exercises[next.exerciseIndex].descanso ?? 90, timerType: 'standard' };
+  }
+  return { nextIdx: next.exerciseIndex, timerSeconds: currEx.block_rest ?? 90, timerType: 'round' };
 }
