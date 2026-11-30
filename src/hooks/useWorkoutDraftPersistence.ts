@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { MutableRefObject } from 'react';
 import { discardWorkoutDraft, readWorkoutDraft, watchWorkoutDraft, writeWorkoutDraft } from '../lib/workoutDraft';
 import type { WorkoutDraft } from '../lib/workoutDraft';
 
 type Snapshot = Pick<WorkoutDraft, 'currentIdx' | 'exercises' | 'weightUnit' | 'notes' | 'pendingFeedbackIds' | 'rest'>;
 
-export function useWorkoutDraftPersistence(ownerId: string, dayIndex: number, initialDraft: WorkoutDraft | null, snapshot: Snapshot) {
+export function useWorkoutDraftPersistence(
+  ownerId: string, dayIndex: number, initialDraft: WorkoutDraft | null, snapshot: Snapshot,
+  restStartedAt: MutableRefObject<WorkoutDraft['restStartedAt']>,
+) {
   const operationId = useRef(initialDraft?.operationId);
   const revision = useRef(initialDraft?.revision ?? 0);
   const closed = useRef(false);
   const finalizing = useRef(false);
-  const restStartedAt = useRef(initialDraft?.restStartedAt ?? {});
   const [draftError, setDraftError] = useState<'changed' | 'unavailable' | null>(null);
   const { currentIdx, exercises, weightUnit, notes, pendingFeedbackIds, rest } = snapshot;
 
@@ -24,7 +27,7 @@ export function useWorkoutDraftPersistence(ownerId: string, dayIndex: number, in
     });
     if (result === 'saved') revision.current++;
     setDraftError(result === 'saved' ? null : result);
-  }, [ownerId, dayIndex, initialDraft, currentIdx, exercises, weightUnit, notes, pendingFeedbackIds, rest]);
+  }, [ownerId, dayIndex, initialDraft, currentIdx, exercises, weightUnit, notes, pendingFeedbackIds, rest, restStartedAt]);
 
   useEffect(() => watchWorkoutDraft(ownerId, () => {
     if (!revision.current || closed.current) return;
@@ -66,5 +69,5 @@ export function useWorkoutDraftPersistence(ownerId: string, dayIndex: number, in
     return true;
   };
 
-  return { draftError, restStartedAt, beginSave, isCurrent, clearAfterSave, endSave, discard };
+  return { draftError, beginSave, isCurrent, clearAfterSave, endSave, discard };
 }

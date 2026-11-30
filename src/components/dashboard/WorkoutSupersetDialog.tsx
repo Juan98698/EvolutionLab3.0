@@ -50,7 +50,7 @@ function blockLabel(members: ActiveExercise[]) {
   return 'Bloque ' + (members[0].block_tag?.slice(0, -1) || 'sin letra');
 }
 
-export function WorkoutSupersetDialog({ exercises, currentId, onClose, onSave, onUngroup, onSwap, onAutomatic }: Props) {
+export default function WorkoutSupersetDialog({ exercises, currentId, onClose, onSave, onUngroup, onSwap, onAutomatic }: Props) {
   const groups = groupedExercises(exercises);
   const [draft, setDraft] = useState<WorkoutBlockDraft | null>(() => groups.length ? null : newDraft());
   const [status, setStatus] = useState('');

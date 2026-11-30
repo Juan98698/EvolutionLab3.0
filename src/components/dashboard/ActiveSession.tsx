@@ -1,24 +1,28 @@
 import { persistPlanSnapshot } from '../../lib/planCache';
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useState, useCallback, useEffect, useMemo } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { PlanData, ExpressBlockAudit, type Exercise } from '../../types/database.types';
-import { activateSessionCache, writeSessionsToCache, readSessionsFromCache, syncOfflineSessions } from '../../lib/sessions';
-import { autoRegulatePlanForNextWeek } from '../../lib/periodizationEngine';
 import { ErrorBoundary } from '../common/ErrorBoundary';
-import { SessionSeriesRow } from './SessionSeriesRow';
+import { WorkoutSeriesPanel } from './WorkoutSeriesPanel';
+import { WorkoutNavigationControls } from './WorkoutNavigationControls';
 import { WorkoutRestTimer } from './WorkoutRestTimer';
-import { playRestTimerStartAlert } from '../../lib/workoutRestAlerts';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { useWakeLock } from '../../hooks/useWakeLock';
-import { isFunctionalExercise, lbsToKg, kgToLbs } from '../../lib/exerciseUtils';
-import { computeBlockTags, applyExpressMode, computeNextExerciseStep, getPendingBlockSets, chainExercisesWithReorder, swapBlockPartner } from '../../lib/exerciseBlockUtils';
+import { computeBlockTags, applyExpressMode, getPendingBlockSets, chainExercisesWithReorder, swapBlockPartner } from '../../lib/exerciseBlockUtils';
 import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
-import { WorkoutSupersetDialog, type WorkoutBlockDraft } from './WorkoutSupersetDialog';
-import { buildWorkoutExercises, getWorkoutProgress, isExerciseFinished } from '../../lib/workoutProgress';
+import type { WorkoutBlockDraft } from './WorkoutSupersetDialog';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
+import { buildWorkoutExercises, isExerciseFinished } from '../../lib/workoutProgress';
 import { readWorkoutDraft } from '../../lib/workoutDraft';
 import { useWorkoutDraftPersistence } from '../../hooks/useWorkoutDraftPersistence';
-import type { ActiveExercise, WorkoutRest } from '../../lib/workoutDraft';
+import { useWorkoutRest } from '../../hooks/useWorkoutRest';
+import { useWorkoutNavigation } from '../../hooks/useWorkoutNavigation';
+import { useWorkoutSeries } from '../../hooks/useWorkoutSeries';
+import { useFinalizeWorkout } from '../../hooks/useFinalizeWorkout';
+import type { ActiveExercise } from '../../lib/workoutDraft';
+
+const WorkoutSupersetDialog = lazyWithRetry(() => import('./WorkoutSupersetDialog'));
 
 function toBlockExercises(exercises: ActiveExercise[]): Exercise[] {
   return exercises.map(({ id, nombre, block_id, block_rest, transition_rest }) => ({
@@ -53,17 +57,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
   // ─── Plan data ───────────────────────────────────────────────────────────
   const [plan, setPlan] = useState<PlanData | null>(null);
   const [exercises, setExercises] = useState<ActiveExercise[]>(initialDraft?.exercises ?? []);
-  const [currentIdx, setCurrentIdx] = useState(initialDraft?.currentIdx ?? 0);
-  const exerciseHeadingRef = useRef<HTMLHeadingElement>(null);
-  const revealExerciseRef = useRef(false);
-  useEffect(() => {
-    if (!revealExerciseRef.current) return;
-    revealExerciseRef.current = false;
-    exerciseHeadingRef.current?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [currentIdx, exercises]);
   const [activeMediaType, setActiveMediaType] = useState<'image' | 'gif'>('image');
-  const [saving, setSaving] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const closeExitDialog = () => { setConfirmDiscard(false); setShowExitConfirm(false); };
@@ -95,52 +89,24 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
   }, [exercises]);
   const expressModeActive = expressBlocksAudit.length > 0;
 
-  // Unidad de entrada de peso seleccionada por el atleta ('kg' | 'lbs')
-  const [weightUnit, setWeightUnit] = useState<'kg' | 'lbs'>(() => {
-    try {
-      return initialDraft?.weightUnit ?? (localStorage.getItem('active_session_weight_unit') === 'lbs' ? 'lbs' : 'kg');
-    } catch {
-      return 'kg';
-    }
+  const { rest, restStartedAt, recordSetFinished, startRest, clearRest } = useWorkoutRest(initialDraft);
+  const {
+    currentIdx, setCurrentIdx, exerciseHeadingRef, advance,
+    currentExercise, currentBlock, allSeriesDone, nextSetIndex, blockComplete, nextBlockExercise,
+    isFirst, isLast, handlePrev, handleNext,
+  } = useWorkoutNavigation(exercises, initialDraft?.currentIdx ?? 0, clearRest);
+  const totalExercises = exercises.length;
+  const {
+    weightUnit, pendingFeedbackIds, setPendingFeedbackIds,
+    handleToggleWeightUnit, handleSeriesFieldChange, handleSeriesDone,
+  } = useWorkoutSeries({ initialDraft, exercises, setExercises, currentIdx, advance, recordSetFinished, startRest });
+  const persistence = useWorkoutDraftPersistence(ownerId, dayIndex, initialDraft, {
+    currentIdx, exercises, weightUnit, notes: sessionNotes, pendingFeedbackIds, rest,
+  }, restStartedAt);
+  const { draftError, discard } = persistence;
+  const { saving, handleSaveSession } = useFinalizeWorkout({
+    ownerId, plan, exercises, sessionNotes, expressBlocksAudit, weightUnit, offlineOnly, persistence,
   });
-
-  const handleToggleWeightUnit = (unit: 'kg' | 'lbs') => {
-    if (unit === weightUnit) return;
-    // Los pesos ya escritos están en la unidad anterior. Al guardar todo se
-    // convierte con la unidad activa, así que hay que pasarlos a la nueva
-    // unidad aquí; si no, 100 kg escritos se guardarían como 100 lbs (45 kg).
-    const convert = unit === 'lbs' ? kgToLbs : lbsToKg;
-    setExercises(prev => prev.map(ex => ({
-      ...ex,
-      series: ex.series.map(s => {
-        const raw = String(s.peso ?? '').trim();
-        return /^\d+([.,]\d+)?$/.test(raw) && parseFloat(raw.replace(',', '.')) > 0
-          ? { ...s, peso: String(convert(raw.replace(',', '.'))) }
-          : s;
-      }),
-    })));
-    setWeightUnit(unit);
-    try {
-      localStorage.setItem('active_session_weight_unit', unit);
-    } catch {}
-  };
-
-  // Ejercicios de un bloque cuyo `currentIdx` ya avanzó (round-robin) pero que
-  // acaban de terminar TODAS sus series — sin esto, su panel de feedback
-  // (RIR/Estímulo/Recuperación) nunca alcanza a mostrarse, porque el puntero
-  // ya se movió al compañero antes del siguiente render.
-  const [pendingFeedbackIds, setPendingFeedbackIds] = useState<string[]>(initialDraft?.pendingFeedbackIds ?? []);
-
-  // ─── Rest timer ──────────────────────────────────────────────────────────
-  const [rest, setRest] = useState<WorkoutRest | null>(() =>
-    initialDraft?.rest && initialDraft.rest.endsAt > Date.now() ? initialDraft.rest : null);
-  /** Marca de tiempo (ms) de cuándo arrancó el descanso más reciente, por
-   * índice de ejercicio — para medir cuánto descansó realmente el atleta
-   * entre series (no lo prescrito). Ver ActiveExercise.descansosReales. */
-  const { draftError, restStartedAt: restStartedAtRef, beginSave, isCurrent, clearAfterSave, endSave, discard } =
-    useWorkoutDraftPersistence(ownerId, dayIndex, initialDraft, {
-      currentIdx, exercises, weightUnit, notes: sessionNotes, pendingFeedbackIds, rest,
-    });
 
   // ─── Load plan from localStorage & Supabase fallback ─────────────────────
   useEffect(() => {
@@ -209,13 +175,11 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dayIndex, ownerId, initialDraft]);
 
-  // Set initial active media type based on what is available when selected exercise changes
+  const currentExerciseId = currentExercise?.id;
+  const currentExerciseImage = currentExercise?.image_url;
   useEffect(() => {
-    const curEx = exercises[currentIdx];
-    if (curEx) {
-      setActiveMediaType(curEx.image_url ? 'image' : 'gif');
-    }
-  }, [currentIdx, exercises]);
+    if (currentExerciseId) setActiveMediaType(currentExerciseImage ? 'image' : 'gif');
+  }, [currentExerciseId, currentExerciseImage]);
 
   // Cargar dinámicamente el gif_url del catálogo global si no viene en el plan
   useEffect(() => {
@@ -244,119 +208,6 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
     return () => { isMounted = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentIdx]);
-
-  const startRestTimer = useCallback((seconds: number, type: WorkoutRest['type']) => {
-    setRest(seconds > 0 ? { type, seconds, endsAt: Date.now() + seconds * 1000 } : null);
-    playRestTimerStartAlert(type);
-  }, []);
-  const clearRest = useCallback(() => setRest(null), []);
-
-  // ─── Series handlers ──────────────────────────────────────────────────────
-  const handleSeriesFieldChange = useCallback(
-    (exIdx: number, sIdx: number, field: 'reps' | 'peso', value: string) => {
-      setExercises(prev => {
-        const copy = [...prev];
-        const series = [...copy[exIdx].series];
-        if (field === 'reps') {
-          if (value === '') {
-            series[sIdx] = { ...series[sIdx], reps: '' };
-          } else {
-            const parsed = parseInt(value, 10);
-            series[sIdx] = { ...series[sIdx], reps: isNaN(parsed) ? '' : parsed };
-          }
-        } else {
-          series[sIdx] = { ...series[sIdx], peso: value };
-        }
-        copy[exIdx] = { ...copy[exIdx], series };
-        return copy;
-      });
-    },
-    []
-  );
-
-  const handleSeriesDone = useCallback(
-    (exIdx: number, sIdx: number) => {
-      const exercise = exercises[exIdx];
-      const set = exercise?.series[sIdx];
-      if (!set) return;
-      const isCurrentlyDone = set.done;
-
-      setExercises(prev => {
-        const copy = [...prev];
-        const series = [...copy[exIdx].series];
-
-        if (isCurrentlyDone) {
-          series[sIdx] = { ...series[sIdx], done: false };
-        } else {
-          // Fill in ghost values if the field is still empty
-          if (!series[sIdx].peso && copy[exIdx].suggestedPeso) {
-            const defaultWeight = weightUnit === 'lbs'
-              ? String(kgToLbs(copy[exIdx].suggestedPeso))
-              : copy[exIdx].suggestedPeso;
-            series[sIdx] = { ...series[sIdx], peso: defaultWeight };
-          }
-          if (!series[sIdx].reps && copy[exIdx].suggestedReps) {
-            series[sIdx] = { ...series[sIdx], reps: copy[exIdx].suggestedReps };
-          }
-          series[sIdx] = { ...series[sIdx], done: true };
-        }
-
-        copy[exIdx] = { ...copy[exIdx], series };
-        return copy;
-      });
-
-      if (isCurrentlyDone) {
-        // Se deshizo una serie que ya estaba marcada: si ese ejercicio tenía
-        // un feedback pendiente flotante (por haber terminado dentro de una
-        // Súper Serie), ya no aplica — vuelve a tener series sin completar.
-        setPendingFeedbackIds(prev => prev.filter(id => id !== exercise.id));
-      }
-
-      // Start rest timer only if marked as done (was not done previously)
-      if (!isCurrentlyDone) {
-        // Guardar descanso real medido
-        const startedAt = restStartedAtRef.current[exercise.id];
-        if (startedAt) {
-          const elapsedSeconds = Math.round((Date.now() - startedAt) / 1000);
-          if (elapsedSeconds > 0) {
-            setExercises(prev => {
-              const copy = [...prev];
-              const descansosReales = [...(copy[exIdx].descansosReales || []), elapsedSeconds];
-              copy[exIdx] = { ...copy[exIdx], descansosReales };
-              return copy;
-            });
-          }
-        }
-        restStartedAtRef.current[exercise.id] = Date.now();
-
-        // Calculate next step in round-robin or standard progression
-        const updatedExercisesState = exercises.map((e, idx) => {
-          if (idx !== exIdx) return e;
-          const seriesCopy = [...e.series];
-          seriesCopy[sIdx] = { ...seriesCopy[sIdx], done: true };
-          return { ...e, series: seriesCopy };
-        });
-
-        const step = computeNextExerciseStep(updatedExercisesState, exIdx, sIdx);
-        startRestTimer(step.timerSeconds, step.timerType);
-
-        // Si este ejercicio (dentro de una Súper Serie) acaba de terminar
-        // TODAS sus series y el motor ya se va a mover a otro (compañero o
-        // el siguiente del día), su feedback quedaría inalcanzable — se
-        // guarda como pendiente para mostrarlo aparte, sin bloquear el avance.
-        const finishedAllSeries = updatedExercisesState[exIdx].series.every(s => s.done);
-        if (finishedAllSeries && updatedExercisesState[exIdx].block_id && step.nextIdx !== exIdx) {
-          setPendingFeedbackIds(prev => prev.includes(exercise.id) ? prev : [...prev, exercise.id]);
-        }
-
-        if (step.nextIdx !== currentIdx) {
-          revealExerciseRef.current = true;
-          setCurrentIdx(step.nextIdx);
-        }
-      }
-    },
-    [exercises, currentIdx, startRestTimer, weightUnit, restStartedAtRef]
-  );
 
   const handleFeedbackChange = useCallback(
     (exIdx: number, field: 'feedback_estimulo' | 'feedback_recuperacion', value: string) => {
@@ -407,186 +258,6 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
       ? { ...exercise, block_id: undefined, block_rest: undefined, transition_rest: undefined } : exercise);
     setExercises(applyWorkoutBlocks(exercises, result));
   };
-
-  // ─── Navigation ───────────────────────────────────────────────────────────
-  const {
-    currentExercise, currentBlock, allSeriesDone, nextSetIndex, blockComplete,
-    nextExerciseIndex, nextBlockExercise,
-  } = useMemo(() => getWorkoutProgress(exercises, currentIdx), [exercises, currentIdx]);
-  const totalExercises = exercises.length;
-  const isFirst = currentIdx === 0;
-  const isLast = nextExerciseIndex < 0;
-
-  const handleNext = useCallback(() => {
-    if (nextExerciseIndex >= 0) {
-      revealExerciseRef.current = true;
-      setCurrentIdx(nextExerciseIndex);
-      // Cancel rest timer on manual nav
-      setRest(null);
-    }
-  }, [nextExerciseIndex]);
-
-  const handlePrev = useCallback(() => {
-    if (currentIdx > 0) {
-      revealExerciseRef.current = true;
-      setCurrentIdx(prev => prev - 1);
-      setRest(null);
-    }
-  }, [currentIdx]);
-
-  // ─── Save session ─────────────────────────────────────────────────────────
-  const handleSaveSession = useCallback(async () => {
-    if (offlineOnly) return;
-    const operationId = beginSave();
-    if (!operationId) return;
-    setSaving(true);
-
-    try {
-      const today = new Date();
-      const fecha = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-
-      // Build exercises list for saving (mirrors AddSesion.handleSaveSession structure)
-      const ejerciciosGuardar = exercises
-        .filter(ex => ex.series.some(s => s.done))
-        .map((ex, index) => {
-          const isFunc = isFunctionalExercise(ex);
-          const repsArray = ex.series
-            .filter(s => s.done)
-            .map(s => {
-              const r = parseInt(String(s.reps), 10);
-              return isNaN(r) || r < 1 ? ex.suggestedReps || 1 : r;
-            });
-          const pesoRaw = (ex.series.find(s => s.done)?.peso || '').trim().toLowerCase().replace(',', '.');
-          let pesoNum: number | null = null;
-          if (!isFunc) {
-            if (pesoRaw === '' || pesoRaw === 'autocarga') {
-              pesoNum = 0;
-            } else {
-              const parsed = parseFloat(pesoRaw) || 0;
-              // Si el atleta ingresó en LBS, convertimos transparentemente a KG
-              // para garantizar prevalencia canónica en Kilos en la base de datos y periodización
-              pesoNum = weightUnit === 'lbs' ? lbsToKg(parsed) : parsed;
-            }
-          }
-          const descansoReal = ex.descansosReales?.length
-            ? Math.round(ex.descansosReales.reduce((a, b) => a + b, 0) / ex.descansosReales.length)
-            : undefined;
-          return {
-            id_ej: 1000 + index,
-            nombre: ex.nombre.trim().charAt(0).toUpperCase() + ex.nombre.trim().slice(1),
-            grupo: ex.grupo,
-            peso: pesoNum,
-            repsArray,
-            rpe: isFunc ? null : (ex.rirPercibido ?? (parseFloat(ex.targetRIR) || 2)),
-            descanso: ex.descanso,
-            descansoReal,
-            fecha,
-            notas_ej: '',
-            feedback_estimulo: ex.feedback_estimulo,
-            feedback_recuperacion: ex.feedback_recuperacion,
-          };
-        });
-
-      // ── Offline-first: save to local cache ──
-      await activateSessionCache(ownerId);
-      if (!isCurrent()) return;
-      const sesiones = readSessionsFromCache(ownerId);
-      const nextSesionId = sesiones.length > 0
-        ? Math.max(...sesiones.map((s: any) => (typeof s.id === 'number' ? s.id : 0))) + 1
-        : 1;
-
-      const finalNotes = expressModeActive
-        ? (sessionNotes ? `${sessionNotes}\n[⚡ Súper Serie]` : '[⚡ Súper Serie]')
-        : sessionNotes;
-
-      const nuevaSesion = {
-        id: nextSesionId,
-        operation_id: operationId,
-        fecha,
-        notas_sesion: finalNotes,
-        ejercicios: ejerciciosGuardar,
-        express_mode: expressModeActive || undefined,
-        express_blocks: expressBlocksAudit.length > 0 ? expressBlocksAudit : undefined,
-      };
-      const savedSession = sesiones.find(session => session.operation_id === nuevaSesion.operation_id);
-      if (!savedSession) sesiones.push(nuevaSesion);
-      if (!await writeSessionsToCache(sesiones, ownerId)) {
-        throw new Error('El almacenamiento del dispositivo no está disponible. Tu borrador se conserva si ya se había guardado.');
-      }
-      clearAfterSave(operationId);
-
-      await syncOfflineSessions(ownerId);
-      const savedOnline = navigator.onLine && !readSessionsFromCache(ownerId).some(s => s.operation_id === nuevaSesion.operation_id && typeof s.id === 'number');
-
-
-      // ── Auto-regulation ──
-      if (!savedSession && plan?.periodizationConfig?.enabled) {
-        try {
-          const updatedPlan = autoRegulatePlanForNextWeek(
-            plan,
-            ejerciciosGuardar.map(e => ({
-              nombre: e.nombre,
-              repsArray: e.repsArray,
-              peso: e.peso,
-              rir: e.rpe,
-              fecha: e.fecha,
-              descansoReal: e.descansoReal,
-              feedback_estimulo: e.feedback_estimulo,
-              feedback_recuperacion: e.feedback_recuperacion,
-            }))
-          );
-          if (updatedPlan) {
-            persistPlanSnapshot(updatedPlan, ownerId);
-            if (navigator.onLine) {
-              const { data: activePlan } = await supabase
-                .from('planes')
-                .select('id')
-                .eq('cliente_id', ownerId)
-                .eq('activo', true)
-                .maybeSingle();
-              if (activePlan) {
-                await supabase.from('planes').update({ datos_plan: updatedPlan }).eq('id', activePlan.id);
-              }
-            }
-          }
-        } catch (ePeriod) {
-          console.error('Error en auto-regulación:', ePeriod);
-        }
-      }
-
-      // ── Navigate to summary screen ──
-      navigate('/session/complete', {
-        state: {
-          exercises: exercises
-            .filter(ex => ex.series.some(s => s.done))
-            .map(ex => ({
-              nombre:                ex.nombre,
-              grupo:                 ex.grupo,
-              series:                ex.series
-                                       .filter(s => s.done)
-                                       .map(s => ({
-                                         reps: s.reps,
-                                         // Strip robot emoji from ghost values before passing
-                                         peso: s.peso.replace(/^🤖\s*/, '').trim(),
-                                       })),
-              feedback_estimulo:     ex.feedback_estimulo,
-              feedback_recuperacion: ex.feedback_recuperacion,
-              targetRIR:             ex.targetRIR,
-            })),
-          fecha,
-          savedOnline,
-
-        },
-      });
-    } catch (err: any) {
-      console.error('Error al guardar sesión:', err);
-      alert('Error al guardar: ' + err.message);
-    } finally {
-      endSave();
-      setSaving(false);
-    }
-  }, [plan, exercises, sessionNotes, expressModeActive, expressBlocksAudit, navigate, weightUnit, ownerId,
-    offlineOnly, beginSave, isCurrent, clearAfterSave, endSave]);
 
   const leaveWorkout = () => {
     navigate(offlineOnly ? '/' : '/dashboard', { replace: true });
@@ -799,28 +470,15 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
       {/* ── Rest Timer ── */}
       {rest && <WorkoutRestTimer key={rest.endsAt} rest={rest} onDismiss={clearRest} />}
 
-      {/* ── Series Table ── */}
-      <div className="active-session-series-container">
-        <div className="active-session-series-toolbar">
-          <h2>{currentExercise.isFunctional ? 'Tus rondas' : 'Tus series'}</h2>
-          {!currentExercise.isFunctional && <div className="active-session-unit-toggle" role="group" aria-label="Unidad de peso">
-            <button type="button" onClick={() => handleToggleWeightUnit('kg')} aria-pressed={weightUnit === 'kg'} aria-label="Seleccionar Kilos">KG</button>
-            <button type="button" onClick={() => handleToggleWeightUnit('lbs')} aria-pressed={weightUnit === 'lbs'} aria-label="Seleccionar Libras">LBS</button>
-          </div>}
-        </div>
-        <div className="active-session-series-header" aria-hidden="true">
-          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Ronda' : 'Serie'}</span>
-          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Carga opcional' : 'Peso (' + weightUnit + ')'}</span>
-          <span className="active-session-col-label">{currentExercise.isFunctional ? 'Trabajo / Reps' : 'Repeticiones'}</span>
-          <span className="active-session-col-label">Lista</span>
-        </div>
-        {currentExercise.series.map((series, index) => <SessionSeriesRow key={`${currentExercise.id}-${index}`} index={index} series={series}
-          next={index === nextSetIndex}
-          functional={currentExercise.isFunctional} unit={weightUnit} suggestedWeight={currentExercise.suggestedPeso}
-          suggestedReps={currentExercise.suggestedReps} saving={saving}
-          onChange={(field, value) => handleSeriesFieldChange(currentIdx, index, field, value)}
-          onDone={() => handleSeriesDone(currentIdx, index)} />)}
-
+      <WorkoutSeriesPanel
+        exercise={currentExercise}
+        nextSetIndex={nextSetIndex}
+        unit={weightUnit}
+        saving={saving}
+        onUnitChange={handleToggleWeightUnit}
+        onChange={handleSeriesFieldChange}
+        onDone={handleSeriesDone}
+      >
         {/* ── Exercise Guide & Info ── */}
         {(currentExercise.image_url || currentExercise.gif_url || currentExercise.video_url || currentExercise.description) && (
           <div className="active-session-guide-card">
@@ -904,7 +562,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
             </div>
           </div>
         )}
-      </div>
+      </WorkoutSeriesPanel>
 
       {/* ── Feedback (shown when all series are done) ── */}
       {allSeriesDone && (
@@ -1104,35 +762,15 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
 
       </ErrorBoundary>
 
-      {/* ── Bottom Navigation ── */}
-      <div className="active-session-bottom-nav">
-        <button
-          className="active-session-nav-btn"
-          onClick={handlePrev}
-          disabled={isFirst}
-          aria-label="Ejercicio anterior"
-        >
-          ← Anterior
-        </button>
-
-        {isLast ? (
-          <button
-            className="active-session-finish-btn"
-            onClick={handleSaveSession}
-            disabled={saving || offlineOnly || draftError === 'changed'}
-          >
-            {saving ? 'Guardando...' : '✅ Finalizar sesión'}
-          </button>
-        ) : (
-          <button
-            className="active-session-nav-btn primary"
-            onClick={handleNext}
-            aria-label="Siguiente ejercicio"
-          >
-            Siguiente →
-          </button>
-        )}
-      </div>
+      <WorkoutNavigationControls
+        isFirst={isFirst}
+        isLast={isLast}
+        saving={saving}
+        finishDisabled={saving || offlineOnly || draftError === 'changed'}
+        onPrevious={handlePrev}
+        onNext={handleNext}
+        onFinish={handleSaveSession}
+      />
       {offlineOnly && <p className="workout-draft-warning">Puedes seguir entrenando. Para finalizar, vuelve a conectarte e inicia sesión.</p>}
 
       {/* ── Session Notes (inline, bottom) ── */}
@@ -1243,15 +881,19 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
       )}
 
       {showExpressModal && (
-        <WorkoutSupersetDialog
-          exercises={exercises}
-          currentId={currentExercise.id}
-          onClose={() => setShowExpressModal(false)}
-          onSave={handleChainSelectedExercises}
-          onUngroup={handleUngroupBlock}
-          onSwap={handleSwapPartnerInActiveSession}
-          onAutomatic={handleApplyExpressMode}
-        />
+        <ErrorBoundary label="Superseries">
+          <Suspense fallback={<p role="status">Cargando superseries…</p>}>
+            <WorkoutSupersetDialog
+              exercises={exercises}
+              currentId={currentExercise.id}
+              onClose={() => setShowExpressModal(false)}
+              onSave={handleChainSelectedExercises}
+              onUngroup={handleUngroupBlock}
+              onSwap={handleSwapPartnerInActiveSession}
+              onAutomatic={handleApplyExpressMode}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

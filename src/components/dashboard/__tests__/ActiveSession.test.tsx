@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import ActiveSession from '../ActiveSession';
+import { readWorkoutDraft } from '../../../lib/workoutDraft';
 
 // Mock react-router-dom
 const mockNavigate = vi.fn();
@@ -120,6 +121,32 @@ describe('ActiveSession Component', () => {
 
     const repsInputs = screen.getAllByPlaceholderText('10');
     expect(repsInputs).toHaveLength(2);
+  });
+
+  it('retoma el descanso del borrador y mide el tiempo real entre series después de reabrir', () => {
+    const started = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(started);
+    const ownerId = 'test-user-id';
+
+    try {
+      const firstView = render(<ActiveSession ownerId={ownerId} dayIndex={0} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Marcar serie 1 como completada' }));
+      const first = readWorkoutDraft(ownerId);
+      expect(first?.rest).toMatchObject({ type: 'standard', endsAt: started + 180000 });
+      expect(first?.restStartedAt[first.exercises[0].id]).toBe(started);
+      firstView.unmount();
+
+      clock.mockReturnValue(started + 12000);
+      render(<ActiveSession ownerId={ownerId} dayIndex={0} offlineOnly />);
+      expect(screen.getByText('⏱ Descanso: 2:48')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Desmarcar serie 1' })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Marcar serie 2 como completada' }));
+      const resumed = readWorkoutDraft(ownerId);
+      expect(resumed?.exercises[0].descansosReales).toEqual([12]);
+      expect(resumed?.restStartedAt[resumed.exercises[0].id]).toBe(started + 12000);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('should open and close the Execution Guide modal', () => {
@@ -373,7 +400,7 @@ describe('ActiveSession Component', () => {
     fireEvent.click(superSerieBtn);
 
     // 4. El modal debe abrirse y mostrar Aperturas (ACTUAL) y Fondos (pendiente), pero NO Press Banca (ya completado)
-    const dialog = screen.getByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: 'Entrenar en Súper Serie' });
     expect(dialog).toBeDefined();
     expect(screen.getByText('Fondos')).toBeDefined();
 
