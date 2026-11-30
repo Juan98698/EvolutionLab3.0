@@ -6,6 +6,7 @@ interface RMCalculatorModalProps {
   onClose: () => void;
   showToast: (msg: string, type: 'success' | 'error' | 'info') => void;
   appearance?: 'athlete' | 'trainer';
+  onApplyLoad?: (weight: number, unit: 'kg' | 'lbs', reps: number) => void;
 }
 
 const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
@@ -13,6 +14,7 @@ const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
   onClose,
   showToast,
   appearance = 'trainer',
+  onApplyLoad,
 }) => {
   const [calcUnit, setCalcUnit] = useState<'kg' | 'lbs'>('kg');
   const [calcPeso, setCalcPeso] = useState<string>('');
@@ -217,6 +219,7 @@ const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
                 ≈ {(calcUnit === 'kg' ? rmResult * 2.20462 : rmResult / 2.20462).toFixed(1)} {calcUnit === 'kg' ? 'lbs' : 'kg'}
               </div>
             </div>
+            {onApplyLoad && <p style={{ fontSize: '12px', color: 'var(--theme-primary)', textAlign: 'center' }}>Elige una carga para aplicarla al ejercicio.</p>}
             <div style={{ fontSize: '0.75rem', color: '#a4b0a8', marginBottom: '8px', textAlign: 'center' }}>Tabla de Porcentajes de Carga</div>
             <div className="modal-1rm-table-container">
               <table className="modal-1rm-table">
@@ -234,7 +237,21 @@ const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
                     return (
                       <tr key={row.pct}>
                         <td style={{ fontWeight: 600, color: 'var(--theme-primary)' }}>{row.pct}%</td>
-                        <td style={{ fontWeight: 700, color: '#7EC94A' }}>{row.carga.toFixed(1)} {calcUnit}</td>
+                        <td style={{ fontWeight: 700, color: '#7EC94A' }}>
+                          {onApplyLoad ? (
+                            <button
+                              type="button"
+                              className="studio-text-button"
+                              aria-label={`Aplicar ${row.carga.toFixed(1)} ${calcUnit} y ${row.reps} repeticiones`}
+                              onClick={() => {
+                                onApplyLoad(row.carga, calcUnit, row.reps);
+                                handleClose();
+                              }}
+                            >
+                              {row.carga.toFixed(1)} {calcUnit}
+                            </button>
+                          ) : `${row.carga.toFixed(1)} ${calcUnit}`}
+                        </td>
                         <td style={{ color: '#a4b0a8', fontSize: '12px' }}>{equiv.toFixed(1)} {calcUnit === 'kg' ? 'lbs' : 'kg'}</td>
                         <td>{row.reps} {row.reps === 1 ? 'rep' : 'reps'}</td>
                       </tr>

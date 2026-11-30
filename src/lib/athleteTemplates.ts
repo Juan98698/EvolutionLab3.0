@@ -6,16 +6,12 @@
  * desacoplado del RLS de entrenadores, ofreciendo paridad real en QuickStartPlanner.tsx.
  */
 
-import { TrainingDay, Exercise } from '../types/database.types';
+import type { TrainingDay, Exercise } from '../types/database.types';
+import { generateBlockUUID } from './exerciseBlockUtils';
 
-export interface LocalExercise {
-  id: string;
-  nombre: string;
+export interface LocalExercise extends Omit<Exercise, 'grupo_muscular' | 'variables'> {
   grupoMuscular: string;
   variables?: Record<string, string>;
-  progression_notes?: string;
-  progression_type?: 'linear' | 'double' | 'undulating' | 'deload';
-  progression_params?: Record<string, any>;
 }
 
 export interface LocalDay {
@@ -37,6 +33,29 @@ export interface AthleteTemplate {
 
 const generateShortId = (): string => Math.random().toString(36).substring(2, 11);
 
+export function cloneTemplateDays(days: LocalDay[]): LocalDay[] {
+  return days.map(day => {
+    const blocks = new Map<string, string>();
+    return {
+      ...day,
+      id: `day_${generateShortId()}`,
+      exercises: day.exercises.map(exercise => {
+        let blockId: string | undefined;
+        if (exercise.block_id) {
+          blockId = blocks.get(exercise.block_id) || generateBlockUUID();
+          blocks.set(exercise.block_id, blockId);
+        }
+        return {
+          ...exercise,
+          id: `ex_${generateShortId()}`,
+          variables: { ...exercise.variables },
+          block_id: blockId,
+        };
+      }),
+    };
+  });
+}
+
 function getLocalStorageKey(athleteId: string): string {
   return `evolution_athlete_templates_${athleteId || 'default'}`;
 }
@@ -48,15 +67,12 @@ export function convertLocalDaysToTrainingDays(localDays: LocalDay[]): TrainingD
   return localDays.map(day => ({
     id: day.id || `day_${generateShortId()}`,
     name: day.name,
-    exercises: (day.exercises || []).map(ex => ({
+    exercises: (day.exercises || []).map(({ grupoMuscular, variables, ...ex }) => ({
+      ...ex,
       id: ex.id || `ex_${generateShortId()}`,
-      nombre: ex.nombre,
-      grupo_muscular: ex.grupoMuscular,
-      variables: ex.variables || {},
-      progression_notes: ex.progression_notes,
-      progression_type: ex.progression_type,
-      progression_params: ex.progression_params
-    } as Exercise))
+      grupo_muscular: grupoMuscular,
+      variables: variables || {},
+    })),
   }));
 }
 
@@ -67,15 +83,16 @@ export function convertTrainingDaysToLocalDays(trainingDays: TrainingDay[]): Loc
   return trainingDays.map(day => ({
     id: day.id || `day_${generateShortId()}`,
     name: day.name,
-    exercises: (day.exercises || []).map(ex => ({
-      id: ex.id || `ex_${generateShortId()}`,
-      nombre: ex.nombre || (ex as any).name || '',
-      grupoMuscular: ex.grupo_muscular || (ex as any).muscle_group || '',
-      variables: ex.variables || {},
-      progression_notes: ex.progression_notes,
-      progression_type: ex.progression_type,
-      progression_params: ex.progression_params
-    }))
+    exercises: (day.exercises || []).map(exercise => {
+      const { grupo_muscular, name, muscle_group, ...ex } = exercise as Exercise & { name?: string; muscle_group?: string };
+      return {
+        ...ex,
+        id: ex.id || `ex_${generateShortId()}`,
+        nombre: ex.nombre || name || '',
+        grupoMuscular: grupo_muscular || muscle_group || '',
+        variables: ex.variables || {},
+      };
+    }),
   }));
 }
 

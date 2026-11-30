@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
+  cloneTemplateDays,
   getAthleteTemplates,
   saveAthleteTemplate,
   deleteAthleteTemplate,
@@ -25,6 +26,28 @@ describe('AthleteTemplates Module (Independent Athlete Local Persistence)', () =
       ]
     }
   ];
+
+  it('preserves order, linked rounds and rests when a saved template is reopened', () => {
+    const days = convertTrainingDaysToLocalDays([{
+      id: 'original-day',
+      name: 'Torso',
+      exercises: [
+        { id: 'press', nombre: 'Press', variables: { peso: '82.5' }, block_id: 'pair', block_rest: 90, transition_rest: 15 },
+        { id: 'row', nombre: 'Remo', variables: { repeticiones: '9' }, block_id: 'pair', block_rest: 90, transition_rest: 0 },
+      ],
+    }]);
+    saveAthleteTemplate({ athlete_id: athleteId, nombre: 'Superserie', days });
+
+    const [reopened] = convertLocalDaysToTrainingDays(cloneTemplateDays(getAthleteTemplates(athleteId)[0].days));
+    expect(reopened.id).not.toBe('original-day');
+    const [press, row] = reopened.exercises;
+    expect(press).toMatchObject({ nombre: 'Press', variables: { peso: '82.5' }, block_rest: 90, transition_rest: 15 });
+    expect(row).toMatchObject({ nombre: 'Remo', variables: { repeticiones: '9' }, block_rest: 90, transition_rest: 0 });
+    expect(press.id).not.toBe('press');
+    expect(press.block_id).toBeTruthy();
+    expect(press.block_id).not.toBe('pair');
+    expect(row.block_id).toBe(press.block_id);
+  });
 
   it('saves and reads personal athlete templates from localStorage', () => {
     expect(getAthleteTemplates(athleteId)).toEqual([]);

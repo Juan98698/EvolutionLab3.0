@@ -24,6 +24,9 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   });
 
   const isE2E = true;
+  const soloFixtureState = localStorage.getItem('e2e:solo-planner-enabled') === '1';
+  const soloCatalog = soloFixtureState ? JSON.parse(localStorage.getItem('e2e:solo-planner-catalog') || '[]') : [];
+  const soloCatalogDelay = soloFixtureState ? Number(localStorage.getItem('e2e:solo-planner-catalog-delay') || 0) : 0;
   const authListeners = new Set<(...args: any[]) => void>();
   supabase.rpc = ((_name: string) => Promise.resolve({ data: [], error: null })) as any;
 
@@ -98,6 +101,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
     // The superseries specs share a simulated saved plan across navigations.
     const savedFixture = localStorage.getItem('e2e:superset-plan');
     if (savedFixture) mockPlanObj.datos_plan = JSON.parse(savedFixture);
+    if (soloFixtureState) mockPlanObj = JSON.parse(localStorage.getItem('e2e:solo-planner-plan') || 'null');
 
     (supabase as any).auth = {
       getSession: () => {
@@ -201,6 +205,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
           return Promise.resolve({ data: fixtureProfile(userId), error: null });
         }
         if (table === 'planes') {
+          if (soloFixtureState) performance.mark('solo-plan-query');
           return Promise.resolve({
             data: mockPlanObj,
             error: null
@@ -209,6 +214,10 @@ export function installSupabaseMock(supabase: SupabaseClient) {
         return Promise.resolve({ data: null, error: null });
       },
       then: (onfulfilled: any) => {
+        if (table === 'ejercicios_globales' && soloFixtureState) {
+          performance.mark('solo-catalog-query');
+          return new Promise(resolve => setTimeout(() => resolve({ data: soloCatalog, error: null }), soloCatalogDelay)).then(onfulfilled);
+        }
         if (table === 'profiles') {
           const rows = previewRole ? [
             { id: 'athlete-valeria', nombre: 'Valeria R.', email: 'valeria@example.test', rol: 'cliente', entrenador_id: 'test-trainer-id', objetivo: 'Hipertrofia', modalidad: 'remoto', vigencia_dias: 30 },
@@ -246,13 +255,17 @@ export function installSupabaseMock(supabase: SupabaseClient) {
           return Promise.resolve({ data: sessions, error: null }).then(onfulfilled);
         }
         if (table === 'planes') {
-          return Promise.resolve({ data: [mockPlanObj], error: null }).then(onfulfilled);
+          return Promise.resolve({ data: mockPlanObj ? [mockPlanObj] : [], error: null }).then(onfulfilled);
         }
         return Promise.resolve({ data: [], error: null }).then(onfulfilled);
       }
     };
 
-    builder.insert = (_data: any) => {
+    builder.insert = (data: any) => {
+      if (table === 'planes' && data.datos_plan && soloFixtureState) {
+        mockPlanObj = { ...data, id: 'test-solo-created-plan' };
+        localStorage.setItem('e2e:solo-planner-plan', JSON.stringify(mockPlanObj));
+      }
       return {
         select: () => Promise.resolve({ data: [{ id: 'new-session-uuid' }], error: null }),
         then: (onfulfilled: any) => Promise.resolve({ data: [{ id: 'new-session-uuid' }], error: null }).then(onfulfilled)
@@ -266,6 +279,10 @@ export function installSupabaseMock(supabase: SupabaseClient) {
           if (table === 'planes' && data.datos_plan && localStorage.getItem('e2e:superset-plan')) {
             localStorage.setItem('e2e:superset-plan', JSON.stringify(data.datos_plan));
             mockPlanObj.datos_plan = data.datos_plan;
+          }
+          if (table === 'planes' && data.datos_plan && soloFixtureState && mockPlanObj) {
+            mockPlanObj = { ...mockPlanObj, datos_plan: data.datos_plan };
+            localStorage.setItem('e2e:solo-planner-plan', JSON.stringify(mockPlanObj));
           }
           return Promise.resolve({ data: [], error: null }).then(onfulfilled);
         }

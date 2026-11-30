@@ -13,7 +13,8 @@ import {
 import { Radar } from 'react-chartjs-2';
 import { isFunctionalExercise } from '../../../lib/exerciseUtils';
 import type { TrainingDay } from '../../../types/database.types';
-import { normalizeMuscleGroup, parsePlanQuantity } from './planEditorFormatting';
+import { normalizeMuscleGroup } from '../../../lib/planEditing';
+import { parsePlanQuantity } from './planEditorFormatting';
 
 ChartJS.register(RadialLinearScale, ArcElement, ChartTooltipPlugin, ChartLegendPlugin, ChartPointElement, ChartLineElement, ChartFiller);
 

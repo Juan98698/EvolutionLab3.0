@@ -222,6 +222,22 @@ describe('QuickStartPlanner — carga de plan existente', () => {
     };
   });
 
+  it('mantiene el editor bloqueado si falla la lectura del plan y permite reintentar', async () => {
+    const availablePlan = mockPlanesSelectResponse;
+    mockPlanesSelectResponse = { data: null, error: { message: 'Sin conexión' } };
+    renderPlanner();
+
+    await screen.findByText(/No pudimos abrir tu plan/i);
+    expect(screen.queryByRole('button', { name: /Guardar Mi Plan/i })).toBeNull();
+    expect(screen.queryByPlaceholderText('Nombre del ejercicio')).toBeNull();
+
+    mockPlanesSelectResponse = availablePlan;
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Nombre del ejercicio')).toHaveValue('Press de Banca Plano con Barra');
+    });
+  });
+
   it('pre-rellena el campo "Mi Objetivo" con el goal del plan guardado', async () => {
     renderPlanner();
     await waitFor(() => {

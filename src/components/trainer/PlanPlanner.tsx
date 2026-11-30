@@ -1,4 +1,4 @@
-import { createPlanVariables, PLAN_VARIABLE_DEFINITIONS, updatePlanDay } from '../../lib/planEditing';
+import { createPlanVariables, PLAN_VARIABLE_DEFINITIONS, normalizeMuscleGroup, updatePlanDay } from '../../lib/planEditing';
 import { PlannerRMCalculator } from './PlannerRMCalculator';
 import { PlanCoverEditor } from './PlanCoverEditor';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -25,7 +25,6 @@ import { GeneratedSession } from '../../lib/sessionDistributor';
 import { mergeSkeletonIntoExistingPlan, mergeProtocolIntoExistingPlan } from '../../lib/planMerger';
 import { ungroupBlock, updateBlockSettings, linkExercisesWithReorder } from '../../lib/exerciseBlockUtils';
 import { PlanDaysEditor } from './plan-editor/PlanDaysEditor';
-import { normalizeMuscleGroup } from './plan-editor/planEditorFormatting';
 export const PlanPlanner: React.FC = () => {
   const { clienteId } = useParams<{ clienteId: string }>();
   const navigate = useNavigate();

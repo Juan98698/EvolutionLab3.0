@@ -1,20 +1,7 @@
-import type { GlobalVariable, PlanData } from '../types/database.types';
+import type { PlanData } from '../types/database.types';
+import { canonicalPlanVariableKey as canonical, createPlanVariables } from './planEditing';
 
-const defaults: GlobalVariable[] = [
-  { id: 'series de aproximacion', label: 'SERIES DE APROXIMACION', type: 'number', defaultValue: '2' },
-  { id: 'series de trabajo', label: 'SERIES DE TRABAJO', type: 'text', defaultValue: '3' },
-  { id: 'repeticiones', label: 'REPETICIONES', type: 'text', defaultValue: '10-12' },
-  { id: 'tempo', label: 'TEMPO', type: 'text', defaultValue: '2:1:1' },
-  { id: 'rir', label: 'RIR', type: 'number', defaultValue: '2' },
-  { id: 'descanso', label: 'DESCANSO(MIN)', type: 'number', defaultValue: '2' },
-  { id: 'peso', label: 'PESO(KG)', type: 'text', defaultValue: '10' },
-];
-const aliases: Record<string, string> = {
-  gv_series: 'series de trabajo', gv_reps: 'repeticiones', gv_rir: 'rir',
-  gv_descanso: 'descanso', gv_peso: 'peso', gv_tempo: 'tempo', gv_aproximacion: 'series de aproximacion',
-};
-const canonical = (id: string) => aliases[id.toLowerCase().trim()] || id.toLowerCase().trim();
-
+const defaults = createPlanVariables('athlete');
 /** Normalize historical formats without mutating the source or inventing exercises. */
 export function normalizePlan(plan: PlanData): PlanData {
   const current = plan.globalVariables || [];
