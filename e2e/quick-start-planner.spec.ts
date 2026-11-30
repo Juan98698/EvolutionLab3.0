@@ -19,8 +19,11 @@ async function seedSoloPlanner(page: Page, plan: PlanData | null) {
 }
 
 async function saveAndReopenPlan(page: Page) {
-  await page.getByRole('button', { name: 'Guardar Mi Plan' }).click();
+  await page.getByRole('button', { name: 'Guardar Mi Plan', exact: true }).click();
   await page.waitForURL('**/dashboard');
+  // WebKit can observe the URL change before the dashboard has rendered.
+  await expect(page.getByRole('heading', { name: 'QUICK START — MI PLAN PERSONAL' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Editar plan', exact: true })).toBeVisible();
   await page.goto(plannerUrl);
 }
 
