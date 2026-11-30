@@ -46,4 +46,18 @@ describe('local workout drafts', () => {
     expect(writeWorkoutDraft({ ...draft, revision: 3 })).toBe('changed');
     expect(readWorkoutDraft(draft.ownerId)).toBeNull();
   });
+
+  it('restores duplicate legacy exercise IDs as distinct exercises with their original sets', () => {
+    const first = draft.exercises[0];
+    const second = { ...first, nombre: 'Remo', series: [{ reps: 10, peso: '25', done: false }] };
+    const reserved = { ...first, id: 'ex_2_1' };
+    expect(writeWorkoutDraft({ ...draft, currentIdx: 1, exercises: [first, second, reserved] })).toBe('saved');
+
+    const restored = readWorkoutDraft(draft.ownerId);
+    expect(restored).toMatchObject({
+      currentIdx: 1,
+      exercises: [first, { ...second, id: 'ex_2_1_1' }, reserved],
+    });
+    expect(readWorkoutDraft(draft.ownerId)).toEqual(restored);
+  });
 });

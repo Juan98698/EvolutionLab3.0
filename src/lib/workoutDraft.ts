@@ -52,6 +52,23 @@ export interface WorkoutDraft {
 const draftKey = (ownerId: string) => `evolution:workout-draft:v1:${ownerId}`;
 const lastOwnerKey = 'evolution:workout-last-owner';
 
+// A repeated exercise in a plan still needs its own sets and selection in the workout.
+export function ensureUniqueWorkoutExerciseIds<T extends { id?: string }>(exercises: T[], dayIndex: number): (T & { id: string })[] {
+  const reserved = new Set(exercises.map(exercise => exercise.id));
+  const seen = new Set<string>();
+  return exercises.map((exercise, index) => {
+    if (exercise.id?.trim() && !seen.has(exercise.id)) {
+      seen.add(exercise.id);
+      return { ...exercise, id: exercise.id };
+    }
+    const prefix = `ex_${dayIndex}_${index}`;
+    let id = prefix;
+    for (let suffix = 1; reserved.has(id) || seen.has(id); suffix++) id = `${prefix}_${suffix}`;
+    seen.add(id);
+    return { ...exercise, id };
+  });
+}
+
 export function readWorkoutDraft(ownerId: string | undefined): WorkoutDraft | null {
   if (!ownerId) return null;
   try {
@@ -69,7 +86,7 @@ export function readWorkoutDraft(ownerId: string | undefined): WorkoutDraft | nu
       draft.restStartedAt && typeof draft.restStartedAt === 'object' &&
       (draft.rest === null || draft.rest && Number.isFinite(draft.rest.endsAt) && draft.rest.seconds > 0 &&
         ['standard', 'transition', 'round'].includes(draft.rest.type))
-    ) return draft;
+    ) return { ...draft, exercises: ensureUniqueWorkoutExerciseIds(draft.exercises, draft.dayIndex) };
   } catch { /* A missing or damaged draft must not block starting a workout. */ }
   return null;
 }

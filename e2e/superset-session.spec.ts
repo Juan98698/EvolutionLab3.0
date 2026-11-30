@@ -1,12 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { PlanData } from '../src/types/database.types';
+import type { WorkoutDraft } from '../src/lib/workoutDraft';
 
 const A = 'Press de banca';
 const B = 'Remo con mancuerna';
 const C = 'Elevación lateral';
 
-async function seedPlan(page: Page, prelinked: boolean) {
-  await page.addInitScript(({ names, prelinked }) => {
+async function seedPlan(page: Page, prelinked: boolean, names = [A, C, B], duplicateId = false) {
+  await page.addInitScript(({ names, prelinked, duplicateId }) => {
     localStorage.setItem('pwa_push_prompt_dismissed_test-client-id', 'true');
     localStorage.setItem('evolution_guided_plan_v1_test-trainer-id', 'true');
     if (localStorage.getItem('e2e:superset-plan')) return;
@@ -15,13 +16,13 @@ async function seedPlan(page: Page, prelinked: boolean) {
       trainingDays: [{
         id: 'day-one', name: 'Fuerza',
         exercises: names.map((nombre, index) => ({
-          id: `station-${index}`, nombre, grupo_muscular: 'Espalda',
+          id: `station-${duplicateId && index === 2 ? 1 : index}`, nombre, grupo_muscular: 'Espalda',
           variables: { 'series de aproximacion': '1', 'series de trabajo': '2', repeticiones: '10', peso: '20', descanso: '60' },
           ...(prelinked && index > 0 ? { block_id: 'previous-block', block_rest: 30, transition_rest: 0 } : {}),
         })),
       }],
     }));
-  }, { names: [A, C, B], prelinked });
+  }, { names, prelinked, duplicateId });
 }
 
 async function openWorkout(page: Page) {
@@ -49,9 +50,13 @@ test('Atleta: confirma los miembros elegidos y alterna al completar cada serie',
   await page.getByRole('button', { name: 'Empezar Fuerza' }).click();
   await page.getByRole('button', { name: 'Entrenar en Súper Serie', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: /Entrenar en Súper Serie/ });
-  await dialog.getByRole('checkbox', { name: new RegExp(B) }).check();
+  await dialog.getByRole('button', { name: 'Nuevo bloque', exact: true }).click();
+  await dialog.getByRole('checkbox', { name: A, exact: true }).check();
+  await dialog.getByRole('checkbox', { name: B, exact: true }).check();
   await expect(dialog.getByRole('list', { name: 'Orden de ejercicios del bloque' }).getByRole('listitem')).toHaveText([A, B]);
-  await dialog.getByRole('button', { name: /Encadenar 2 Ejercicios/ }).click();
+  await dialog.getByRole('button', { name: /Encadenar 2 ejercicios/i }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Bloque guardado.');
+  await dialog.getByRole('button', { name: 'Listo', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(sequence(page).getByRole('listitem')).toHaveCount(2);
   await expect(sequence(page).getByRole('listitem').filter({ hasText: A })).toHaveAttribute('aria-current', 'step');
@@ -61,6 +66,61 @@ test('Atleta: confirma los miembros elegidos y alterna al completar cada serie',
   await completeSet(page, 1, A);
   await completeSet(page, 2, B);
   await completeSet(page, 2, C);
+});
+
+test('Atleta: guarda tres parejas exactas y las recupera al reabrir el modo inmersivo', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 320, height: 568 });
+  const names = [A, C, B, 'Curl con barra', 'Jalón al pecho', 'Extensión de tríceps', 'Sentadilla libre'];
+  await seedPlan(page, false, names, true);
+  await openWorkout(page);
+  await page.getByRole('button', { name: 'Empezar Fuerza' }).click();
+  const open = page.getByRole('button', { name: /Entrenar en Súper Serie|Súper Serie Activa/ });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Entrenar en Súper Serie' });
+  const checkbox = (name: string) => dialog.getByRole('checkbox', { name, exact: true });
+  await expect(dialog).toHaveCSS('width', '320px');
+  await expect(dialog.getByRole('button', { name: 'Selecciona al menos 2' })).toBeDisabled();
+  await expect(checkbox(A)).not.toBeChecked();
+
+  const pairs = [[C, B], [A, names[4]], [names[3], names[5]]];
+  for (const [index, [first, second]] of pairs.entries()) {
+    if (index > 0) await dialog.getByRole('button', { name: 'Nuevo bloque', exact: true }).click();
+    // Tap the exercise row, as on a phone, and verify both the native state and the mark.
+    await dialog.getByText(first, { exact: true }).click();
+    await expect(checkbox(first)).toBeChecked();
+    await expect(checkbox(first).locator('xpath=following-sibling::span').getByText('✓', { exact: true })).toBeVisible();
+    await expect(checkbox(second)).not.toBeChecked();
+    await dialog.getByText(second, { exact: true }).click();
+    await expect(checkbox(second)).toBeChecked();
+    await expect(dialog.getByRole('list', { name: 'Orden de ejercicios del bloque' }).getByRole('listitem')).toHaveText([first, second]);
+    await dialog.getByRole('spinbutton', { name: 'Transición (s)' }).fill(String(index + 4));
+    await dialog.getByRole('spinbutton', { name: 'Descanso de ronda (s)' }).fill(String(60 + index));
+    const save = dialog.getByRole('button', { name: /Encadenar 2 ejercicios/i });
+    await expect(save).toBeInViewport();
+    await save.click();
+    await expect(dialog.getByRole('region', { name: /^Bloque / })).toHaveCount(index + 1);
+  }
+
+  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem('evolution:workout-draft:v1:test-client-id') || '{}') as WorkoutDraft);
+  expect(new Set(draft.exercises.map(exercise => exercise.id)).size).toBe(names.length);
+  const blocks = new Set<string>();
+  for (const [index, pair] of pairs.entries()) {
+    const block = draft.exercises.find(exercise => exercise.nombre === pair[0])?.block_id;
+    expect(block).toBeTruthy();
+    blocks.add(block!);
+    const members = draft.exercises.filter(exercise => exercise.block_id === block);
+    expect(members.map(exercise => exercise.nombre)).toEqual(pair);
+    expect(members.every(exercise => exercise.transition_rest === index + 4 && exercise.block_rest === 60 + index)).toBe(true);
+  }
+  expect(blocks.size).toBe(3);
+  expect(draft.exercises.find(exercise => exercise.nombre === names[6])?.block_id).toBeUndefined();
+
+  await dialog.getByRole('button', { name: 'Listo', exact: true }).click();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: A, exact: true })).toBeVisible({ timeout: 20000 });
+  await open.click();
+  await expect(dialog.getByRole('region', { name: /^Bloque / })).toHaveCount(3);
 });
 
 test('Entrenador: un bloque guardado sobrevive a la reapertura y lo ejecuta el atleta', async ({ page }) => {
@@ -145,8 +205,10 @@ test('El atleta puede pausar sin conexión y retomar la misma serie de una super
   await page.getByRole('button', { name: 'Empezar Fuerza' }).click();
   await page.getByRole('button', { name: 'Entrenar en Súper Serie', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: /Entrenar en Súper Serie/ });
-  await dialog.getByRole('checkbox', { name: new RegExp(B) }).check();
-  await dialog.getByRole('button', { name: /Encadenar 2 Ejercicios/ }).click();
+  await dialog.getByRole('checkbox', { name: A, exact: true }).check();
+  await dialog.getByRole('checkbox', { name: B, exact: true }).check();
+  await dialog.getByRole('button', { name: /Encadenar 2 ejercicios/i }).click();
+  await dialog.getByRole('button', { name: 'Listo', exact: true }).click();
 
   // Keep the development server reachable, but run the app in offline mode.
   await page.evaluate(() => {

@@ -2,7 +2,7 @@ import { persistPlanSnapshot } from '../../lib/planCache';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
-import { PlanData, ExpressBlockAudit } from '../../types/database.types';
+import { PlanData, ExpressBlockAudit, type Exercise } from '../../types/database.types';
 import { activateSessionCache, writeSessionsToCache, readSessionsFromCache, syncOfflineSessions } from '../../lib/sessions';
 import { autoRegulatePlanForNextWeek } from '../../lib/periodizationEngine';
 import { ErrorBoundary } from '../common/ErrorBoundary';
@@ -14,12 +14,25 @@ import { useWakeLock } from '../../hooks/useWakeLock';
 import { isFunctionalExercise, lbsToKg, kgToLbs } from '../../lib/exerciseUtils';
 import { computeBlockTags, applyExpressMode, computeNextExerciseStep, getPendingBlockSets, chainExercisesWithReorder, swapBlockPartner } from '../../lib/exerciseBlockUtils';
 import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
+import { WorkoutSupersetDialog, type WorkoutBlockDraft } from './WorkoutSupersetDialog';
 import { buildWorkoutExercises, getWorkoutProgress, isExerciseFinished } from '../../lib/workoutProgress';
 import { readWorkoutDraft } from '../../lib/workoutDraft';
 import { useWorkoutDraftPersistence } from '../../hooks/useWorkoutDraftPersistence';
 import type { ActiveExercise, WorkoutRest } from '../../lib/workoutDraft';
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+function toBlockExercises(exercises: ActiveExercise[]): Exercise[] {
+  return exercises.map(({ id, nombre, block_id, block_rest, transition_rest }) => ({
+    id, nombre, block_id, block_rest, transition_rest, variables: {},
+  }));
+}
+
+function applyWorkoutBlocks(exercises: ActiveExercise[], blocks: Exercise[]): ActiveExercise[] {
+  const original = new Map(exercises.map(exercise => [exercise.id, exercise]));
+  const tags = computeBlockTags(blocks);
+  return blocks.map(({ id, block_id, block_rest, transition_rest }) => ({
+    ...original.get(id)!, block_id, block_rest, transition_rest, block_tag: tags[id],
+  }));
+}
 
 /**
  * ActiveSession — Ultra-minimalist workout logging screen.
@@ -68,13 +81,6 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
   });
   const [showFeedbackGuide, setShowFeedbackGuide] = useState(false);
   const [showExpressModal, setShowExpressModal] = useState(false);
-  // Compañero elegido para reemplazar cuando el bloque actual tiene 3+ miembros
-  // (triset/circuito) y no basta con asumir "el primero de la lista".
-  const [selectedSwapPartnerId, setSelectedSwapPartnerId] = useState<string | null>(null);
-  const expressDialogRef = useModalA11y<HTMLDivElement>({
-    isOpen: showExpressModal,
-    onClose: () => setShowExpressModal(false),
-  });
   const expressBlocksAudit = useMemo<ExpressBlockAudit[]>(() => {
     const namesByBlock = new Map<string, string[]>();
     for (const exercise of exercises) {
@@ -88,10 +94,6 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
     }));
   }, [exercises]);
   const expressModeActive = expressBlocksAudit.length > 0;
-  // Selección personalizada de ejercicios para encadenar en Súper Serie (2, 3, 4, 5...)
-  const [selectedChainIds, setSelectedChainIds] = useState<string[]>([]);
-  const [customBlockRest, setCustomBlockRest] = useState<number>(90);
-  const [customTransitionRest, setCustomTransitionRest] = useState<number>(10);
 
   // Unidad de entrada de peso seleccionada por el atleta ('kg' | 'lbs')
   const [weightUnit, setWeightUnit] = useState<'kg' | 'lbs'>(() => {
@@ -367,174 +369,44 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
     []
   );
 
-  const handleApplyExpressMode = useCallback((mode: 'supersets' | 'circuit' | 'reset') => {
-    const fakeExercises = exercises.map(ex => ({
-      id: ex.id,
-      nombre: ex.nombre,
-      grupo_muscular: ex.grupo,
-      series: String(ex.series.length),
-      block_id: ex.block_id,
-      block_rest: ex.block_rest,
-      transition_rest: ex.transition_rest,
-      variables: {},
-    }));
-
-    const result = applyExpressMode(fakeExercises, mode);
-    const blockTags = computeBlockTags(result.exercises);
-
-    setExercises(prev => prev.map((ex, idx) => {
-      const updatedEx = result.exercises[idx];
-      return {
-        ...ex,
-        block_id: updatedEx?.block_id,
-        block_rest: updatedEx?.block_rest,
-        transition_rest: updatedEx?.transition_rest,
-        block_tag: blockTags[ex.id],
-      };
-    }));
-
-    setShowExpressModal(false);
-  }, [exercises]);
-
-  const openExpressModal = () => {
-    const current = exercises[currentIdx];
-    if (!current) return;
-    setSelectedChainIds(current.block_tag
-      ? exercises.filter(exercise => exercise.block_id === current.block_id).map(exercise => exercise.id)
-      : [current.id]);
-    setCustomBlockRest(current.block_rest ?? 90);
-    setCustomTransitionRest(current.transition_rest ?? 10);
-    setShowExpressModal(true);
+  const handleApplyExpressMode = (mode: 'supersets' | 'circuit' | 'reset') => {
+    const result = applyExpressMode(toBlockExercises(exercises), mode);
+    setExercises(applyWorkoutBlocks(exercises, result.exercises));
   };
 
-  const handleChainSelectedExercises = useCallback(() => {
-    const cur = exercises[currentIdx];
-    if (!cur) return;
-
-    // Solo permitir encadenar el ejercicio actual y ejercicios pendientes (no 100% terminados)
-    const validChainIds = selectedChainIds.filter(id => {
-      const ex = exercises.find(e => e.id === id);
-      return ex && (ex.id === cur.id || (cur.block_id && ex.block_id === cur.block_id) || !isExerciseFinished(ex));
-    });
-    if (validChainIds.length < 2) return;
-
-    const fakeExercises = exercises.map(ex => ({
-      id: ex.id,
-      nombre: ex.nombre,
-      grupo_muscular: ex.grupo,
-      series: String(ex.series.length),
-      block_id: ex.block_id,
-      block_rest: ex.block_rest,
-      transition_rest: ex.transition_rest,
-      variables: {},
-    }));
-
+  const handleChainSelectedExercises = (draft: WorkoutBlockDraft): boolean => {
+    const current = exercises[currentIdx];
+    if (!current) return false;
+    const ids = exercises.filter(exercise => draft.ids.includes(exercise.id)
+      && (!isExerciseFinished(exercise) || Boolean(draft.blockId && exercise.block_id === draft.blockId)))
+      .map(exercise => exercise.id);
     const result = chainExercisesWithReorder(
-      fakeExercises,
-      cur.id,
-      validChainIds,
-      customBlockRest,
-      customTransitionRest
+      toBlockExercises(exercises), '', ids, draft.roundRest, draft.transitionRest, draft.blockId,
     );
-    if (!result.chainedBlockId) return;
-    const blockTags = computeBlockTags(result.exercises);
-    const reorderedMap = new Map(exercises.map(e => [e.id, e]));
+    if (!result.chainedBlockId) return false;
 
-    const newActiveExercises: ActiveExercise[] = result.exercises.map(item => {
-      const original = reorderedMap.get(item.id)!;
-      return {
-        ...original,
-        block_id: item.block_id,
-        block_rest: item.block_rest,
-        transition_rest: item.transition_rest,
-        block_tag: blockTags[item.id],
-      };
-    });
+    const updated = applyWorkoutBlocks(exercises, result.exercises);
+    const currentIndex = updated.findIndex(exercise => exercise.id === current.id);
+    const pending = ids.includes(current.id) ? getPendingBlockSets(updated, result.chainedBlockId)[0] : undefined;
+    setExercises(updated);
+    setCurrentIdx(pending?.exerciseIndex ?? currentIndex);
+    return true;
+  };
 
-    setExercises(newActiveExercises);
-    const firstPending = getPendingBlockSets(newActiveExercises, result.chainedBlockId)[0];
-    const newCurrentIdx = firstPending?.exerciseIndex ?? newActiveExercises.findIndex(e => e.block_id === result.chainedBlockId);
-    revealExerciseRef.current = true;
-    setCurrentIdx(newCurrentIdx);
+  const handleSwapPartnerInActiveSession = (oldPartnerId: string, newPartnerId: string) => {
+    const current = exercises[currentIdx];
+    if (!current) return;
+    const result = swapBlockPartner(toBlockExercises(exercises), current.id, oldPartnerId, newPartnerId);
+    const updated = applyWorkoutBlocks(exercises, result);
+    setExercises(updated);
+    setCurrentIdx(updated.findIndex(exercise => exercise.id === current.id));
+  };
 
-    setShowExpressModal(false);
-  }, [exercises, currentIdx, selectedChainIds, customBlockRest, customTransitionRest]);
-
-  const handleSwapPartnerInActiveSession = useCallback((oldPartnerId: string, newPartnerId: string) => {
-    const cur = exercises[currentIdx];
-    if (!cur) return;
-
-    const fakeExercises = exercises.map(ex => ({
-      id: ex.id,
-      nombre: ex.nombre,
-      grupo_muscular: ex.grupo,
-      series: String(ex.series.length),
-      block_id: ex.block_id,
-      block_rest: ex.block_rest,
-      transition_rest: ex.transition_rest,
-      variables: {},
-    }));
-
-    const resultExercises = swapBlockPartner(fakeExercises, cur.id, oldPartnerId, newPartnerId);
-    const blockTags = computeBlockTags(resultExercises);
-    const reorderedMap = new Map(exercises.map(e => [e.id, e]));
-
-    const newActiveExercises: ActiveExercise[] = resultExercises.map(item => {
-      const original = reorderedMap.get(item.id)!;
-      return {
-        ...original,
-        block_id: item.block_id,
-        block_rest: item.block_rest,
-        transition_rest: item.transition_rest,
-        block_tag: blockTags[item.id],
-      };
-    });
-
-    setExercises(newActiveExercises);
-    const newCurrentIdx = newActiveExercises.findIndex(e => e.id === cur.id);
-    if (newCurrentIdx !== -1) setCurrentIdx(newCurrentIdx);
-
-    setShowExpressModal(false);
-  }, [exercises, currentIdx]);
-
-  const handleUngroupCurrentBlock = useCallback(() => {
-    const cur = exercises[currentIdx];
-    if (!cur?.block_id) return;
-    const targetBlockId = cur.block_id;
-
-    const fakeExercises = exercises.map(ex => ({
-      id: ex.id,
-      nombre: ex.nombre,
-      grupo_muscular: ex.grupo,
-      series: String(ex.series.length),
-      block_id: ex.block_id,
-      block_rest: ex.block_rest,
-      transition_rest: ex.transition_rest,
-      variables: {},
-    }));
-
-    const resultExercises = fakeExercises.map(ex => {
-      if (ex.block_id === targetBlockId) {
-        const { block_id: _b, block_rest: _br, transition_rest: _tr, ...rest } = ex;
-        return rest as any;
-      }
-      return ex;
-    });
-
-    const blockTags = computeBlockTags(resultExercises);
-    setExercises(prev => prev.map(ex => {
-      if (ex.block_id === targetBlockId) {
-        const { block_id: _b, block_rest: _br, transition_rest: _tr, block_tag: _bt, ...rest } = ex;
-        return rest as ActiveExercise;
-      }
-      return {
-        ...ex,
-        block_tag: blockTags[ex.id],
-      };
-    }));
-
-    setShowExpressModal(false);
-  }, [exercises, currentIdx]);
+  const handleUngroupBlock = (blockId: string) => {
+    const result = toBlockExercises(exercises).map(exercise => exercise.block_id === blockId
+      ? { ...exercise, block_id: undefined, block_rest: undefined, transition_rest: undefined } : exercise);
+    setExercises(applyWorkoutBlocks(exercises, result));
+  };
 
   // ─── Navigation ───────────────────────────────────────────────────────────
   const {
@@ -813,7 +685,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
         </div>
         <button
           type="button"
-          onClick={openExpressModal}
+          onClick={() => setShowExpressModal(true)}
           style={{
             background: expressModeActive ? 'rgba(251, 191, 36, 0.2)' : 'rgba(255, 255, 255, 0.06)',
             border: `1px solid ${expressModeActive ? '#f59e0b' : 'rgba(255, 255, 255, 0.15)'}`,
@@ -875,7 +747,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
           {currentExercise.block_tag && (
             <button
               type="button"
-              onClick={openExpressModal}
+              onClick={() => setShowExpressModal(true)}
               style={{
                 fontSize: '12px',
                 color: '#f59e0b',
@@ -1370,375 +1242,17 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
         </div>
       )}
 
-      {/* ── Modo Express Modal Overlay ── */}
-      {showExpressModal && (() => {
-        const currentInBlock = currentBlock.length > 1;
-        const currentBlockPartners = exercises.filter(e => e.block_id === currentExercise?.block_id && e.id !== currentExercise?.id);
-        const outsideExercises = exercises.filter(
-          e => e.block_id !== currentExercise?.block_id && !isExerciseFinished(e)
-        );
-        const candidateExercises = exercises.filter(
-          ex => ex.id === currentExercise.id || currentBlock.includes(ex) || !isExerciseFinished(ex)
-        );
-        const hasAnyBlock = expressModeActive;
-
-        return (
-          // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-          <div className="active-session-modal-overlay" onClick={() => setShowExpressModal(false)}>
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
-            <div
-              ref={expressDialogRef}
-              className="active-session-guide-modal-box"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="active-session-express-modal-title"
-              tabIndex={-1}
-              onClick={e => e.stopPropagation()}
-              style={{ maxWidth: '480px', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}
-            >
-              <div className="active-session-guide-modal-header">
-                <h3 className="active-session-guide-modal-title" id="active-session-express-modal-title" style={{ color: '#fbbf24' }}>
-                  <span style={{ marginRight: '8px' }}>⚡</span>
-                  Entrenar en Súper Serie
-                </h3>
-                <button className="active-session-guide-modal-close" onClick={() => setShowExpressModal(false)}>&times;</button>
-              </div>
-
-              <div className="active-session-guide-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto', paddingRight: '4px' }}>
-                {/* 1. Contextual Block Actions for Current Exercise */}
-                {currentInBlock && (
-                  <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.3)', borderRadius: '12px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ fontWeight: 700, fontSize: '13px', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>🔄</span> ¿Máquina Ocupada? Cambiar Compañero
-                    </div>
-                    <p style={{ margin: 0, fontSize: '11.5px', color: 'rgba(255,255,255,0.7)', lineHeight: 1.4 }}>
-                      Estás entrenando <strong>{currentExercise.nombre}</strong> ({currentExercise.block_tag}) junto a: <em>{currentBlockPartners.map(p => p.nombre).join(', ') || 'compañero'}</em>.
-                    </p>
-                    {(() => {
-                      const effectivePartnerId =
-                        (selectedSwapPartnerId && currentBlockPartners.some(p => p.id === selectedSwapPartnerId))
-                          ? selectedSwapPartnerId
-                          : currentBlockPartners[0]?.id ?? null;
-
-                      return currentBlockPartners.length > 1 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                          <div style={{ fontSize: '12px', color: '#a4b0a8', textTransform: 'none', fontWeight: 700, letterSpacing: '0' }}>
-                            ¿A cuál compañero reemplazas?
-                          </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                            {currentBlockPartners.map(p => {
-                              const isSelected = p.id === effectivePartnerId;
-                              return (
-                                <button
-                                  key={p.id}
-                                  type="button"
-                                  onClick={() => setSelectedSwapPartnerId(p.id)}
-                                  style={{
-                                    padding: '5px 10px',
-                                    borderRadius: '999px',
-                                    fontSize: '12px',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    border: isSelected ? '1px solid #fbbf24' : '1px solid rgba(255,255,255,0.15)',
-                                    background: isSelected ? 'rgba(245, 158, 11, 0.18)' : 'rgba(255,255,255,0.04)',
-                                    color: isSelected ? '#fbbf24' : 'rgba(255,255,255,0.75)',
-                                  }}
-                                >
-                                  {p.block_tag ? `${p.block_tag} · ` : ''}{p.nombre}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ) : null;
-                    })()}
-                    {outsideExercises.length > 0 && (() => {
-                      const effectivePartnerId =
-                        (selectedSwapPartnerId && currentBlockPartners.some(p => p.id === selectedSwapPartnerId))
-                          ? selectedSwapPartnerId
-                          : currentBlockPartners[0]?.id ?? null;
-                      const effectivePartner = currentBlockPartners.find(p => p.id === effectivePartnerId);
-                      return (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
-                          <div style={{ fontSize: '12px', color: '#a4b0a8', textTransform: 'none', fontWeight: 700, letterSpacing: '0' }}>
-                            Sustituir por otra máquina / ejercicio disponible:
-                          </div>
-                          <div style={{ maxHeight: '130px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            {outsideExercises.map(otherEx => (
-                              <button
-                                key={otherEx.id}
-                                type="button"
-                                onClick={() => {
-                                  if (effectivePartnerId) {
-                                    handleSwapPartnerInActiveSession(effectivePartnerId, otherEx.id);
-                                  }
-                                }}
-                                style={{
-                                  background: 'rgba(255,255,255,0.04)',
-                                  border: '1px solid rgba(255,255,255,0.1)',
-                                  borderRadius: '8px',
-                                  padding: '8px 10px',
-                                  textAlign: 'left',
-                                  cursor: 'pointer',
-                                  color: 'white',
-                                  transition: 'all 0.15s ease',
-                                }}
-                                onMouseEnter={e => (e.currentTarget.style.background = 'rgba(245, 158, 11, 0.15)')}
-                                onMouseLeave={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.04)')}
-                              >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                  <span style={{ fontWeight: 600, fontSize: '12px' }}>{otherEx.nombre}</span>
-                                  <span style={{ fontSize: '12px', color: '#60a5fa', background: 'rgba(59, 130, 246, 0.15)', padding: '1px 6px', borderRadius: '4px', textTransform: 'none' }}>
-                                    {otherEx.grupo || 'General'}
-                                  </span>
-                                </div>
-                                <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '2px' }}>
-                                  ⇄ Intercambiar por {effectivePartner?.nombre || 'compañero'}
-                                </div>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                    <button
-                      type="button"
-                      onClick={handleUngroupCurrentBlock}
-                      style={{
-                        background: 'transparent',
-                        border: '1px solid rgba(239, 68, 68, 0.3)',
-                        borderRadius: '8px',
-                        padding: '6px 10px',
-                        color: '#f87171',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        marginTop: '4px',
-                        textAlign: 'center',
-                      }}
-                    >
-                      ✕ Desvincular este bloque (Volver a series individuales)
-                    </button>
-                  </div>
-                )}
-
-                {/* 2. Custom Súper Serie Builder (Selección flexible de 2, 3, 4, 5... ejercicios) */}
-                <div style={{ background: 'rgba(145, 182, 161, 0.06)', border: '1px solid rgba(145, 182, 161, 0.25)', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ fontWeight: 700, fontSize: '13px', color: '#38bdf8', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>🔗</span> Encadenar en Súper Serie
-                    </span>
-                    <span style={{ fontSize: '12px', color: selectedChainIds.length >= 2 ? '#34d399' : '#fbbf24', background: 'rgba(0,0,0,0.35)', padding: '2px 8px', borderRadius: '6px', fontFamily: "'Inter', sans-serif" }}>
-                      {selectedChainIds.length} {selectedChainIds.length === 1 ? 'ejercicio' : 'ejercicios'}
-                      {selectedChainIds.length === 2 ? ' (Súper Serie)' : selectedChainIds.length === 3 ? ' (Tri-serie)' : selectedChainIds.length >= 4 ? ' (Circuito)' : ''}
-                    </span>
-                  </div>
-
-                  <p style={{ margin: 0, fontSize: '11.5px', color: 'rgba(255,255,255,0.7)', lineHeight: 1.4 }}>
-                    Marca los ejercicios del día que deseas alternar de forma continua (puedes encadenar 2, 3, 4 o los que necesites):
-                  </p>
-
-                  {candidateExercises.length < 2 && (
-                    <div style={{ fontSize: '12px', color: '#fbbf24', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.25)', padding: '8px 10px', borderRadius: '6px' }}>
-                      ℹ️ No hay otros ejercicios pendientes en esta sesión para formar una Súper Serie (los demás ejercicios ya están 100% completados).
-                    </div>
-                  )}
-
-                  <div style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '2px' }}>
-                    {candidateExercises.map(ex => {
-                      const isSelected = selectedChainIds.includes(ex.id);
-                      const isCurrent = ex.id === currentExercise.id;
-                      return (
-                        <label
-                          key={ex.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            background: isSelected ? 'rgba(145, 182, 161, 0.12)' : 'rgba(255, 255, 255, 0.03)',
-                            border: `1px solid ${isSelected ? 'rgba(145, 182, 161, 0.4)' : 'rgba(255, 255, 255, 0.08)'}`,
-                            borderRadius: '8px',
-                            padding: '8px 10px',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease'
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => {
-                              setSelectedChainIds(prev =>
-                                prev.includes(ex.id) ? prev.filter(id => id !== ex.id) : [...prev, ex.id]
-                              );
-                            }}
-                            style={{ width: '16px', height: '16px', accentColor: '#91b6a1', cursor: 'pointer' }}
-                          />
-                          <div style={{ flex: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div>
-                              <span style={{ fontWeight: 600, fontSize: '12px', color: isSelected ? 'white' : 'rgba(255,255,255,0.75)' }}>
-                                {ex.nombre}
-                              </span>
-                              {isCurrent && (
-                                <span style={{ marginLeft: '6px', fontSize: '12px', color: '#fbbf24', background: 'rgba(245, 158, 11, 0.15)', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
-                                  ACTUAL
-                                </span>
-                              )}
-                              {ex.block_tag && (
-                                <span style={{ marginLeft: '6px', fontSize: '12px', color: '#91b6a1', background: 'rgba(145, 182, 161, 0.15)', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
-                                  ⚡ {ex.block_tag}
-                                </span>
-                              )}
-                            </div>
-                            <span style={{ fontSize: '12px', color: '#60a5fa', background: 'rgba(59, 130, 246, 0.15)', padding: '1px 6px', borderRadius: '4px', textTransform: 'none' }}>
-                              {ex.grupo || 'General'}
-                            </span>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <ExerciseBlockSequence members={candidateExercises.filter(exercise => selectedChainIds.includes(exercise.id))}
-                    status="Orden que se aplicará" />
-
-                  {/* Configuración de descansos para la Súper Serie */}
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', background: 'rgba(0,0,0,0.25)', padding: '8px 12px', borderRadius: '8px' }}>
-                    <label style={{ fontSize: '12px', color: 'rgba(255,255,255,0.75)', display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: '130px' }}>
-                      ⚡ Transición:
-                      <input
-                        type="number"
-                        min={0}
-                        max={120}
-                        value={customTransitionRest}
-                        onChange={e => setCustomTransitionRest(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                        style={{ width: '50px', padding: '3px 6px', background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(145, 182, 161,0.3)', borderRadius: '6px', color: '#38bdf8', fontWeight: 700, textAlign: 'center' }}
-                      />
-                      s
-                    </label>
-                    <label style={{ fontSize: '12px', color: 'rgba(255,255,255,0.75)', display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: '130px' }}>
-                      ⏱️ Descanso ronda:
-                      <input
-                        type="number"
-                        min={0}
-                        max={300}
-                        value={customBlockRest}
-                        onChange={e => setCustomBlockRest(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                        style={{ width: '55px', padding: '3px 6px', background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(145, 182, 161,0.3)', borderRadius: '6px', color: '#38bdf8', fontWeight: 700, textAlign: 'center' }}
-                      />
-                      s
-                    </label>
-                  </div>
-
-                  {/* Botón de acción para encadenar los seleccionados */}
-                  <button
-                    type="button"
-                    onClick={handleChainSelectedExercises}
-                    disabled={selectedChainIds.length < 2}
-                    style={{
-                      background: selectedChainIds.length >= 2 ? 'var(--theme-btn-gradient)' : 'rgba(255, 255, 255, 0.06)',
-                      border: 'none',
-                      color: selectedChainIds.length >= 2 ? 'white' : '#a4b0a8',
-                      borderRadius: '8px',
-                      padding: '10px 14px',
-                      fontSize: '12px',
-                      fontFamily: "'Inter', sans-serif",
-                      fontWeight: 700,
-                      cursor: selectedChainIds.length >= 2 ? 'pointer' : 'not-allowed',
-                      boxShadow: selectedChainIds.length >= 2 ? '0 0 12px var(--theme-btn-glow)' : 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      transition: 'all 0.2s'
-                    }}
-                  >
-                    <span>⚡</span>
-                    {selectedChainIds.length < 2
-                      ? 'Selecciona al menos 2 ejercicios'
-                      : `Encadenar ${selectedChainIds.length} Ejercicios en Súper Serie`}
-                  </button>
-                </div>
-
-                {/* 3. Mass Quick Actions */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '2px' }}>
-                  <div style={{ fontSize: '12px', color: '#a4b0a8', textTransform: 'none', fontWeight: 700, letterSpacing: '0' }}>
-                    Acciones rápidas para toda la sesión:
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleApplyExpressMode('supersets')}
-                    style={{
-                      background: 'rgba(245, 158, 11, 0.12)',
-                      border: '1px solid rgba(245, 158, 11, 0.4)',
-                      borderRadius: '10px',
-                      padding: '10px 12px',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      color: 'white',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#fbbf24', marginBottom: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>⚡</span> Súper Series automáticas por parejas (Toda la sesión)
-                    </div>
-                    <div style={{ fontSize: '10.5px', color: '#a4b0a8', lineHeight: 1.3 }}>
-                      Agrupa todos los ejercicios de 2 en 2 (A1+A2, B1+B2) con descanso de 10s y 90s de ronda.
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleApplyExpressMode('circuit')}
-                    style={{
-                      background: 'rgba(59, 130, 246, 0.12)',
-                      border: '1px solid rgba(59, 130, 246, 0.4)',
-                      borderRadius: '10px',
-                      padding: '10px 12px',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      color: 'white',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#60a5fa', marginBottom: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>🔄</span> Circuito Completo (Todos en 1 bloque)
-                    </div>
-                    <div style={{ fontSize: '10.5px', color: '#a4b0a8', lineHeight: 1.3 }}>
-                      Agrupa todos los ejercicios en un solo circuito continuo con descanso de 10s y 120s de vuelta.
-                    </div>
-                  </button>
-
-                  {hasAnyBlock && (
-                    <button
-                      type="button"
-                      onClick={() => handleApplyExpressMode('reset')}
-                      style={{
-                        background: 'rgba(239, 68, 68, 0.1)',
-                        border: '1px solid rgba(239, 68, 68, 0.3)',
-                        borderRadius: '10px',
-                        padding: '9px 12px',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        color: '#f87171',
-                        fontSize: '11.5px',
-                        fontWeight: 600,
-                      }}
-                    >
-                      ↩️ Desactivar todas las Súper Series (Volver a series individuales)
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="active-session-guide-modal-footer">
-                <button className="active-session-btn-secondary" onClick={() => setShowExpressModal(false)}>
-                  Cerrar
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {showExpressModal && (
+        <WorkoutSupersetDialog
+          exercises={exercises}
+          currentId={currentExercise.id}
+          onClose={() => setShowExpressModal(false)}
+          onSave={handleChainSelectedExercises}
+          onUngroup={handleUngroupBlock}
+          onSwap={handleSwapPartnerInActiveSession}
+          onAutomatic={handleApplyExpressMode}
+        />
+      )}
     </div>
   );
 };

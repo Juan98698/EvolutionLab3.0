@@ -1,5 +1,6 @@
 import type { TrainingDay } from '../types/database.types';
 import type { ActiveExercise, SeriesEntry, WorkoutDraft } from './workoutDraft';
+import { ensureUniqueWorkoutExerciseIds } from './workoutDraft';
 import { isFunctionalExercise, kgToLbs } from './exerciseUtils';
 import { computeBlockTags, computeNextExerciseStep, getPendingBlockSets } from './exerciseBlockUtils';
 
@@ -44,11 +45,7 @@ export const isExerciseFinished = (ex: ActiveExercise): boolean => {
 
 
 export function buildWorkoutExercises(day: TrainingDay, idx: number, weightUnit: WorkoutDraft['weightUnit']): ActiveExercise[] {
-  // Garantizar IDs estables y únicos para cada ejercicio para cálculo consistente de bloques
-  const normalizedDayExercises = day.exercises.map((ex, exIdx) => ({
-    ...ex,
-    id: ex.id || `ex_${idx}_${exIdx}`,
-  }));
+  const normalizedDayExercises = ensureUniqueWorkoutExerciseIds(day.exercises, idx);
 
   const blockTags = computeBlockTags(normalizedDayExercises);
 

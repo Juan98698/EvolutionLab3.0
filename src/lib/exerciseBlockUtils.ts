@@ -260,7 +260,8 @@ export function chainExercisesWithReorder(
   anchorExerciseId: string,
   selectedExerciseIds: string[],
   blockRest: number = 90,
-  transitionRest: number = 10
+  transitionRest: number = 10,
+  editingBlockId?: string
 ): {
   exercises: Exercise[];
   chainedBlockId: string;
@@ -268,7 +269,7 @@ export function chainExercisesWithReorder(
   const existingIds = new Set(exercises.map(e => e.id));
   const uniqueSelected = Array.from(new Set(selectedExerciseIds.filter(id => existingIds.has(id))));
 
-  if (uniqueSelected.length < 2) {
+  if (uniqueSelected.length < 2 || (editingBlockId && !exercises.some(ex => ex.block_id === editingBlockId))) {
     return { exercises, chainedBlockId: '' };
   }
 
@@ -277,8 +278,8 @@ export function chainExercisesWithReorder(
 
   // Reuse only the selected anchor's block. Using another block's ID could
   // silently pull in exercises the athlete did not select.
-  const finalBlockId = anchorEx && selectedSet.has(anchorEx.id) && anchorEx.block_id
-    ? anchorEx.block_id : generateBlockUUID();
+  const finalBlockId = editingBlockId ?? (anchorEx && selectedSet.has(anchorEx.id) && anchorEx.block_id
+    ? anchorEx.block_id : generateBlockUUID());
 
   // Si el ancla pertenecía a un bloque previo, desvincular a los antiguos compañeros que NO fueron seleccionados
   const sanitized = exercises.map(ex => {
@@ -295,7 +296,9 @@ export function chainExercisesWithReorder(
 
   // Encontrar el índice de inserción en remaining basado en el ejercicio ancla si está seleccionado,
   // o en el primer ejercicio seleccionado en el orden original como fallback
-  const anchorOriginalIdx = (anchorEx && selectedSet.has(anchorEx.id))
+  const anchorOriginalIdx = editingBlockId
+    ? exercises.findIndex(e => e.block_id === editingBlockId)
+    : (anchorEx && selectedSet.has(anchorEx.id))
     ? sanitized.findIndex(e => e.id === anchorExerciseId)
     : sanitized.findIndex(e => selectedSet.has(e.id));
   let insertIdx = 0;
@@ -305,8 +308,11 @@ export function chainExercisesWithReorder(
       .reverse()
       .find(e => !selectedSet.has(e.id));
     if (targetExerciseBefore) {
-      const idxInRemaining = remaining.findIndex(e => e.id === targetExerciseBefore.id);
-      insertIdx = idxInRemaining + 1;
+      insertIdx = remaining.findIndex(e => e.id === targetExerciseBefore.id) + 1;
+      // Do not insert a new block inside another block that still has members.
+      while (targetExerciseBefore.block_id && remaining[insertIdx]?.block_id === targetExerciseBefore.block_id) {
+        insertIdx++;
+      }
     } else {
       insertIdx = 0;
     }

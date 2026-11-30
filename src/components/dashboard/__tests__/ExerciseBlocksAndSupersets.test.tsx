@@ -627,6 +627,33 @@ describe('Exercise Block Utils & Superset Logic', () => {
       expect(result.exercises.find(e => e.id === 'e-2')?.block_id).toBe(result.chainedBlockId);
     });
 
+    it('edita un bloque sin alterar los miembros ni descansos de otra superserie', () => {
+      const exercises: Exercise[] = ['A', 'B', 'C', 'D', 'E'].map((id, index) => ({
+        id, nombre: id, variables: {},
+        ...(index < 2 ? { block_id: 'first', block_rest: 70, transition_rest: 7 }
+          : index < 4 ? { block_id: 'second', block_rest: 60, transition_rest: 6 } : {}),
+      }));
+      const result = chainExercisesWithReorder(exercises, '', ['D', 'E'], 45, 5, 'second');
+      expect(result.chainedBlockId).toBe('second');
+      expect(result.exercises.slice(0, 2)).toEqual(exercises.slice(0, 2));
+      expect(result.exercises.filter(ex => ex.block_id === 'second')).toEqual([
+        { ...exercises[3], block_rest: 45, transition_rest: 5 },
+        { ...exercises[4], block_id: 'second', block_rest: 45, transition_rest: 5 },
+      ]);
+      expect(result.exercises.find(ex => ex.id === 'C')?.block_id).toBeUndefined();
+    });
+
+    it('mantiene juntos a los miembros que quedan cuando uno se mueve a un bloque nuevo', () => {
+      const exercises: Exercise[] = ['A', 'B', 'C', 'D', 'E'].map((id, index) => ({
+        id, nombre: id, variables: {},
+        ...(index < 3 ? { block_id: 'old', block_rest: 80, transition_rest: 8 } : {}),
+      }));
+      const result = chainExercisesWithReorder(exercises, '', ['B', 'E'], 50, 5);
+      expect(result.chainedBlockId).not.toBe('old');
+      expect(result.exercises.map(ex => ex.id)).toEqual(['A', 'C', 'B', 'E', 'D']);
+      expect(result.exercises.slice(0, 2)).toEqual([exercises[0], exercises[2]]);
+    });
+
     it('ubica el bloque contiguo en la posición del ejercicio ancla (anchorExerciseId) y no en la del más temprano', () => {
       const exercises: Exercise[] = [
         { id: 'A', nombre: 'Ejercicio A', variables: {} },
