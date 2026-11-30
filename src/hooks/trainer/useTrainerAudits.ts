@@ -4,12 +4,14 @@ import { Profile } from '../../types/database.types';
 import { analizarSobrecargaProgresiva, Session, Notification } from '../../lib/overload';
 import { DEFAULT_RULES } from '../../lib/rules';
 import { resolveOverloadRules, resolveOverloadConfig } from '../../lib/sessions';
+import { buildAuditProgression, type AuditSession } from '../../lib/auditProgression';
 
 export const useTrainerAudits = (
-  profile: Profile | null, 
-  showToast: (msg: string, type: 'success' | 'error' | 'info') => void
+  profile: Profile | null,
+  showToast: (msg: string, type: 'success' | 'error' | 'info') => void,
+  auditVisible: boolean
 ) => {
-  const [actividades, setActividades] = useState<any[]>([]);
+  const [actividades, setActividades] = useState<AuditSession[]>([]);
   const [alertasClientes, setAlertasClientes] = useState<Record<string, Notification[]>>({});
   const [loadingAuditoria, setLoadingAuditoria] = useState(false);
   
@@ -23,14 +25,30 @@ export const useTrainerAudits = (
   const showToastRef = useRef(showToast);
   useEffect(() => { showToastRef.current = showToast; });
 
-  // Ref para rastrear si ya cargamos datos sin incluirlo en las deps del useCallback.
-  const hasLoadedRef = useRef(false);
+  const trainerId = profile?.id;
+  const requestRef = useRef<{ trainerId: string; controller: AbortController } | null>(null);
+
+  useEffect(() => {
+    setActividades([]);
+    setAlertasClientes({});
+    setLoadingAuditoria(false);
+    return () => {
+      const request = requestRef.current;
+      if (request && request.trainerId === trainerId) {
+        request.controller.abort();
+        requestRef.current = null;
+      }
+    };
+  }, [trainerId]);
 
   const fetchAuditoria = useCallback(async (force = false) => {
-    if (!profile) return;
-    // Guard usando ref en lugar de actividades.length como dep — evita que
-    // fetchAuditoria cambie de identidad cada vez que llegan datos.
-    if (hasLoadedRef.current && !force) return;
+    if (!trainerId) return;
+    const previous = requestRef.current;
+    if (previous?.trainerId === trainerId && !force) return;
+    previous?.controller.abort();
+    const controller = new AbortController();
+    const request = { trainerId, controller };
+    requestRef.current = request;
 
     setLoadingAuditoria(true);
     try {
@@ -46,109 +64,119 @@ export const useTrainerAudits = (
           profiles!inner(id, nombre, entrenador_id),
           sesiones_ejercicios(*)
         `)
-        .eq('profiles.entrenador_id', profile.id)
+        .eq('profiles.entrenador_id', trainerId)
         .order('fecha', { ascending: false })
-        .limit(30);
+        .limit(30)
+        .abortSignal(controller.signal);
 
       if (errorSesiones) throw errorSesiones;
 
-      const actList = sesiones || [];
+      if (controller.signal.aborted) return;
+      const actList: AuditSession[] = (sesiones || []).map(session => ({
+        ...session,
+        profiles: Array.isArray(session.profiles) ? session.profiles[0] : session.profiles,
+      }));
       setActividades(actList);
-      // Marcar como cargado para que futuros renders no re-fetcheen
-      if (actList.length > 0) hasLoadedRef.current = true;
 
-      const clientIds = Array.from(new Set(actList.map((s: any) => s.cliente_id)));
+      const clientIds = Array.from(new Set(actList.map(session => session.cliente_id)));
 
-      if (clientIds.length > 0) {
-        const { data: ejerData, error: ejerError } = await supabase
+      if (clientIds.length === 0) {
+        setAlertasClientes({});
+        return;
+      }
+
+      const [exerciseResponse, planResponse] = await Promise.all([
+        supabase
           .from('sesiones_ejercicios')
           .select('*, sesiones_historial!inner(fecha, cliente_id)')
           .in('sesiones_historial.cliente_id', clientIds)
-          .order('created_at', { ascending: true });
-
-        if (ejerError) throw ejerError;
-
-        const { data: plansData, error: plansError } = await supabase
+          .order('created_at', { ascending: true })
+          .abortSignal(controller.signal),
+        supabase
           .from('planes')
           .select('cliente_id, datos_plan')
           .in('cliente_id', clientIds)
-          .eq('activo', true);
+          .eq('activo', true)
+          .abortSignal(controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      if (exerciseResponse.error) throw exerciseResponse.error;
+      if (planResponse.error) throw planResponse.error;
+      const ejerData = exerciseResponse.data;
+      const plansData = planResponse.data;
 
-        if (plansError) throw plansError;
-
-        const ejerciciosPorCliente: Record<string, Session[]> = {};
-        if (ejerData) {
-          ejerData.forEach((s: any) => {
-            const cid = s.sesiones_historial?.cliente_id;
-            if (!cid) return;
-            if (!ejerciciosPorCliente[cid]) {
-              ejerciciosPorCliente[cid] = [];
-            }
-            if (ejerciciosPorCliente[cid].length < 200) {
-              ejerciciosPorCliente[cid].push({
-                id: s.id,
-                fecha: s.sesiones_historial?.fecha || '',
-                ejercicio: s.nombre_ejercicio,
-                peso: s.peso != null ? Number(s.peso) : null,
-                rpe_rir: s.rpe_rir != null ? Number(s.rpe_rir) : null,
-                series_reps: Array.isArray(s.series_reps) ? s.series_reps : [],
-                descanso: Number(s.descanso) || 90,
-                volumen: s.volumen != null ? Number(s.volumen) : null,
-                rm_estimado: s.rm_estimado != null ? Number(s.rm_estimado) : null,
-                grupo: s.grupo_muscular || 'General',
-              });
-            }
-          });
-        }
-
-        const planMap: Record<string, { rules: any[]; config: any; exercises: any[] }> = {};
-        if (plansData) {
-          plansData.forEach((p) => {
-            const datosPlan = p.datos_plan as any;
-            const trackerRules = datosPlan?.trackerRules || [];
-            const trackerConfig = datosPlan?.trackerConfig || {};
-            const exercises: any[] = [];
-            if (datosPlan?.trainingDays) {
-              datosPlan.trainingDays.forEach((d: any) => {
-                if (d.exercises) {
-                  exercises.push(...d.exercises);
-                }
-              });
-            }
-            planMap[p.cliente_id] = {
-              rules: resolveOverloadRules(trackerRules),
-              config: resolveOverloadConfig(trackerConfig),
-              exercises
-            };
-          });
-        }
-
-        const mapaAlertas: Record<string, Notification[]> = {};
-        clientIds.forEach((cid) => {
-          const clientSessions = ejerciciosPorCliente[cid] || [];
-          if (clientSessions.length > 0) {
-            const resolved = planMap[cid] || {
-              rules: DEFAULT_RULES,
-              config: {},
-              exercises: []
-            };
-            mapaAlertas[cid] = analizarSobrecargaProgresiva(clientSessions, resolved.rules, resolved.config, resolved.exercises);
-          } else {
-            mapaAlertas[cid] = [];
+      const ejerciciosPorCliente: Record<string, Session[]> = {};
+      if (ejerData) {
+        ejerData.forEach((s: any) => {
+          const cid = s.sesiones_historial?.cliente_id;
+          if (!cid) return;
+          if (!ejerciciosPorCliente[cid]) {
+            ejerciciosPorCliente[cid] = [];
+          }
+          if (ejerciciosPorCliente[cid].length < 200) {
+            ejerciciosPorCliente[cid].push({
+              id: s.id,
+              fecha: s.sesiones_historial?.fecha || '',
+              ejercicio: s.nombre_ejercicio,
+              peso: s.peso != null ? Number(s.peso) : null,
+              rpe_rir: s.rpe_rir != null ? Number(s.rpe_rir) : null,
+              series_reps: Array.isArray(s.series_reps) ? s.series_reps : [],
+              descanso: Number(s.descanso) || 90,
+              volumen: s.volumen != null ? Number(s.volumen) : null,
+              rm_estimado: s.rm_estimado != null ? Number(s.rm_estimado) : null,
+              grupo: s.grupo_muscular || 'General',
+            });
           }
         });
-
-        setAlertasClientes(mapaAlertas);
       }
+
+      const planMap: Record<string, { rules: any[]; config: any; exercises: any[] }> = {};
+      if (plansData) {
+        plansData.forEach((p) => {
+          const datosPlan = p.datos_plan as any;
+          const trackerRules = datosPlan?.trackerRules || [];
+          const trackerConfig = datosPlan?.trackerConfig || {};
+          const exercises: any[] = [];
+          if (datosPlan?.trainingDays) {
+            datosPlan.trainingDays.forEach((d: any) => {
+              if (d.exercises) {
+                exercises.push(...d.exercises);
+              }
+            });
+          }
+          planMap[p.cliente_id] = {
+            rules: resolveOverloadRules(trackerRules),
+            config: resolveOverloadConfig(trackerConfig),
+            exercises
+          };
+        });
+      }
+
+      const mapaAlertas: Record<string, Notification[]> = {};
+      clientIds.forEach((cid) => {
+        const clientSessions = ejerciciosPorCliente[cid] || [];
+        if (clientSessions.length > 0) {
+          const resolved = planMap[cid] || {
+            rules: DEFAULT_RULES,
+            config: {},
+            exercises: []
+          };
+          mapaAlertas[cid] = analizarSobrecargaProgresiva(clientSessions, resolved.rules, resolved.config, resolved.exercises);
+        } else {
+          mapaAlertas[cid] = [];
+        }
+      });
+
+      setAlertasClientes(mapaAlertas);
     } catch (err: any) {
+      if (controller.signal.aborted) return;
+      requestRef.current = null;
       console.error('Error al cargar auditoría:', err);
       showToastRef.current('Error al cargar la actividad: ' + err.message, 'error');
     } finally {
-      setLoadingAuditoria(false);
+      if (!controller.signal.aborted) setLoadingAuditoria(false);
     }
-  // profile es la única dep real: nueva identidad solo cuando cambia el trainer logueado.
-  // showToast y actividades.length se manejan via refs.
-  }, [profile]);
+  }, [trainerId]);
 
   const mostRecentSessionIds = useMemo(() => {
     const seenClients = new Set<string>();
@@ -162,97 +190,10 @@ export const useTrainerAudits = (
     return ids;
   }, [actividades]);
 
-  const aplanadosEjercicios = useMemo(() => {
-    const rows: any[] = [];
-    
-    const chronologicalSessions = [...actividades].reverse();
-    
-    chronologicalSessions.forEach((sesion) => {
-      const clienteId = sesion.cliente_id;
-      const athleteName = sesion.profiles?.nombre || 'Atleta desconocido';
-      if (!clienteId) return;
-      
-      const ejercicios = sesion.sesiones_ejercicios || [];
-      ejercicios.forEach((ej: any) => {
-        const exName = ej.nombre_ejercicio?.trim();
-        if (!exName) return;
-        
-        const peso = parseFloat(String(ej.peso)) || 0;
-        const repsArray: number[] = Array.isArray(ej.series_reps) 
-          ? ej.series_reps.map((val: any) => parseInt(String(val), 10) || 0)
-          : (typeof ej.series_reps === 'string' 
-              ? ej.series_reps.split('-').map((x: string) => parseInt(x.trim(), 10)).filter((x: number) => !isNaN(x)) 
-              : []);
-        
-        const totalReps = repsArray.reduce((sum: number, r: number) => sum + r, 0);
-        const volumen = peso * totalReps;
-        
-        let rm = 0;
-        if (repsArray.length > 0) {
-          const maxReps = Math.max(...repsArray);
-          const epley = peso * (1 + maxReps / 30);
-          const brzycki = peso / (1.0278 - 0.0278 * maxReps);
-          rm = (epley + brzycki) / 2;
-        }
-        
-        rows.push({
-          id_sesion: sesion.id,
-          id_ej: ej.id,
-          cliente_id: clienteId,
-          atleta: athleteName,
-          fecha: sesion.fecha || '',
-          ejercicio: exName,
-          grupo: ej.grupo_muscular || 'General',
-          series: repsArray.length,
-          repsStr: repsArray.join(', '),
-          peso,
-          rpe: ej.rpe_rir,
-          descanso: ej.descanso,
-          volumen,
-          rm,
-          notas: ej.notas_ej || sesion.notas_generales || ''
-        });
-      });
-    });
-    
-    const mapPorClienteYEjercicio = new Map<string, any[]>();
-    rows.forEach(r => {
-      const key = `${r.cliente_id}_${r.ejercicio.toLowerCase()}`;
-      if (!mapPorClienteYEjercicio.has(key)) {
-        mapPorClienteYEjercicio.set(key, []);
-      }
-      mapPorClienteYEjercicio.get(key)!.push(r);
-    });
-    
-    const rowsWithDelta = rows.map(r => {
-      const key = `${r.cliente_id}_${r.ejercicio.toLowerCase()}`;
-      const list = mapPorClienteYEjercicio.get(key) || [];
-      const idx = list.findIndex(item => item.fecha === r.fecha && item.id_ej === r.id_ej);
-      const prev = idx > 0 ? list[idx - 1] : null;
-      
-      let deltaHtml = '—';
-      let deltaType: 'up' | 'dn' | 'eq' = 'eq';
-      
-      if (prev && prev.volumen > 0) {
-        const diff = r.volumen - prev.volumen;
-        const percent = (diff / prev.volumen) * 100;
-        if (percent > 0.05) {
-          deltaHtml = `▲ ${percent.toFixed(1)}%`;
-          deltaType = 'up';
-        } else if (percent < -0.05) {
-          deltaHtml = `▼ ${Math.abs(percent).toFixed(1)}%`;
-          deltaType = 'dn';
-        } else {
-          deltaHtml = `= 0%`;
-          deltaType = 'eq';
-        }
-      }
-      
-      return { ...r, deltaHtml, deltaType };
-    });
-    
-    return rowsWithDelta.reverse();
-  }, [actividades]);
+  const aplanadosEjercicios = useMemo(
+    () => auditVisible && auditViewMode === 'ejercicio' ? buildAuditProgression(actividades) : [],
+    [actividades, auditVisible, auditViewMode],
+  );
 
   const availableExercisesForFilter = useMemo(() => {
     const set = new Set<string>();

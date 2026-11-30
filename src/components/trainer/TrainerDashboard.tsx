@@ -6,7 +6,6 @@ import { supabase } from '../../lib/supabaseClient';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { Profile, ValoracionAntropometrica } from '../../types/database.types';
 import Toast from '../common/Toast';
-import TrainerAlertsHub from './TrainerAlertsHub';
 import OnboardingModal from '../common/OnboardingModal';
 
 import { useTrainerClients } from '../../hooks/trainer/useTrainerClients';
@@ -17,7 +16,6 @@ import { useTrainerSubscription } from '../../hooks/trainer/useTrainerSubscripti
 import { useConfirm } from '../../context/ConfirmDialogContext';
 
 import TrainerClientsTab from './tabs/TrainerClientsTab';
-import TrainerAuditsTab from './tabs/TrainerAuditsTab';
 import {
   saveActiveNutritionSession,
   getActiveNutritionSession,
@@ -28,9 +26,11 @@ import {
 const RegisterClientModal = lazyWithRetry(() => import('./modals/RegisterClientModal'));
 const RegisterSessionModal = lazyWithRetry(() => import('./modals/RegisterSessionModal'));
 const EvolutionModal = lazyWithRetry(() => import('./modals/EvolutionModal'));
-const RMCalculatorModal = lazyWithRetry(() => import('./modals/RMCalculatorModal'));
+const RMCalculatorModal = lazyWithRetry(() => import('../common/RMCalculatorModal'));
 const AnthropometryModal = lazyWithRetry(() => import('./modals/AnthropometryModal'));
 const NutritionPlannerModal = lazyWithRetry(() => import('../nutrition/NutritionPlannerModal'));
+const TrainerAlertsHub = lazyWithRetry(() => import('./TrainerAlertsHub'));
+const TrainerAuditsTab = lazyWithRetry(() => import('./tabs/TrainerAuditsTab'));
 
 export const TrainerDashboard: React.FC = () => {
   const navigate = useNavigate();
@@ -60,26 +60,30 @@ export const TrainerDashboard: React.FC = () => {
     clientesLogros, clientesRachas, fetchClientes
   } = useTrainerClients(profile, showToast, setTrainerSubscription);
 
+  const [activeSubTab, setActiveSubTab] = useState<'atletas' | 'auditoria'>(() =>
+    new URLSearchParams(location.search).get('view') === 'auditoria' ? 'auditoria' : 'atletas',
+  );
+  useEffect(() => { setActiveSubTab(new URLSearchParams(location.search).get('view') === 'auditoria' ? 'auditoria' : 'atletas'); }, [location.search]);
+
   const {
     actividades, alertasClientes, loadingAuditoria, fetchAuditoria, mostRecentSessionIds,
     availableExercisesForFilter, filasFiltradasProgresion, selectedAnalysisClient, setSelectedAnalysisClient,
     selectedAnalysisExercise, setSelectedAnalysisExercise, auditViewMode, setAuditViewMode,
     expandedActividades, setExpandedActividades
-  } = useTrainerAudits(profile, showToast);
+  } = useTrainerAudits(profile, showToast, activeSubTab === 'auditoria');
 
-  const [activeSubTab, setActiveSubTab] = useState<'atletas' | 'auditoria'>('atletas');
-  useEffect(() => { setActiveSubTab(new URLSearchParams(location.search).get('view') === 'auditoria' ? 'auditoria' : 'atletas'); }, [location.search]);
   const [filterModalidad, setFilterModalidad] = useState<string>('all');
-  const [registerOpen, setRegisterOpen] = useState<boolean>(false);
+  // null keeps the tool unmounted until first use; false preserves its form when closed.
+  const [registerOpen, setRegisterOpen] = useState<boolean | null>(null);
   const [updatingVigenciaId, setUpdatingVigenciaId] = useState<string | null>(null);
   
-  const [isEvolutionModalOpen, setIsEvolutionModalOpen] = useState<boolean>(false);
+  const [isEvolutionModalOpen, setIsEvolutionModalOpen] = useState<boolean | null>(null);
   const [selectedAthleteForEvolution, setSelectedAthleteForEvolution] = useState<Profile | null>(null);
 
-  const [isRegisterSessionModalOpen, setIsRegisterSessionModalOpen] = useState<boolean>(false);
+  const [isRegisterSessionModalOpen, setIsRegisterSessionModalOpen] = useState<boolean | null>(null);
   const [selectedAthleteForSession, setSelectedAthleteForSession] = useState<Profile | null>(null);
 
-  const [is1RMModalOpen, setIs1RMModalOpen] = useState<boolean>(false);
+  const [is1RMModalOpen, setIs1RMModalOpen] = useState<boolean | null>(null);
 
   const [isAnthropometryModalOpen, setIsAnthropometryModalOpen] = useState<boolean>(false);
   const [selectedAthleteForAnthropometry, setSelectedAthleteForAnthropometry] = useState<Profile | null>(null);
@@ -156,7 +160,7 @@ export const TrainerDashboard: React.FC = () => {
   };
 
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
-  const [showAlertsHub, setShowAlertsHub] = useState<boolean>(false);
+  const [showAlertsHub, setShowAlertsHub] = useState<boolean | null>(null);
   const [showPlanInfoModal, setShowPlanInfoModal] = useState<boolean>(false);
   const planInfoDialogRef = useModalA11y<HTMLDivElement>({
     isOpen: showPlanInfoModal,
@@ -171,13 +175,9 @@ export const TrainerDashboard: React.FC = () => {
     fetchAuditoria();
   }, [fetchClientes, fetchAuditoria]);
 
-  // Si el usuario navega a la pestaña Auditoría y no hay datos (p. ej. el fetch
-  // de mount falló porque profile era null), reintenta con force=true.
   useEffect(() => {
-    if (activeSubTab === 'auditoria' && actividades.length === 0 && !loadingAuditoria) {
-      fetchAuditoria(true);
-    }
-  }, [activeSubTab, actividades.length, loadingAuditoria, fetchAuditoria]);
+    if (activeSubTab === 'auditoria') void fetchAuditoria();
+  }, [activeSubTab, fetchAuditoria]);
 
   usePaymentReturn(showToast, {
     success: 'Tu membresía ha sido renovada/actualizada.',
@@ -469,9 +469,13 @@ export const TrainerDashboard: React.FC = () => {
       {/* Main Content */}
       <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
         
-        <ErrorBoundary label="Central de Alertas">
-          <TrainerAlertsHub visible={showAlertsHub} onClose={() => setShowAlertsHub(false)} />
-        </ErrorBoundary>
+        {showAlertsHub !== null && (
+          <ErrorBoundary label="Central de Alertas">
+            <Suspense fallback={<p role="status">Cargando alertas…</p>}>
+              <TrainerAlertsHub visible={showAlertsHub} onClose={() => setShowAlertsHub(false)} />
+            </Suspense>
+          </ErrorBoundary>
+        )}
 
         <details className="studio-details" open={highlightSandbox || undefined}>
           <summary>Mi entrenamiento personal</summary>
@@ -512,91 +516,103 @@ export const TrainerDashboard: React.FC = () => {
           </ErrorBoundary>
         ) : (
           <ErrorBoundary label="Tab Auditoría">
-            <TrainerAuditsTab
-              actividades={actividades}
-              alertasClientes={alertasClientes}
-              loadingAuditoria={loadingAuditoria}
-              fetchAuditoria={fetchAuditoria}
-              mostRecentSessionIds={mostRecentSessionIds}
-              availableExercisesForFilter={availableExercisesForFilter}
-              filasFiltradasProgresion={filasFiltradasProgresion}
-              selectedAnalysisClient={selectedAnalysisClient}
-              setSelectedAnalysisClient={setSelectedAnalysisClient}
-              selectedAnalysisExercise={selectedAnalysisExercise}
-              setSelectedAnalysisExercise={setSelectedAnalysisExercise}
-              auditViewMode={auditViewMode}
-              setAuditViewMode={setAuditViewMode}
-              expandedActividades={expandedActividades}
-              setExpandedActividades={setExpandedActividades}
-              clientes={clientes}
-            />
+            <Suspense fallback={<p role="status">Cargando auditoría…</p>}>
+              <TrainerAuditsTab
+                actividades={actividades}
+                alertasClientes={alertasClientes}
+                loadingAuditoria={loadingAuditoria}
+                fetchAuditoria={fetchAuditoria}
+                mostRecentSessionIds={mostRecentSessionIds}
+                availableExercisesForFilter={availableExercisesForFilter}
+                filasFiltradasProgresion={filasFiltradasProgresion}
+                selectedAnalysisClient={selectedAnalysisClient}
+                setSelectedAnalysisClient={setSelectedAnalysisClient}
+                selectedAnalysisExercise={selectedAnalysisExercise}
+                setSelectedAnalysisExercise={setSelectedAnalysisExercise}
+                auditViewMode={auditViewMode}
+                setAuditViewMode={setAuditViewMode}
+                expandedActividades={expandedActividades}
+                setExpandedActividades={setExpandedActividades}
+                clientes={clientes}
+              />
+            </Suspense>
           </ErrorBoundary>
         )}
       </div>
 
-      <Suspense fallback={<div style={{ display: 'none' }}>Cargando modales...</div>}>
-        <RegisterClientModal
-          isOpen={registerOpen}
-          onClose={() => setRegisterOpen(false)}
-          profile={profile}
-          fetchClientes={fetchClientes}
-          showToast={showToast}
-          clientes={clientes}
-        />
+      <ErrorBoundary label="Herramientas del entrenador">
+        <Suspense fallback={<p role="status">Cargando herramienta…</p>}>
+          {registerOpen !== null && (
+            <RegisterClientModal
+              isOpen={registerOpen}
+              onClose={() => setRegisterOpen(false)}
+              profile={profile}
+              fetchClientes={fetchClientes}
+              showToast={showToast}
+              clientes={clientes}
+            />
+          )}
 
-        <RegisterSessionModal
-          isOpen={isRegisterSessionModalOpen}
-          onClose={() => setIsRegisterSessionModalOpen(false)}
-          selectedAthleteForSession={selectedAthleteForSession}
-          showToast={showToast}
-          fetchAuditoria={fetchAuditoria}
-        />
+          {isRegisterSessionModalOpen !== null && (
+            <RegisterSessionModal
+              isOpen={isRegisterSessionModalOpen}
+              onClose={() => setIsRegisterSessionModalOpen(false)}
+              selectedAthleteForSession={selectedAthleteForSession}
+              showToast={showToast}
+              fetchAuditoria={fetchAuditoria}
+            />
+          )}
 
-        <EvolutionModal
-          isOpen={isEvolutionModalOpen}
-          onClose={() => setIsEvolutionModalOpen(false)}
-          selectedAthleteForEvolution={selectedAthleteForEvolution}
-          trainerSubscription={trainerSubscription}
-          profile={profile}
-          showToast={showToast}
-        />
+          {isEvolutionModalOpen !== null && (
+            <EvolutionModal
+              isOpen={isEvolutionModalOpen}
+              onClose={() => setIsEvolutionModalOpen(false)}
+              selectedAthleteForEvolution={selectedAthleteForEvolution}
+              trainerSubscription={trainerSubscription}
+              profile={profile}
+              showToast={showToast}
+            />
+          )}
 
-        <RMCalculatorModal
-          isOpen={is1RMModalOpen}
-          onClose={() => setIs1RMModalOpen(false)}
-          showToast={showToast}
-        />
+          {is1RMModalOpen !== null && (
+            <RMCalculatorModal
+              isOpen={is1RMModalOpen}
+              onClose={() => setIs1RMModalOpen(false)}
+              showToast={showToast}
+            />
+          )}
 
-        {isAnthropometryModalOpen && selectedAthleteForAnthropometry && (
-          <AnthropometryModal
-            isOpen={isAnthropometryModalOpen}
-            onClose={() => setIsAnthropometryModalOpen(false)}
-            atleta={selectedAthleteForAnthropometry}
-            trainerProfile={profile}
-            showToast={showToast}
-            onOpenNutritionPlan={(atleta, valuation) => {
-              setIsAnthropometryModalOpen(false);
-              handleOpenNutritionModal(atleta, valuation);
-            }}
-          />
-        )}
+          {isAnthropometryModalOpen && selectedAthleteForAnthropometry && (
+            <AnthropometryModal
+              isOpen={isAnthropometryModalOpen}
+              onClose={() => setIsAnthropometryModalOpen(false)}
+              atleta={selectedAthleteForAnthropometry}
+              trainerProfile={profile}
+              showToast={showToast}
+              onOpenNutritionPlan={(atleta, valuation) => {
+                setIsAnthropometryModalOpen(false);
+                handleOpenNutritionModal(atleta, valuation);
+              }}
+            />
+          )}
 
-        {isNutritionModalOpen && selectedAthleteForNutrition && (
-          <NutritionPlannerModal
-            isOpen={isNutritionModalOpen}
-            onClose={() => {
-              clearActiveNutritionSession();
-              setIsNutritionModalOpen(false);
-              setSelectedAthleteForNutrition(null);
-              setSelectedValuationForNutrition(null);
-            }}
-            atleta={selectedAthleteForNutrition}
-            initialValuation={selectedValuationForNutrition}
-            trainerProfile={profile}
-            showToast={showToast}
-          />
-        )}
-      </Suspense>
+          {isNutritionModalOpen && selectedAthleteForNutrition && (
+            <NutritionPlannerModal
+              isOpen={isNutritionModalOpen}
+              onClose={() => {
+                clearActiveNutritionSession();
+                setIsNutritionModalOpen(false);
+                setSelectedAthleteForNutrition(null);
+                setSelectedValuationForNutrition(null);
+              }}
+              atleta={selectedAthleteForNutrition}
+              initialValuation={selectedValuationForNutrition}
+              trainerProfile={profile}
+              showToast={showToast}
+            />
+          )}
+        </Suspense>
+      </ErrorBoundary>
 
       {/* Sandbox Guide Modal */}
       {showWelcomeGuide && (

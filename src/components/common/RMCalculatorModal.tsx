@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
-import { useModalA11y } from '../../../hooks/useModalA11y';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 interface RMCalculatorModalProps {
   isOpen: boolean;
   onClose: () => void;
   showToast: (msg: string, type: 'success' | 'error' | 'info') => void;
+  appearance?: 'athlete' | 'trainer';
 }
 
 const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
   isOpen,
   onClose,
-  showToast
+  showToast,
+  appearance = 'trainer',
 }) => {
   const [calcUnit, setCalcUnit] = useState<'kg' | 'lbs'>('kg');
   const [calcPeso, setCalcPeso] = useState<string>('');
@@ -27,6 +29,7 @@ const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
   const dialogRef = useModalA11y<HTMLDivElement>({ isOpen, onClose: handleClose });
 
   if (!isOpen) return null;
+  const isAthlete = appearance === 'athlete';
 
   const handleCalculate1RM = (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,18 +81,28 @@ const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
 
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- backdrop de modal: cierra al hacer click afuera (conveniencia de mouse); el diálogo de abajo ya tiene cierre con Escape y foco atrapado vía useModalA11y
-    <div id="modal-1rm" className={`modal-overlay-enter open`} onClick={(e) => { if (e.target === e.currentTarget) { handleClose(); } }}>
+    <div
+      id="modal-1rm"
+      className={isAthlete ? 'open' : 'modal-overlay-enter open'}
+      style={isAthlete ? { position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center', background: 'rgba(0,0,0,0.6)', zIndex: 99999 } : undefined}
+      onClick={(e) => { if (e.target === e.currentTarget) handleClose(); }}
+    >
       <div
         ref={dialogRef}
-        className="modal-1rm-box modal-enter"
+        className={isAthlete ? 'modal-1rm-box' : 'modal-1rm-box modal-enter'}
         role="dialog"
         aria-modal="true"
         aria-labelledby="rm-calculator-title"
         tabIndex={-1}
       >
         <div className="modal-1rm-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '16px' }}>🧮</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isAthlete ? undefined : '6px' }}>
+            {isAthlete ? (
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '8px', color: 'var(--theme-primary)' }}>
+                <rect x="4" y="2" width="16" height="20" rx="2" ry="2" />
+                <path d="M9 22v-6h6v6M9 12h6M9 8h6" />
+              </svg>
+            ) : <span style={{ fontSize: '16px' }}>🧮</span>}
             <span className="modal-1rm-title" id="rm-calculator-title">CALCULADORA 1RM</span>
           </div>
           <button className="modal-1rm-close" onClick={handleClose}>&times;</button>
@@ -97,7 +110,10 @@ const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
 
         <form onSubmit={handleCalculate1RM} className="modal-1rm-form">
           <div className="modal-1rm-group full-width" style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '15px' }}>
-            <label style={{ fontSize: '12px', fontWeight: 700, color: '#a4b0a8', fontFamily: "'Inter', sans-serif" }}>UNIDAD DE MEDIDA</label>
+            <label style={isAthlete
+              ? { fontSize: 'var(--text-label-size)', fontWeight: 'var(--text-label-weight)', color: 'var(--text-label-color)', fontFamily: 'var(--text-label-family)', letterSpacing: 'var(--text-label-spacing)', textTransform: 'var(--text-label-transform)' }
+              : { fontSize: '12px', fontWeight: 700, color: '#a4b0a8', fontFamily: "'Inter', sans-serif" }
+            }>UNIDAD DE MEDIDA</label>
             <div style={{ display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--theme-border)', borderRadius: '10px', padding: '4px', maxWidth: '160px' }}>
               <button
                 type="button"
@@ -186,7 +202,7 @@ const RMCalculatorModal: React.FC<RMCalculatorModalProps> = ({
               <option value="epley">Epley</option>
             </select>
           </div>
-          <button type="submit" className="modal-1rm-btn-calc full-width">🧮 Calcular 1RM</button>
+          <button type="submit" className="modal-1rm-btn-calc full-width">{isAthlete ? 'Calcular 1RM' : '🧮 Calcular 1RM'}</button>
         </form>
 
         {rmResult !== null && (

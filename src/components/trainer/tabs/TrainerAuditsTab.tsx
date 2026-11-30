@@ -1,6 +1,7 @@
 import React from 'react';
-import { Profile } from '../../../types/database.types';
-import { Notification } from '../../../lib/overload';
+import type { Profile } from '../../../types/database.types';
+import type { Notification } from '../../../lib/overload';
+import type { AuditExercise, AuditProgressionRow, AuditSession } from '../../../lib/auditProgression';
 
 const ALERT_COLORS: Record<string, { bg: string, border: string, text: string, icon: string }> = {
   'riesgo_estancamiento': { bg: 'rgba(239, 68, 68, 0.1)', border: 'rgba(239, 68, 68, 0.3)', text: '#fca5a5', icon: '⚠️' },
@@ -9,37 +10,37 @@ const ALERT_COLORS: Record<string, { bg: string, border: string, text: string, i
   'info': { bg: 'rgba(255, 255, 255, 0.05)', border: 'rgba(255, 255, 255, 0.1)', text: 'white', icon: '💡' }
 };
 
-const calculateVolume = (peso: number, series_reps: any) => {
+const calculateVolume = (peso: number | null, series_reps: AuditExercise['series_reps']) => {
   let reps = 0;
   if (Array.isArray(series_reps)) {
-    reps = series_reps.reduce((acc, curr) => acc + (parseInt(curr) || 0), 0);
+    reps = series_reps.reduce<number>((acc, curr) => acc + (parseInt(String(curr)) || 0), 0);
   } else if (typeof series_reps === 'string') {
     reps = series_reps.split('-').reduce((acc, curr) => acc + (parseInt(curr) || 0), 0);
   }
-  return peso * reps;
+  return (peso ?? 0) * reps;
 };
 
-const calculateEstimated1RM = (peso: number, series_reps: any) => {
+const calculateEstimated1RM = (peso: number | null, series_reps: AuditExercise['series_reps']) => {
   let maxReps = 0;
   if (Array.isArray(series_reps)) {
-    maxReps = Math.max(...series_reps.map(r => parseInt(r) || 0));
+    maxReps = Math.max(...series_reps.map(r => parseInt(String(r)) || 0));
   } else if (typeof series_reps === 'string') {
     maxReps = Math.max(...series_reps.split('-').map(r => parseInt(r) || 0));
   }
   if (maxReps === 0) return 0;
-  const epley = peso * (1 + maxReps / 30);
-  const brzycki = peso / (1.0278 - 0.0278 * maxReps);
+  const epley = (peso ?? 0) * (1 + maxReps / 30);
+  const brzycki = (peso ?? 0) / (1.0278 - 0.0278 * maxReps);
   return (epley + brzycki) / 2;
 };
 
 interface TrainerAuditsTabProps {
-  actividades: any[];
+  actividades: AuditSession[];
   alertasClientes: Record<string, Notification[]>;
   loadingAuditoria: boolean;
   fetchAuditoria: (force?: boolean) => void;
   mostRecentSessionIds: Set<string>;
   availableExercisesForFilter: string[];
-  filasFiltradasProgresion: any[];
+  filasFiltradasProgresion: AuditProgressionRow[];
   selectedAnalysisClient: string;
   setSelectedAnalysisClient: (val: string) => void;
   selectedAnalysisExercise: string;
@@ -323,7 +324,7 @@ const TrainerAuditsTab: React.FC<TrainerAuditsTabProps> = ({
                       Ejercicios Completados
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '10px' }}>
-                      {sesion.sesiones_ejercicios.map((ej: any) => {
+                      {sesion.sesiones_ejercicios?.map(ej => {
                         const itemVolumen = calculateVolume(ej.peso, ej.series_reps);
                         const itemRM = calculateEstimated1RM(ej.peso, ej.series_reps);
                         return (

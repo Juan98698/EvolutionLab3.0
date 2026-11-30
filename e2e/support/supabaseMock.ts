@@ -175,6 +175,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
       },
       order: (_col: string, _options?: any) => builder,
       limit: (_count: number) => builder,
+      abortSignal: (_signal: AbortSignal) => builder,
       range: (_from: number, _to: number) => builder,
       in: (_col: string, _vals: any[]) => builder,
       not: (_col: string, _op: string, _val: any) => builder,

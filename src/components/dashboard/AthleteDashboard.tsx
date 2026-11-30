@@ -1,7 +1,6 @@
 import { useAthletePlan } from '../../hooks/useAthletePlan';
 import { PendingCoachInvitations } from './PendingCoachInvitations';
-import { persistPlanSnapshot } from '../../lib/planCache';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import NotificationCard from './NotificationCard';
 import NotificationsEmptyState from './NotificationsEmptyState';
@@ -18,7 +17,6 @@ import WorkoutBanner from './WorkoutBanner';
 import { WeeklyActivity } from './WeeklyActivity';
 import WorkoutCard from './WorkoutCard';
 import { analizarSobrecargaProgresiva as analyzeOverload, DEFAULT_OVERLOAD_CONFIG } from '../../lib/overload';
-import { recalculatePlanWeights } from '../../lib/periodizationEngine';
 import {
   flattenSessionsForOverload,
   loadAthleteSessions,
@@ -35,18 +33,20 @@ import {
   getNotificationsEmptyState,
 } from '../../lib/notifications';
 import Toast from '../common/Toast';
-import AddSesion from './AddSesion'; // Renders manual session logging if tab=add
-import PreWorkoutPrompt from './PreWorkoutPrompt';
 import GamificacionPanel from './GamificacionPanel';
 import { OnboardingModal } from '../common/OnboardingModal';
-import { useModalA11y } from '../../hooks/useModalA11y';
 import { ErrorBoundary } from '../common/ErrorBoundary';
-import { ShareableProgressCard } from './ShareableProgressCard';
-import { InitialPeriodizationEvaluation } from './InitialPeriodizationEvaluation';
 import { subscribirNotificacionesPush, verificarSuscripcionPushActiva } from '../../lib/pushNotifications';
 import { loadBrandFonts } from '../../lib/dynamicFonts';
 import BottomTabBar, { MobileTab } from '../common/BottomTabBar';
 import { AthleteNutritionSection } from './AthleteNutritionSection';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
+
+const AddSesion = lazyWithRetry(() => import('./AddSesion'));
+const PreWorkoutPrompt = lazyWithRetry(() => import('./PreWorkoutPrompt'));
+const ShareableProgressCard = lazyWithRetry(() => import('./ShareableProgressCard'));
+const PeriodizationDialog = lazyWithRetry(() => import('./AthletePeriodizationDialog'));
+const RMCalculatorModal = lazyWithRetry(() => import('../common/RMCalculatorModal'));
 
 export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasWorkoutDraft = false }) => {
   const location = useLocation();
@@ -205,11 +205,7 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
   const [philosophyOpen, setPhilosophyOpen] = useState<boolean>(false);
   const [guideModal, setGuideModal] = useState<{ open: boolean; title: string; content: string }>({ open: false, title: '', content: '' });
-  const [is1RMModalOpen, setIs1RMModalOpen] = useState<boolean>(false);
-  const rmCalcDialogRef = useModalA11y<HTMLDivElement>({
-    isOpen: is1RMModalOpen,
-    onClose: () => { setIs1RMModalOpen(false); setRmResult(null); },
-  });
+  const [is1RMModalOpen, setIs1RMModalOpen] = useState<boolean | null>(null);
   const [showSmartCoach, setShowSmartCoach] = useState<boolean>(false);
   const [showUpdateModal, setShowUpdateModal] = useState<boolean>(false);
 
@@ -227,14 +223,6 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
     message: '',
     type: 'success',
   });
-
-  // Calculadora 1RM
-  const [calcUnit, setCalcUnit] = useState<'kg' | 'lbs'>('kg');
-  const [calcPeso, setCalcPeso] = useState<string>('');
-  const [calcReps, setCalcReps] = useState<string>('');
-  const [calcFormula, setCalcFormula] = useState<string>('promedio');
-  const [rmResult, setRmResult] = useState<number | null>(null);
-  const [rmTable, setRmTable] = useState<{ pct: number; carga: number; reps: number }[]>([]);
 
   // checklist persistente por día actual YYYY-MM-DD
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
@@ -518,54 +506,6 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
         return [...prev, exerciseId];
       }
     });
-  };
-
-  const handleCalculate1RM = (e: React.FormEvent) => {
-    e.preventDefault();
-    const peso = parseFloat(calcPeso);
-    const reps = parseInt(calcReps, 10);
-
-    if (isNaN(peso) || peso <= 0 || isNaN(reps) || reps <= 0) {
-      showToast('Por favor, ingresa un peso y repeticiones válidos.', 'error');
-      return;
-    }
-
-    if (reps > 30) {
-      showToast('Las fórmulas no son precisas para más de 30 repeticiones.', 'error');
-      return;
-    }
-
-    let rm = 0;
-    if (calcFormula === 'brzycki') {
-      rm = peso / (1.0278 - 0.0278 * reps);
-    } else if (calcFormula === 'epley') {
-      rm = peso * (1 + reps / 30);
-    } else { // promedio
-      const b = peso / (1.0278 - 0.0278 * reps);
-      const e = peso * (1 + reps / 30);
-      rm = (b + e) / 2;
-    }
-
-    setRmResult(rm);
-
-    // Generar tabla de porcentajes sugeridos
-    const tabla = [
-      { pct: 100, reps: 1 },
-      { pct: 95, reps: 2 },
-      { pct: 90, reps: 4 },
-      { pct: 85, reps: 6 },
-      { pct: 80, reps: 8 },
-      { pct: 75, reps: 10 },
-      { pct: 70, reps: 12 },
-      { pct: 65, reps: 15 },
-      { pct: 60, reps: 18 },
-    ].map((item) => ({
-      pct: item.pct,
-      carga: rm * (item.pct / 100),
-      reps: item.reps,
-    }));
-
-    setRmTable(tabla);
   };
 
   // Almacenamiento automático y silencioso de imágenes y GIFs en caché física en segundo plano (para uso offline sin configuración manual)
@@ -893,7 +833,11 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
             </div>
           )}
 
-          <AddSesion plan={plan} expired={planExpiration.expired} showToast={showToast} onCancel={() => navigate('/dashboard')} />
+          <ErrorBoundary label="Registro de sesión">
+            <Suspense fallback={<p role="status">Cargando registro de sesión…</p>}>
+              <AddSesion plan={plan} expired={planExpiration.expired} showToast={showToast} onCancel={() => navigate('/dashboard')} />
+            </Suspense>
+          </ErrorBoundary>
         </div>
         <Toast message={toastState.message} type={toastState.type} visible={toastState.visible} />
       </div>
@@ -2030,170 +1974,12 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
         notificationCount={notificationBadgeCount}
       />
 
-      {/* 1RM CALCULATOR MODAL OVERLAY */}
-      {is1RMModalOpen && (
-        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- backdrop de modal: cierra al hacer click afuera (conveniencia de mouse); el diálogo de abajo ya tiene cierre con Escape y foco atrapado vía useModalA11y
-        <div id="modal-1rm" className={is1RMModalOpen ? 'open' : ''} style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', display: is1RMModalOpen ? 'flex' : 'none', justifyContent: 'center', alignItems: 'center', background: 'rgba(0,0,0,0.6)', zIndex: 99999 }} onClick={(e) => { if (e.target === e.currentTarget) { setIs1RMModalOpen(false); setRmResult(null); } }}>
-          <div
-            ref={rmCalcDialogRef}
-            className="modal-1rm-box"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="athlete-rm-calc-title"
-            tabIndex={-1}
-          >
-            <div className="modal-1rm-header">
-              <div style={{ display: 'flex', alignItems: 'center' }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '8px', color: 'var(--theme-primary)' }}>
-                  <rect x="4" y="2" width="16" height="20" rx="2" ry="2" />
-                  <line x1="9" y1="22" x2="9" y2="16" />
-                  <line x1="15" y1="22" x2="15" y2="16" />
-                  <line x1="9" y1="16" x2="15" y2="16" />
-                  <line x1="9" y1="12" x2="15" y2="12" />
-                  <line x1="9" y1="8" x2="15" y2="8" />
-                </svg>
-                <span className="modal-1rm-title" id="athlete-rm-calc-title">CALCULADORA 1RM</span>
-              </div>
-              <button className="modal-1rm-close" onClick={() => { setIs1RMModalOpen(false); setRmResult(null); }}>&times;</button>
-            </div>
-
-            <form onSubmit={handleCalculate1RM} className="modal-1rm-form">
-              {/* Unit Switcher */}
-              <div className="modal-1rm-group full-width" style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '15px' }}>
-                <label style={{ fontSize: 'var(--text-label-size)', fontWeight: 'var(--text-label-weight)', color: 'var(--text-label-color)', fontFamily: 'var(--text-label-family)', letterSpacing: 'var(--text-label-spacing)', textTransform: 'var(--text-label-transform)' }}>UNIDAD DE MEDIDA</label>
-                <div style={{ display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--theme-border)', borderRadius: '10px', padding: '4px', maxWidth: '160px' }}>
-                  <button
-                    type="button"
-                    onClick={() => { setCalcUnit('kg'); setRmResult(null); }}
-                    style={{
-                      flex: 1,
-                      border: 'none',
-                      borderRadius: '6px',
-                      padding: '6px 12px',
-                      fontSize: '12px',
-                      fontFamily: "'Inter', sans-serif",
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: calcUnit === 'kg' ? 'var(--theme-btn-gradient)' : 'transparent',
-                      color: calcUnit === 'kg' ? 'white' : '#a4b0a8',
-                      boxShadow: calcUnit === 'kg' ? '0 0 10px var(--theme-btn-glow)' : 'none',
-                      transition: 'all 0.2s'
-                    }}
-                  >
-                    KG
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setCalcUnit('lbs'); setRmResult(null); }}
-                    style={{
-                      flex: 1,
-                      border: 'none',
-                      borderRadius: '6px',
-                      padding: '6px 12px',
-                      fontSize: '12px',
-                      fontFamily: "'Inter', sans-serif",
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: calcUnit === 'lbs' ? 'var(--theme-btn-gradient)' : 'transparent',
-                      color: calcUnit === 'lbs' ? 'white' : '#a4b0a8',
-                      boxShadow: calcUnit === 'lbs' ? '0 0 10px var(--theme-btn-glow)' : 'none',
-                      transition: 'all 0.2s'
-                    }}
-                  >
-                    LBS
-                  </button>
-                </div>
-              </div>
-
-              <div className="modal-1rm-group">
-                <label htmlFor="input1RMPeso" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                  <span>PESO LEVANTADO ({calcUnit.toUpperCase()})</span>
-                  {calcPeso && !isNaN(parseFloat(calcPeso)) && parseFloat(calcPeso) > 0 && (
-                    <span style={{ fontSize: '12px', color: '#a4b0a8', fontFamily: "'Inter', sans-serif" }}>
-                      ≈ {(calcUnit === 'kg' ? parseFloat(calcPeso) * 2.20462 : parseFloat(calcPeso) / 2.20462).toFixed(1)} {calcUnit === 'kg' ? 'lbs' : 'kg'}
-                    </span>
-                  )}
-                </label>
-                <input
-                  type="number"
-                  id="input1RMPeso"
-                  step="any"
-                  value={calcPeso}
-                  onChange={(e) => setCalcPeso(e.target.value)}
-                  required
-                  placeholder={calcUnit === 'kg' ? 'Ej: 80' : 'Ej: 175'}
-                />
-              </div>
-              <div className="modal-1rm-group">
-                <label htmlFor="input1RMReps">REPETICIONES</label>
-                <input
-                  type="number"
-                  id="input1RMReps"
-                  min="1"
-                  max="30"
-                  value={calcReps}
-                  onChange={(e) => setCalcReps(e.target.value)}
-                  required
-                  placeholder="Ej: 5"
-                />
-              </div>
-              <div className="modal-1rm-group full-width">
-                <label htmlFor="select1RMFormula">FÓRMULA</label>
-                <select
-                  id="select1RMFormula"
-                  value={calcFormula}
-                  onChange={(e) => setCalcFormula(e.target.value)}
-                >
-                  <option value="promedio">Promedio Automático (Recomendado)</option>
-                  <option value="brzycki">Brzycki</option>
-                  <option value="epley">Epley</option>
-                </select>
-              </div>
-              <button type="submit" className="modal-1rm-btn-calc full-width">Calcular 1RM</button>
-            </form>
-
-            {rmResult !== null && (
-              <div className="modal-1rm-result" style={{ display: 'block' }}>
-                <div className="modal-1rm-result-title">1RM Estimado</div>
-                <div className="modal-1rm-value-display" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '10px 0' }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                    <span style={{ fontSize: '2.2rem', fontWeight: 800 }}>{rmResult.toFixed(1)}</span>
-                    <span style={{ fontSize: '1.1rem', color: 'var(--theme-primary)', fontWeight: 700 }}>{calcUnit}</span>
-                  </div>
-                  <div style={{ fontSize: '0.85rem', color: '#a4b0a8', fontFamily: "'Inter', sans-serif" }}>
-                    ≈ {(calcUnit === 'kg' ? rmResult * 2.20462 : rmResult / 2.20462).toFixed(1)} {calcUnit === 'kg' ? 'lbs' : 'kg'}
-                  </div>
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#a4b0a8', marginBottom: '8px', textAlign: 'center' }}>Tabla de Porcentajes de Carga</div>
-                <div className="modal-1rm-table-container">
-                  <table className="modal-1rm-table">
-                    <thead>
-                      <tr>
-                        <th>%</th>
-                        <th>Carga ({calcUnit})</th>
-                        <th>Equivalencia</th>
-                        <th>Repeticiones sugeridas</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rmTable.map((row) => {
-                        const equiv = calcUnit === 'kg' ? row.carga * 2.20462 : row.carga / 2.20462;
-                        return (
-                          <tr key={row.pct}>
-                            <td style={{ fontWeight: 600, color: 'var(--theme-primary)' }}>{row.pct}%</td>
-                            <td style={{ fontWeight: 700, color: '#7EC94A' }}>{row.carga.toFixed(1)} {calcUnit}</td>
-                            <td style={{ color: '#a4b0a8', fontSize: '12px' }}>{equiv.toFixed(1)} {calcUnit === 'kg' ? 'lbs' : 'kg'}</td>
-                            <td>{row.reps} {row.reps === 1 ? 'rep' : 'reps'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+      {is1RMModalOpen !== null && (
+        <ErrorBoundary label="Calculadora 1RM">
+          <Suspense fallback={<p role="status">Cargando calculadora…</p>}>
+            <RMCalculatorModal appearance="athlete" isOpen={is1RMModalOpen} onClose={() => setIs1RMModalOpen(false)} showToast={showToast} />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Brand footer */}
@@ -2249,17 +2035,21 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
       {/* Smart Coach Pre-Workout Modal */}
       {showSmartCoach && (
-        <PreWorkoutPrompt
-          sesiones={overloadSessions}
-          ejerciciosDelDia={
-            trainingDays.length > 0
-              ? (trainingDays[activeTab]?.exercises || [])
-                  .filter((ex) => ex.nombre && ex.nombre.trim() !== '')
-              : []
-          }
-          visible={showSmartCoach}
-          onClose={() => setShowSmartCoach(false)}
-        />
+        <ErrorBoundary label="Preparación del entrenamiento">
+          <Suspense fallback={<p role="status">Cargando preparación…</p>}>
+            <PreWorkoutPrompt
+              sesiones={overloadSessions}
+              ejerciciosDelDia={
+                trainingDays.length > 0
+                  ? (trainingDays[activeTab]?.exercises || [])
+                      .filter((ex) => ex.nombre && ex.nombre.trim() !== '')
+                  : []
+              }
+              visible={showSmartCoach}
+              onClose={() => setShowSmartCoach(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
 
@@ -2275,73 +2065,33 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
       {/* Shareable Progress Card Modal */}
       {showShareCard && (
-        <ShareableProgressCard
-          onClose={() => setShowShareCard(false)}
-          athleteName={profile?.nombre || plan?.portada?.userName || 'Atleta Evolution'}
-          themeColor={trainerProfile?.marca?.color_primario || 'var(--theme-primary)'}
-          themeSecondaryColor={trainerProfile?.marca?.color_secundario || 'var(--theme-secondary)'}
-          sesiones={overloadSessions}
-          rol={isSoloClient ? 'cliente_autonomo' : 'cliente_guiado'}
-          suscripcionPlan={profile?.suscripcion_plan || 'free'}
-        />
+        <ErrorBoundary label="Tarjeta de progreso">
+          <Suspense fallback={<p role="status">Cargando tarjeta de progreso…</p>}>
+            <ShareableProgressCard
+              onClose={() => setShowShareCard(false)}
+              athleteName={profile?.nombre || plan?.portada?.userName || 'Atleta Evolution'}
+              themeColor={trainerProfile?.marca?.color_primario || 'var(--theme-primary)'}
+              themeSecondaryColor={trainerProfile?.marca?.color_secundario || 'var(--theme-secondary)'}
+              sesiones={overloadSessions}
+              rol={isSoloClient ? 'cliente_autonomo' : 'cliente_guiado'}
+              suscripcionPlan={profile?.suscripcion_plan || 'free'}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
-      {/* INITIAL PERIODIZATION EVALUATION MODAL OVERLAY */}
-      {isEvaluationPending && !hideEvaluation && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'flex-start',
-          background: 'rgba(0,0,0,0.85)',
-          backdropFilter: 'none',
-          zIndex: 999999,
-          padding: '20px 10px 100px 10px',
-          boxSizing: 'border-box',
-          overflowY: 'auto'
-        }}>
-          <InitialPeriodizationEvaluation
-            plan={plan}
-            onSave={async (config) => {
-              if (!plan || !user) return;
-              const recalcedDays = recalculatePlanWeights(
-                plan.trainingDays || [],
-                config.marcas_1rm || {},
-                config.formula_preferida,
-                config.redondeo_peso
-              );
-              const updatedPlan = {
-                ...plan,
-                trainingDays: recalcedDays,
-                periodizationConfig: config
-              };
-              
-              try {
-                // Save to Supabase
-                const { error } = await supabase
-                  .from('planes')
-                  .update({ datos_plan: updatedPlan })
-                  .eq('cliente_id', user.id)
-                  .eq('activo', true);
-
-                if (error) throw error;
-
-                // Update local state and cache
-                setPlan(updatedPlan);
-                persistPlanSnapshot(updatedPlan, user!.id);
-                showToast('¡Diagnóstico inicial guardado y calibrado con éxito! 💪', 'success');
-              } catch (err: any) {
-                console.error('Error saving periodization diagnostic:', err);
-                showToast('Error al guardar el diagnóstico: ' + err.message, 'error');
-              }
-            }}
-            onCancel={() => { setHideEvaluation(true); }}
-          />
-        </div>
+      {isEvaluationPending && !hideEvaluation && plan && user && (
+        <ErrorBoundary label="Diagnóstico inicial">
+          <Suspense fallback={<p role="status">Cargando diagnóstico inicial…</p>}>
+            <PeriodizationDialog
+              plan={plan}
+              athleteId={user.id}
+              onSaved={setPlan}
+              onCancel={() => setHideEvaluation(true)}
+              showToast={showToast}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Plan Update Notification Modal */}

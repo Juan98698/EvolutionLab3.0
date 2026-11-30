@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
-import RMCalculatorModal from '../modals/RMCalculatorModal';
+import RMCalculatorModal from '../../common/RMCalculatorModal';
 
 /**
  * Test de componente aislado para RMCalculatorModal.
