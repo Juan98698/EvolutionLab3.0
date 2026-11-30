@@ -147,7 +147,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       expect(robotBtn).toBeTruthy();
       fireEvent.click(robotBtn!);
 
-      const panel = container.querySelector('.reasoning-panel');
+      const panel = screen.getByRole('dialog');
       expect(panel).toBeTruthy();
       expect(panel?.textContent).toContain('87.5 kg');
       expect(panel?.textContent).toContain('122.5 kg'); // 1RM base
@@ -184,13 +184,13 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       expect(robotTrigger).toBeTruthy();
 
       // Antes del clic, el panel no está visible
-      expect(container.querySelector('.reasoning-panel')).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
 
       // Clic para abrir
       fireEvent.click(robotTrigger!);
 
       // Ahora el panel debe estar abierto
-      const panel = container.querySelector('.reasoning-panel');
+      const panel = screen.getByRole('dialog');
       expect(panel).toBeTruthy();
 
       // Verifica los elementos del desglose
@@ -210,7 +210,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       // Segundo clic en trigger o botón ¡A ENTRENAR! para cerrar
       const actionBtn = screen.getByRole('button', { name: /¡A ENTRENAR!/i });
       fireEvent.click(actionBtn);
-      expect(container.querySelector('.reasoning-panel')).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('soporta calibración inteligente en el campo de Repeticiones y muestra explicación clara', () => {
@@ -244,7 +244,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       const trigger = container.querySelector('.reasoning-tooltip-trigger');
       fireEvent.click(trigger!);
 
-      const panel = container.querySelector('.reasoning-panel');
+      const panel = screen.getByRole('dialog');
       expect(panel).toBeTruthy();
       expect(panel?.textContent).toContain('Ajuste Automático de Repeticiones');
       expect(panel?.textContent).toContain('Press Militar con Mancuernas');
@@ -292,7 +292,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       expect(repsTrigger).toBeTruthy();
       fireEvent.click(repsTrigger!);
 
-      const panel = container.querySelector('.reasoning-panel');
+      const panel = screen.getByRole('dialog');
       expect(panel).toBeTruthy();
       expect(panel?.textContent).toContain('Ajuste Automático de Repeticiones');
       expect(panel?.textContent).toContain('10 reps');
@@ -332,7 +332,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       const repsTrigger = repsBadge?.querySelector('button[title*="motivo del ajuste"]');
       fireEvent.click(repsTrigger!);
 
-      const panel = container.querySelector('.reasoning-panel');
+      const panel = screen.getByRole('dialog');
       expect(panel).toBeTruthy();
       expect(panel?.textContent).toContain('13 reps');
       expect(panel?.textContent).toContain('tu volumen viene creciendo varias sesiones seguidas');
@@ -378,7 +378,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       const mathToggleBtn = screen.getByRole('button', { name: /cálculo matemático/i });
       fireEvent.click(mathToggleBtn);
 
-      const panel = container.querySelector('.reasoning-panel');
+      const panel = screen.getByRole('dialog');
       expect(panel).toBeTruthy();
       expect(panel?.textContent).toContain('Brzycki');
     });
@@ -409,7 +409,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       const trigger = container.querySelector('.reasoning-tooltip-trigger');
       fireEvent.click(trigger!);
 
-      const panel = container.querySelector('.reasoning-panel');
+      const panel = screen.getByRole('dialog');
       expect(panel).toBeTruthy();
       expect(panel?.textContent).toContain('Sobrecarga Progresiva de Carga');
       expect(panel?.textContent).toContain('12.5 kg');
@@ -455,8 +455,8 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
 
       // Abrir el panel desde dentro de WorkoutCard
       fireEvent.click(robotBtn!);
-      expect(container.querySelector('.reasoning-panel')).toBeTruthy();
-      expect(container.querySelector('.reasoning-panel')?.textContent).toContain('57.5 kg');
+      expect(screen.queryByRole('dialog')).toBeTruthy();
+      expect(screen.queryByRole('dialog')?.textContent).toContain('57.5 kg');
     });
 
     it('permite abrir y cerrar el panel de razonamiento usando el teclado (Enter y Espacio)', () => {
@@ -487,11 +487,11 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
 
       // Enter abre el panel
       fireEvent.keyDown(trigger, { key: 'Enter' });
-      expect(container.querySelector('.reasoning-panel')).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeTruthy();
 
       // Espacio lo cierra
       fireEvent.keyDown(trigger, { key: ' ' });
-      expect(container.querySelector('.reasoning-panel')).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('mantiene el comportamiento estándar para variables normales sin robot y permite abrir la guía teórica (i)', () => {

@@ -2337,7 +2337,8 @@ html, body {
     }
     .reasoning-modal-overlay {
       position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
+      inset: 0;
+      max-height: 100dvh;
       z-index: 99999;
       background: rgba(5, 8, 16, 0.78);
       backdrop-filter: none;
@@ -2345,8 +2346,11 @@ html, body {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
       box-sizing: border-box;
+      overflow: hidden;
+      overscroll-behavior: contain;
       animation: reasoningFadeIn 0.2s ease;
       white-space: normal !important;
     }
@@ -2365,8 +2369,9 @@ html, body {
       box-shadow: none;
       width: 100%;
       max-width: 440px;
-      max-height: 85vh;
+      max-height: 100%;
       overflow-y: auto;
+      overscroll-behavior: contain;
       box-sizing: border-box;
       white-space: normal !important;
       word-break: break-word;

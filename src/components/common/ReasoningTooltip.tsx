@@ -1,4 +1,6 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -58,50 +60,33 @@ export const ReasoningTooltip: React.FC<ReasoningTooltipProps> = React.memo(({
 }) => {
   const [open, setOpen] = useState(false);
   const [showDetails, setShowDetails] = useState<boolean>(!humanExplanation);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLDivElement>(null);
 
-  const handleToggle = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+  const handleToggle = useCallback((e: React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!e.currentTarget.contains(document.activeElement)) {
+      e.currentTarget.focus({ preventScroll: true });
+    }
     setOpen(prev => !prev);
   }, []);
 
-  const handleClose = useCallback((e?: React.MouseEvent | React.TouchEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    setOpen(false);
-  }, []);
-
-  // Close panel on Escape key
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open]);
+  const handleClose = useCallback(() => setOpen(false), []);
+  const dialogRef = useModalA11y({ isOpen: open, onClose: handleClose });
 
   return (
     <div className="reasoning-tooltip-wrapper">
       <div
-        ref={triggerRef}
         className={`reasoning-tooltip-trigger${open ? ' active' : ''}`}
         onClick={handleToggle}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen(prev => !prev);
+            handleToggle(e);
           }
         }}
         role="button"
         tabIndex={0}
         aria-expanded={open}
+        aria-haspopup="dialog"
         aria-label={`Ver razonamiento: ${title}`}
       >
         {trigger}
@@ -110,29 +95,23 @@ export const ReasoningTooltip: React.FC<ReasoningTooltipProps> = React.memo(({
         )}
       </div>
 
-      {open && (
+      {open && createPortal(
+        // Mount outside the exercise list so its layout containment cannot clip the dialog.
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- The backdrop handles pointers. The dialog handles Escape and focus.
         <div
           className="reasoning-modal-overlay"
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setOpen(false);
-            }
+            e.stopPropagation();
+            if (e.target === e.currentTarget) handleClose();
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setOpen(false);
-            }
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          tabIndex={-1}
         >
           <div
-            ref={panelRef}
+            ref={dialogRef}
             className="reasoning-panel"
-            role="tooltip"
+            role="dialog"
+            aria-modal="true"
             aria-label={title}
+            tabIndex={-1}
           >
             {/* Botón de cierre superior */}
             <button
@@ -368,7 +347,8 @@ export const ReasoningTooltip: React.FC<ReasoningTooltipProps> = React.memo(({
               ✓ ¡A ENTRENAR!
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
