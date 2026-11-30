@@ -35,29 +35,41 @@ test('El robot muestra el cálculo sobre la tarjeta actual sin desplazar el entr
   const viewport = { ratio: 0.99 };
   for (const { trigger, title, value } of calibratedFields) {
     await trigger.evaluate(button => button.scrollIntoView({ block: 'center' }));
+    // Finish Playwright's actionability checks, including its automatic scroll,
+    // before recording where the athlete tapped.
+    await trigger.click({ trial: true });
     await expect(trigger).toBeInViewport(viewport);
+    const target = await trigger.boundingBox();
+    if (!target) throw new Error('El botón de calibración debe estar visible');
     const scrollPosition = await page.evaluate(() => window.scrollY);
     expect(scrollPosition).toBeGreaterThan(0);
 
-    if (hasTouch) await trigger.tap();
-    else await trigger.click();
+    const x = target.x + target.width / 2;
+    const y = target.y + target.height / 2;
+    if (hasTouch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+
+    const expectSameScroll = () => expect.poll(async () => {
+      const currentPosition = await page.evaluate(() => window.scrollY);
+      return Math.abs(currentPosition - scrollPosition);
+    }).toBeLessThanOrEqual(1);
 
     const dialog = page.getByRole('dialog', { name: title });
     const close = dialog.getByRole('button', { name: 'Cerrar panel de razonamiento' });
     await expect(dialog.getByText(value, { exact: true })).toBeInViewport(viewport);
     await expect(close).toBeInViewport(viewport);
     await expect(close).toBeFocused();
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(scrollPosition, 0);
+    await expectSameScroll();
 
     const formula = dialog.getByRole('button', { name: 'Ver cálculo matemático y fórmula' });
     await formula.click();
     await expect(dialog.getByRole('button', { name: 'Ocultar cálculo matemático' })).toBeVisible();
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(scrollPosition, 0);
+    await expectSameScroll();
 
     if (hasTouch) await close.tap();
     else await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeInViewport(viewport);
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(scrollPosition, 0);
+    await expectSameScroll();
   }
 });

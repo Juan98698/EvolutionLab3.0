@@ -5,6 +5,8 @@ interface UseModalA11yOptions {
   isOpen: boolean;
   /** se llama al presionar Escape */
   onClose: () => void;
+  /** Mantiene el desplazamiento al mover el foco al abrir y cerrar. */
+  preventScroll?: boolean;
 }
 
 const FOCUSABLE_SELECTOR =
@@ -29,6 +31,7 @@ const modalStack: symbol[] = [];
 export function useModalA11y<T extends HTMLElement = HTMLDivElement>({
   isOpen,
   onClose,
+  preventScroll = false,
 }: UseModalA11yOptions) {
   const containerRef = useRef<T>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -53,7 +56,7 @@ export function useModalA11y<T extends HTMLElement = HTMLDivElement>({
     const focusFirstElement = () => {
       if (!container || modalStack[modalStack.length - 1] !== id) return;
       const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      (focusables[0] ?? container).focus();
+      (focusables[0] ?? container).focus({ preventScroll });
     };
     // Se espera un tick por si el modal recién está montando/animando.
     const focusTimeout = window.setTimeout(focusFirstElement, 0);
@@ -93,9 +96,9 @@ export function useModalA11y<T extends HTMLElement = HTMLDivElement>({
       const index = modalStack.indexOf(id);
       if (index !== -1) modalStack.splice(index, 1);
       // Restaurar el foco a donde estaba antes de abrir el modal.
-      previousFocusRef.current?.focus?.();
+      previousFocusRef.current?.focus({ preventScroll });
     };
-  }, [isOpen]);
+  }, [isOpen, preventScroll]);
 
   return containerRef;
 }

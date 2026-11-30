@@ -71,7 +71,7 @@ export const ReasoningTooltip: React.FC<ReasoningTooltipProps> = React.memo(({
   }, []);
 
   const handleClose = useCallback(() => setOpen(false), []);
-  const dialogRef = useModalA11y({ isOpen: open, onClose: handleClose });
+  const dialogRef = useModalA11y({ isOpen: open, onClose: handleClose, preventScroll: true });
 
   return (
     <div className="reasoning-tooltip-wrapper">
