@@ -159,6 +159,16 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    {
+      name: 'evolutionlab-deployment',
+      transformIndexHtml() {
+        const deployment = process.env.VERCEL_DEPLOYMENT_ID;
+        if (!deployment) return [];
+        // The precached HTML identifies the deployment even when a rebuild
+        // of the same commit produces identical JS and CSS chunks.
+        return [{ tag: 'meta', attrs: { name: 'evolution-deployment', content: deployment }, injectTo: 'head' }];
+      },
+    },
     foodSearchDevPlugin(),
     // Solo se activa con `ANALYZE=true npm run build` -- no corre en builds normales
     // ni en CI, y no afecta el bundle final (solo genera un reporte HTML aparte).
@@ -171,6 +181,7 @@ export default defineConfig({
     }),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false,
       // NO usar includeAssets — los iconos y fondo ya están cubiertos por globPatterns.
       // Duplicarlos causa entradas precache duplicadas con revisiones conflictivas
       // que corrompen la caché del SW en dispositivos móviles.

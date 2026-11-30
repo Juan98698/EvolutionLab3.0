@@ -107,7 +107,7 @@ describe('ActiveSession Component', () => {
   });
 
   it('should render active exercise details from the plan', () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Check title and objective variables
     expect(screen.getByText('Press banco plano con barra')).toBeDefined();
@@ -123,7 +123,7 @@ describe('ActiveSession Component', () => {
   });
 
   it('should open and close the Execution Guide modal', () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Open guide modal
     const guideBtn = screen.getByText('Guía Teórica');
@@ -142,7 +142,7 @@ describe('ActiveSession Component', () => {
   });
 
   it('should complete series, render feedback options, and submit session successfully', async () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Complete series 1
     const checkBtn1 = screen.getByLabelText('Marcar serie 1 como completada');
@@ -225,7 +225,7 @@ describe('ActiveSession Component', () => {
     };
     localStorage.setItem('pwa_client_plan', JSON.stringify(mockPlan));
 
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Debe mostrar 10 (reps_objetivo), no 11 (promedio de "10-12")
     expect(screen.getByText('2 series · 10 reps objetivo · RIR 1-2')).toBeDefined();
@@ -258,14 +258,14 @@ describe('ActiveSession Component', () => {
     };
     localStorage.setItem('pwa_client_plan', JSON.stringify(mockPlan));
 
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Sin reps_objetivo, cae al promedio de "10-12" = round((10+12)/2) = 11
     expect(screen.getByText('2 series · 11 reps objetivo · RIR 1-2')).toBeDefined();
   });
 
   it('should trigger vibration pattern when rest timer starts', () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Complete series 1 to start rest timer
     const checkBtn1 = screen.getByLabelText('Marcar serie 1 como completada');
@@ -276,7 +276,7 @@ describe('ActiveSession Component', () => {
   });
 
   it('should open full screen media modal and allow toggling between foto and gif', () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Click thumbnail button to open full screen media modal
     const thumbnailBtn = screen.getByLabelText('Ver imagen completa de Press banco plano con barra');
@@ -295,7 +295,7 @@ describe('ActiveSession Component', () => {
   });
 
   it('renderiza chips de RIR percibido (0 al 4+), prellena según targetRIR y envía el RIR seleccionado al finalizar', async () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Completar las series para mostrar la sección de feedback
     fireEvent.click(screen.getByLabelText('Marcar serie 1 como completada'));
@@ -355,7 +355,7 @@ describe('ActiveSession Component', () => {
     };
     localStorage.setItem('pwa_client_plan', JSON.stringify(multiExercisePlan));
 
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // 1. Completar la única serie del primer ejercicio (Press Banca)
     const checkSet1 = screen.getByLabelText('Marcar serie 1 como completada');
@@ -414,7 +414,7 @@ describe('ActiveSession Component', () => {
     };
     localStorage.setItem('pwa_client_plan', JSON.stringify(supersetPlan));
 
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Completar la serie 1 de Press Banca — su compañero (Remo) todavía
     // tiene pendiente su serie 1, así que esto debe disparar una TRANSICIÓN
@@ -464,7 +464,7 @@ describe('ActiveSession Component', () => {
     };
     localStorage.setItem('pwa_client_plan', JSON.stringify(continuousCircuitPlan));
 
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     const checkSet1 = screen.getByLabelText('Marcar serie 1 como completada');
     fireEvent.click(checkSet1);
@@ -506,7 +506,7 @@ describe('ActiveSession Component', () => {
     };
     localStorage.setItem('pwa_client_plan', JSON.stringify(supersetPlan));
 
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // 1. Completar serie 1 de Sentadilla -> Dispara Transición hacia Peso Muerto Rumano
     const checkSet1Ex1 = screen.getByLabelText('Marcar serie 1 como completada');
@@ -557,7 +557,7 @@ describe('ActiveSession Component', () => {
     };
     localStorage.setItem('pwa_client_plan', JSON.stringify(supersetPlan));
 
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // Completar la única serie de Press Banca — termina el ejercicio, pero
     // el motor round-robin debe saltar de inmediato a Remo (su compañero).
@@ -612,7 +612,7 @@ describe('ActiveSession Component', () => {
     };
     localStorage.setItem('pwa_client_plan', JSON.stringify(shortTransitionPlan));
 
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     const checkSet1 = screen.getByLabelText('Marcar serie 1 como completada');
     fireEvent.click(checkSet1);

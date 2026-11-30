@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { PlanData } from '../../types/database.types';
 import { computeBlockTags } from '../../lib/exerciseBlockUtils';
 import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
+import { useSupabase } from '../../context/SupabaseContext';
+import { readWorkoutDraft } from '../../lib/workoutDraft';
+import { WorkoutResume } from './WorkoutResume';
 
 /**
  * SessionPreview — Day selector + workout preview.
@@ -16,6 +19,8 @@ import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
  */
 const SessionPreview: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useSupabase();
+  const draft = readWorkoutDraft(user?.id);
   const [plan, setPlan] = useState<PlanData | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
 
@@ -33,6 +38,8 @@ const SessionPreview: React.FC = () => {
       console.error('SessionPreview: error loading plan', e);
     }
   }, []);
+
+  if (draft) return <WorkoutResume draft={draft} />;
 
   if (!plan || !plan.trainingDays?.length) {
     return (

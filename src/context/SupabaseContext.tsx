@@ -5,6 +5,7 @@ import { activateSessionCache } from '../lib/sessionCache';
 import { bindPlanSnapshot } from '../lib/planCache';
 import { Profile } from '../types/database.types';
 import { clearPasswordRecovery } from '../lib/passwordRecovery';
+import { rememberWorkoutOwner } from '../lib/workoutDraft';
 
 interface SupabaseContextType {
   user: User | null;
@@ -49,7 +50,17 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setProfile(null);
       setNeedsRoleSelection(false);
       // Unscoped legacy plan data must not cross an account boundary.
-      bindPlanSnapshot(id);
+      try {
+        bindPlanSnapshot(id);
+        const cached = localStorage.getItem('pwa_user_profile');
+        if (!navigator.onLine && id && cached) {
+          const cachedProfile = JSON.parse(cached) as Profile;
+          if (cachedProfile.id === id) {
+            setProfile(cachedProfile);
+            setNeedsRoleSelection(cachedProfile.onboarding_completado === false);
+          }
+        }
+      } catch { /* Authenticated routes can still load their profile from Supabase. */ }
     }
     activeUserRef.current = id;
     void activateSessionCache(id);
@@ -191,6 +202,7 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const signOut = async () => {
     clearPasswordRecovery();
+    rememberWorkoutOwner(null);
     // 1. Limpieza de estado local y almacenamiento instantánea (0ms)
     // Esto previene que la interfaz se congele esperando la red
     bindAccount(null);
@@ -238,11 +250,13 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
           if (session) {
             bindAccount(session.user.id);
+            rememberWorkoutOwner(session.user.id);
             setUser(session.user);
             // Cargar el perfil en segundo plano de inmediato.
             fetchProfile(session.user.id, session.user);
           } else {
             bindAccount(null);
+            if (navigator.onLine) rememberWorkoutOwner(null);
             setUser(null);
             // No borrar profile cacheado aquí; podría ser útil para UX offline
           }
@@ -253,6 +267,7 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         // Eventos posteriores (SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED, etc.)
         if (session) {
           bindAccount(session.user.id);
+          rememberWorkoutOwner(session.user.id);
           setUser(session.user);
           // fetchProfile en segundo plano sin bloquear
           fetchProfile(session.user.id, session.user);
@@ -262,6 +277,7 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setProfile(null);
           setNeedsRoleSelection(false);
           if (event === 'SIGNED_OUT') {
+            rememberWorkoutOwner(null);
             restartEntryAnimation();
           }
           try {

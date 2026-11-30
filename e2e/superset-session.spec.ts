@@ -82,3 +82,52 @@ test('Entrenador: un bloque guardado sobrevive a la reapertura y lo ejecuta el a
   await completeSet(page, 1, B);
   await completeSet(page, 1, A);
 });
+
+test('El atleta puede pausar sin conexión y retomar la misma serie de una superserie', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.addLocatorHandler(page.getByRole('dialog', { name: 'Primera Sesión' }), async dialog => {
+    await dialog.getByRole('button', { name: /A SEGUIR ASÍ/ }).click();
+  });
+  await seedPlan(page, false);
+  await openWorkout(page);
+  await page.getByRole('button', { name: 'Empezar Fuerza' }).click();
+  await page.getByRole('button', { name: 'Entrenar en Súper Serie', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: /Entrenar en Súper Serie/ });
+  await dialog.getByRole('checkbox', { name: new RegExp(B) }).check();
+  await dialog.getByRole('button', { name: /Encadenar 2 Ejercicios/ }).click();
+
+  // Keep the development server reachable, but run the app in offline mode.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    window.dispatchEvent(new Event('offline'));
+  });
+  await page.getByRole('textbox', { name: 'Peso serie 1', exact: true }).fill('82.5');
+  await page.getByRole('textbox', { name: 'Reps serie 1', exact: true }).fill('8');
+  await completeSet(page, 1, B);
+  await completeSet(page, 1, A);
+  await page.getByRole('textbox', { name: 'Peso serie 2', exact: true }).fill('85');
+  await page.getByRole('textbox', { name: 'Reps serie 2', exact: true }).fill('7');
+
+  await page.getByRole('button', { name: 'Salir de la sesión' }).click();
+  await page.getByRole('dialog', { name: '¿Salir de la sesión?' }).getByRole('button', { name: 'Salir', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Continuar entrenamiento' })).toBeVisible({ timeout: 15000 });
+  await page.goto('/dashboard?preview=coached');
+  await page.getByRole('link', { name: 'Continuar entrenamiento' }).click();
+
+  await expect(page.getByRole('heading', { name: A, exact: true })).toBeVisible();
+  await expect(sequence(page).getByRole('listitem')).toHaveText([new RegExp(A), new RegExp(B)]);
+  await expect(page.getByRole('group', { name: 'Serie 2', exact: true })).toHaveAttribute('data-next-set', 'true');
+  await expect(page.getByRole('textbox', { name: 'Peso serie 1', exact: true })).toHaveValue('82.5');
+  await expect(page.getByRole('textbox', { name: 'Reps serie 1', exact: true })).toHaveValue('8');
+  await expect(page.getByRole('textbox', { name: 'Peso serie 2', exact: true })).toHaveValue('85');
+  await expect(page.getByRole('textbox', { name: 'Reps serie 2', exact: true })).toHaveValue('7');
+  await expect(page.getByRole('button', { name: 'Desmarcar serie 1' })).toBeVisible();
+  await completeSet(page, 2, B);
+  await completeSet(page, 2, C);
+
+  await page.getByRole('button', { name: 'Salir de la sesión' }).click();
+  await page.getByRole('button', { name: 'Descartar entrenamiento' }).click();
+  await page.getByRole('dialog', { name: '¿Descartar el entrenamiento?' }).getByRole('button', { name: 'Descartar', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Continuar entrenamiento' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Entrenar ahora', exact: true })).toBeVisible();
+});

@@ -11,7 +11,6 @@ import {
 } from '../../lib/nutritionEngine';
 import { supabase } from '../../lib/supabaseClient';
 import { NutritionReportPDF } from '../nutrition/NutritionReportPDF';
-import { generateNutritionPDF } from '../../lib/nutritionPdf';
 import { useSupabase } from '../../context/SupabaseContext';
 import { AthleteFoodSubstitutionModal } from '../nutrition/AthleteFoodSubstitutionModal';
 import { FoodEquivalentOption, MealFoodItem } from '../../types/nutrition.types';
@@ -347,6 +346,7 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
     try {
       const scopeSuffix = pdfScope === 'all' ? 'Semana_Completa' : (currentDay?.nombre || selectedDayKey);
       const filename = `Plan_Nutricional_${(profile?.nombre || 'Atleta').replace(/\s+/g, '_')}_${scopeSuffix}.pdf`;
+      const { generateNutritionPDF } = await import('../../lib/nutritionPdf');
       await generateNutritionPDF('athlete-pdf-render', filename);
     } catch (err) {
       console.error('Error al generar PDF:', err);

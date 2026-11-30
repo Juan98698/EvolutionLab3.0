@@ -5,6 +5,7 @@ import ActiveSession from '../ActiveSession';
 import { lbsToKg, kgToLbs } from '../../../lib/exerciseUtils';
 import { readSessionsFromCache, __resetSessionsCacheForTests } from '../../../lib/sessions';
 import { supabase } from '../../../lib/supabaseClient';
+import { readWorkoutDraft } from '../../../lib/workoutDraft';
 
 // Mock react-router-dom
 const mockNavigate = vi.fn();
@@ -125,7 +126,7 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
 
   describe('2. Micro-botones Stepper de Peso (+/-) y disponibilidad del teclado', () => {
     it('muestra los micro-botones [-2.5] y [+2.5] en modo KG y permite abrir el teclado en el input', () => {
-      render(<ActiveSession />);
+      render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
       // Verificar que los botones stepper existen
       const decBtn = screen.getByRole('button', { name: /Reducir peso serie 1/i });
@@ -146,7 +147,7 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
     });
 
     it('incrementa y decrementa en pasos de 2.5 kg con un solo toque sin abrir teclado', () => {
-      render(<ActiveSession />);
+      render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
       const pesoInput = screen.getByRole('textbox', { name: /Peso serie 1/i }) as HTMLInputElement;
       const decBtn = screen.getByRole('button', { name: /Reducir peso serie 1/i });
@@ -166,7 +167,7 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
     });
 
     it('no permite valores negativos al decrementar el peso', () => {
-      render(<ActiveSession />);
+      render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
       const pesoInput = screen.getByRole('textbox', { name: /Peso serie 1/i }) as HTMLInputElement;
       const decBtn = screen.getByRole('button', { name: /Reducir peso serie 1/i });
@@ -181,7 +182,7 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
     });
 
     it('acepta la coma decimal del teclado móvil y guarda el peso completo', async () => {
-      render(<ActiveSession />);
+      render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
       const input = screen.getByRole('textbox', { name: 'Peso serie 1' }) as HTMLInputElement;
       fireEvent.change(input, { target: { value: '82,5' } });
       expect(input.value).toBe('82.5');
@@ -196,7 +197,7 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
 
   describe('3. Selector de Unidad [ KG | LBS ] y Prevalencia Canónica en Kilos', () => {
     it('permite alternar entre KG y LBS y ajusta la etiqueta y los steppers a +/- 5 lbs', () => {
-      render(<ActiveSession />);
+      render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
       // Verificar botones de unidad
       const kgBtn = screen.getByRole('button', { name: /Seleccionar Kilos/i });
@@ -219,7 +220,7 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
     });
 
     it('en modo LBS muestra la equivalencia en kilos en vivo y almacena prevalencia en KG al guardar la sesión', async () => {
-      const { container } = render(<ActiveSession />);
+      const { container } = render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
       const lbsBtn = screen.getByRole('button', { name: /Seleccionar Libras/i });
       fireEvent.click(lbsBtn);
@@ -254,7 +255,7 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
     });
 
     it('convierte los pesos ya escritos al cambiar de unidad a mitad de la sesión', async () => {
-      render(<ActiveSession />);
+      render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
       // Empieza en KG y escribe 100 kg en la serie 1
       const pesoInput = screen.getByRole('textbox', { name: /Peso serie 1/i }) as HTMLInputElement;
@@ -281,12 +282,16 @@ describe('ActiveSession - Weight Stepper & KG/LBS Capture Unit Tests', () => {
       ejercicios: [{ id_ej: 1, nombre: 'Sentadilla', grupo: 'Piernas', peso: 60, repsArray: [8], rpe: 2, descanso: 90 }],
     }], 'test-user-id');
     vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: { message: 'Previous session unavailable' } } as any);
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
     fireEvent.click(screen.getByRole('button', { name: /Marcar serie 1 como completada/i }));
+    const draft = readWorkoutDraft('test-user-id');
+    expect(draft?.exercises[0].series[0].done).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Finalizar sesión/i }));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/session/complete', expect.objectContaining({
       state: expect.objectContaining({ savedOnline: true }),
     })));
     expect(readSessionsFromCache().some(s => s.id === 101)).toBe(true);
+    expect(readSessionsFromCache().filter(s => s.operation_id === draft?.operationId)).toHaveLength(1);
+    expect(readWorkoutDraft('test-user-id')).toBeNull();
   });
 });

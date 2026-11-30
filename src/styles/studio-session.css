@@ -62,3 +62,32 @@
   .active-session-adjust--decrease { grid-column:1; grid-row:2; }
   .active-session-adjust--increase { grid-column:2; grid-row:2; }
 }
+.workout-resume {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  max-width: 1160px;
+  margin: 20px auto;
+  padding: 16px 20px;
+  border: 1px solid var(--studio-border);
+  border-radius: 16px;
+  background: var(--studio-surface);
+  color: var(--studio-text);
+}
+
+.workout-resume h2 { font-size: 1.125rem; margin: 0 0 4px; }
+.workout-resume p { color: var(--studio-muted); margin: 0; overflow-wrap: anywhere; }
+.workout-resume .studio-primary { text-decoration: none; }
+.workout-draft-warning {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--color-warning-light);
+  color: var(--color-warning);
+}
+
+@media (max-width: 1199px) {
+  .workout-resume { margin-inline: 20px; }
+}

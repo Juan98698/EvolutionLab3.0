@@ -1,9 +1,9 @@
 import { persistPlanSnapshot } from '../../lib/planCache';
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { PlanData, ExpressBlockAudit } from '../../types/database.types';
-import { writeSessionsToCache, readSessionsFromCache, syncOfflineSessions } from '../../lib/sessions';
+import { activateSessionCache, writeSessionsToCache, readSessionsFromCache, syncOfflineSessions } from '../../lib/sessions';
 import { autoRegulatePlanForNextWeek } from '../../lib/periodizationEngine';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { SessionSeriesRow } from './SessionSeriesRow';
@@ -12,42 +12,8 @@ import { useWakeLock } from '../../hooks/useWakeLock';
 import { isFunctionalExercise, lbsToKg, kgToLbs } from '../../lib/exerciseUtils';
 import { computeBlockTags, applyExpressMode, computeNextExerciseStep, getPendingBlockSets, chainExercisesWithReorder, swapBlockPartner } from '../../lib/exerciseBlockUtils';
 import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface SeriesEntry {
-  reps: number | string;
-  peso: string;
-  done: boolean;
-}
-
-interface ActiveExercise {
-  id: string;
-  nombre: string;
-  grupo: string;
-  suggestedPeso: string;   // Ghost value from plan variables
-  suggestedReps: number;   // Ghost value from plan variables
-  targetRIR: string;
-  descanso: number;        // in seconds
-  /** Descanso real medido entre series consecutivas de este ejercicio (segundos).
-   * A diferencia de `descanso` (el prescrito por el plan), esto refleja lo
-   * que el atleta realmente hizo — necesario para 'autocarga_descanso_densidad'
-   * en ruleBasedProgression.ts, que evalúa comportamiento real, no lo prescrito. */
-  descansosReales: number[];
-  series: SeriesEntry[];
-  feedback_estimulo: 'none' | 'good' | 'extreme';
-  feedback_recuperacion: 'recovered' | 'just_in_time' | 'sore';
-  rirPercibido?: number;
-  isFunctional?: boolean;
-  video_url?: string;
-  image_url?: string;
-  gif_url?: string;
-  description?: string;
-  block_id?: string;
-  block_rest?: number;
-  transition_rest?: number;
-  block_tag?: string;
-}
+import { discardWorkoutDraft, readWorkoutDraft, watchWorkoutDraft, writeWorkoutDraft } from '../../lib/workoutDraft';
+import type { ActiveExercise, SeriesEntry, WorkoutRest } from '../../lib/workoutDraft';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -100,17 +66,22 @@ const isExerciseFinished = (ex: ActiveExercise): boolean => {
  * This component is a standalone full-screen route (/session/active/:dayIndex)
  * without the athlete navbar, so there are zero distractions during the workout.
  */
-const ActiveSession: React.FC = () => {
-  const { dayIndex } = useParams<{ dayIndex: string }>();
+const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?: boolean }> = ({ ownerId, dayIndex, offlineOnly = false }) => {
   const navigate = useNavigate();
+  const [initialDraft] = useState(() => readWorkoutDraft(ownerId));
+  const operationId = useRef(initialDraft?.operationId);
+  const revision = useRef(initialDraft?.revision ?? 0);
+  const draftClosed = useRef(false);
+  const finalizing = useRef(false);
+  const [draftError, setDraftError] = useState<'changed' | 'unavailable' | null>(null);
 
   // Prevent screen suspension during the active workout session
   useWakeLock(true);
 
   // ─── Plan data ───────────────────────────────────────────────────────────
   const [plan, setPlan] = useState<PlanData | null>(null);
-  const [exercises, setExercises] = useState<ActiveExercise[]>([]);
-  const [currentIdx, setCurrentIdx] = useState(0);
+  const [exercises, setExercises] = useState<ActiveExercise[]>(initialDraft?.exercises ?? []);
+  const [currentIdx, setCurrentIdx] = useState(initialDraft?.currentIdx ?? 0);
   const exerciseHeadingRef = useRef<HTMLHeadingElement>(null);
   const revealExerciseRef = useRef(false);
   useEffect(() => {
@@ -122,8 +93,10 @@ const ActiveSession: React.FC = () => {
   const [activeMediaType, setActiveMediaType] = useState<'image' | 'gif'>('image');
   const [saving, setSaving] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
-  const exitDialogRef = useModalA11y<HTMLDivElement>({ isOpen: showExitConfirm, onClose: () => setShowExitConfirm(false) });
-  const [sessionNotes, setSessionNotes] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const closeExitDialog = () => { setConfirmDiscard(false); setShowExitConfirm(false); };
+  const exitDialogRef = useModalA11y<HTMLDivElement>({ isOpen: showExitConfirm, onClose: closeExitDialog });
+  const [sessionNotes, setSessionNotes] = useState(initialDraft?.notes ?? '');
   const [showFullImage, setShowFullImage] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const fullImageDialogRef = useModalA11y<HTMLDivElement>({
@@ -164,7 +137,7 @@ const ActiveSession: React.FC = () => {
   // Unidad de entrada de peso seleccionada por el atleta ('kg' | 'lbs')
   const [weightUnit, setWeightUnit] = useState<'kg' | 'lbs'>(() => {
     try {
-      return (localStorage.getItem('active_session_weight_unit') as 'kg' | 'lbs') || 'kg';
+      return initialDraft?.weightUnit ?? (localStorage.getItem('active_session_weight_unit') === 'lbs' ? 'lbs' : 'kg');
     } catch {
       return 'kg';
     }
@@ -195,23 +168,40 @@ const ActiveSession: React.FC = () => {
   // acaban de terminar TODAS sus series — sin esto, su panel de feedback
   // (RIR/Estímulo/Recuperación) nunca alcanza a mostrarse, porque el puntero
   // ya se movió al compañero antes del siguiente render.
-  const [pendingFeedbackIds, setPendingFeedbackIds] = useState<string[]>([]);
+  const [pendingFeedbackIds, setPendingFeedbackIds] = useState<string[]>(initialDraft?.pendingFeedbackIds ?? []);
 
   // ─── Rest timer ──────────────────────────────────────────────────────────
-  const [restSecondsLeft, setRestSecondsLeft] = useState<number | null>(null);
-  // Tipo del descanso en curso: 'transition' = cambio breve dentro de una
-  // Súper Serie (sin pausa real), 'round'/'standard' = descanso completo.
-  // Se usa para diferenciar visual, sonora y hápticamente cada caso.
-  const [restTimerType, setRestTimerType] = useState<'transition' | 'round' | 'standard'>('standard');
-  // Duración total del descanso que arrancó, para escalar la barra de
-  // progreso contra SU propia duración (10s de transición no debe verse
-  // como si fuera un descanso completo de 90s a medio vaciar).
-  const [restTotalSeconds, setRestTotalSeconds] = useState<number>(90);
-  const restIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [rest, setRest] = useState<WorkoutRest | null>(() =>
+    initialDraft?.rest && initialDraft.rest.endsAt > Date.now() ? initialDraft.rest : null);
+  const [clock, setClock] = useState(Date.now);
+  const restSecondsLeft = rest ? Math.max(0, Math.ceil((rest.endsAt - clock) / 1000)) : null;
+  const restTimerType = rest?.type ?? 'standard';
+  const restTotalSeconds = rest?.seconds ?? 0;
   /** Marca de tiempo (ms) de cuándo arrancó el descanso más reciente, por
    * índice de ejercicio — para medir cuánto descansó realmente el atleta
    * entre series (no lo prescrito). Ver ActiveExercise.descansosReales. */
-  const restStartedAtRef = useRef<Record<string, number>>({});
+  const restStartedAtRef = useRef<Record<string, number>>(initialDraft?.restStartedAt ?? {});
+
+  useLayoutEffect(() => {
+    if (draftClosed.current || finalizing.current || !exercises[currentIdx] ||
+        (initialDraft && initialDraft.dayIndex !== dayIndex)) return;
+    operationId.current ??= crypto.randomUUID();
+    const result = writeWorkoutDraft({
+      version: 1, ownerId, operationId: operationId.current, revision: revision.current + 1, dayIndex,
+      currentIdx, exercises, weightUnit, notes: sessionNotes, pendingFeedbackIds, rest,
+      restStartedAt: restStartedAtRef.current,
+    });
+    if (result === 'saved') revision.current++;
+    setDraftError(result === 'saved' ? null : result);
+  }, [ownerId, dayIndex, initialDraft, exercises, currentIdx, weightUnit, sessionNotes, pendingFeedbackIds, rest]);
+
+  useEffect(() => watchWorkoutDraft(ownerId, () => {
+    if (!revision.current || draftClosed.current) return;
+    const latest = readWorkoutDraft(ownerId);
+    if (latest?.operationId !== operationId.current || latest?.revision !== revision.current) {
+      setDraftError('changed');
+    }
+  }), [ownerId]);
 
   // ─── Load plan from localStorage & Supabase fallback ─────────────────────
   useEffect(() => {
@@ -229,13 +219,18 @@ const ActiveSession: React.FC = () => {
           }
         }
 
-        const idx = parseInt(dayIndex || '0', 10);
+        const idx = dayIndex;
+
+        if (initialDraft) {
+          setPlan(parsed);
+          return;
+        }
 
         // Fallback a Supabase si no hay plan en caché local o si no existe el día
         if ((!parsed || !parsed.trainingDays?.[idx]) && navigator.onLine) {
           try {
             const { data: { session } } = await supabase.auth.getSession();
-            if (session?.user) {
+            if (session?.user.id === ownerId) {
               const { data: plansList } = await supabase
                 .from('planes')
                 .select('*')
@@ -246,7 +241,7 @@ const ActiveSession: React.FC = () => {
 
               if (plansList && plansList.length > 0 && plansList[0].datos_plan) {
                 parsed = plansList[0].datos_plan as PlanData;
-                persistPlanSnapshot(parsed, session.user.id);
+                if (isMounted) persistPlanSnapshot(parsed, ownerId);
               }
             }
           } catch (err) {
@@ -324,7 +319,8 @@ const ActiveSession: React.FC = () => {
 
           const series: SeriesEntry[] = Array.from({ length: numSeries }, () => ({
             reps: numReps,
-            peso: pesoSugerido,
+            peso: weightUnit === 'lbs' && /^\d+([.,]\d+)?$/.test(pesoSugerido)
+              ? String(kgToLbs(pesoSugerido.replace(',', '.'))) : pesoSugerido,
             done: false,
           }));
 
@@ -364,7 +360,9 @@ const ActiveSession: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [dayIndex]);
+  // The initial load must not rebuild weights when the athlete changes units.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dayIndex, ownerId, initialDraft]);
 
   // Set initial active media type based on what is available when selected exercise changes
   useEffect(() => {
@@ -376,9 +374,10 @@ const ActiveSession: React.FC = () => {
 
   // Cargar dinámicamente el gif_url del catálogo global si no viene en el plan
   useEffect(() => {
+    let isMounted = true;
     const fetchGlobalGif = async () => {
       const curEx = exercises[currentIdx];
-      if (curEx && !curEx.gif_url) {
+      if (curEx && !curEx.gif_url && navigator.onLine) {
         try {
           const { data } = await supabase
             .from('ejercicios_globales')
@@ -386,9 +385,9 @@ const ActiveSession: React.FC = () => {
             .ilike('nombre', curEx.nombre.trim())
             .maybeSingle();
 
-          if (data && data.gif_url) {
-            setExercises(prev => prev.map((ex, idx) => 
-              idx === currentIdx ? { ...ex, gif_url: data.gif_url } : ex
+          if (isMounted && data?.gif_url) {
+            setExercises(prev => prev.map(ex =>
+              ex.id === curEx.id ? { ...ex, gif_url: data.gif_url } : ex
             ));
           }
         } catch (e) {
@@ -397,6 +396,7 @@ const ActiveSession: React.FC = () => {
       }
     };
     fetchGlobalGif();
+    return () => { isMounted = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentIdx]);
 
@@ -487,39 +487,31 @@ const ActiveSession: React.FC = () => {
   };
 
   // ─── Rest timer logic ─────────────────────────────────────────────────────
-  const startRestTimer = useCallback((seconds: number, type: 'transition' | 'round' | 'standard' = 'standard') => {
-    if (restIntervalRef.current) clearInterval(restIntervalRef.current);
-    setRestTimerType(type);
-
-    // Si no hay descanso o transición prescrita (0s o negativo, ej. circuito
-    // continuo con transition_rest = 0): no hay nada que contar. Damos el
-    // aviso háptico de arranque y avanzamos directo sin parpadeo de 0:00.
-    if (seconds <= 0) {
-      setRestSecondsLeft(null);
-      playRestTimerStartAlert(type);
-      return;
-    }
-
-    setRestTotalSeconds(seconds);
-    setRestSecondsLeft(seconds);
+  const startRestTimer = useCallback((seconds: number, type: WorkoutRest['type']) => {
+    const now = Date.now();
+    setClock(now);
+    setRest(seconds > 0 ? { type, seconds, endsAt: now + seconds * 1000 } : null);
     playRestTimerStartAlert(type);
-    restIntervalRef.current = setInterval(() => {
-      setRestSecondsLeft(prev => {
-        if (prev === null || prev <= 1) {
-          clearInterval(restIntervalRef.current!);
-          playRestTimerEndAlert(type);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
   }, []);
 
   useEffect(() => {
-    return () => {
-      if (restIntervalRef.current) clearInterval(restIntervalRef.current);
+    if (!rest) return;
+    const tick = () => {
+      const now = Date.now();
+      setClock(now);
+      if (now >= rest.endsAt) {
+        clearInterval(interval);
+        setRest(null);
+        playRestTimerEndAlert(rest.type);
+      }
     };
-  }, []);
+    const interval = setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [rest]);
 
   // ─── Series handlers ──────────────────────────────────────────────────────
   const handleSeriesFieldChange = useCallback(
@@ -816,7 +808,7 @@ const ActiveSession: React.FC = () => {
   const currentBlock = currentExercise?.block_tag
     ? exercises.filter(exercise => exercise.block_id === currentExercise.block_id)
     : [];
-  const nextSetIndex = currentBlock.length ? currentExercise.series.findIndex(set => !set.done) : -1;
+  const nextSetIndex = currentExercise?.series.findIndex(set => !set.done) ?? -1;
   const blockComplete = currentBlock.length > 0 && currentBlock.every(isExerciseFinished);
   const nextPendingIndex = currentBlock.length > 0
     ? getPendingBlockSets(exercises, currentExercise.block_id!).find(set => set.exerciseIndex !== currentIdx)?.exerciseIndex
@@ -824,7 +816,7 @@ const ActiveSession: React.FC = () => {
   const nextExerciseIndex = nextPendingIndex
     ?? exercises.findIndex((exercise, index) => index > currentIdx && (currentBlock.length === 0 || !isExerciseFinished(exercise)));
   const isLast = nextExerciseIndex < 0;
-  const stepAfterNextSet = nextSetIndex < 0 ? undefined : computeNextExerciseStep(
+  const stepAfterNextSet = !currentBlock.length || nextSetIndex < 0 ? undefined : computeNextExerciseStep(
     exercises.map((exercise, index) => index !== currentIdx ? exercise : {
       ...exercise, series: exercise.series.map((set, setIndex) => setIndex === nextSetIndex ? { ...set, done: true } : set),
     }),
@@ -837,8 +829,7 @@ const ActiveSession: React.FC = () => {
       revealExerciseRef.current = true;
       setCurrentIdx(nextExerciseIndex);
       // Cancel rest timer on manual nav
-      if (restIntervalRef.current) clearInterval(restIntervalRef.current);
-      setRestSecondsLeft(null);
+      setRest(null);
     }
   }, [nextExerciseIndex]);
 
@@ -846,21 +837,17 @@ const ActiveSession: React.FC = () => {
     if (currentIdx > 0) {
       revealExerciseRef.current = true;
       setCurrentIdx(prev => prev - 1);
-      if (restIntervalRef.current) clearInterval(restIntervalRef.current);
-      setRestSecondsLeft(null);
+      setRest(null);
     }
   }, [currentIdx]);
 
   // ─── Save session ─────────────────────────────────────────────────────────
   const handleSaveSession = useCallback(async () => {
-    if (!plan) return;
+    if (finalizing.current || offlineOnly || draftError === 'changed' || !operationId.current) return;
+    finalizing.current = true;
     setSaving(true);
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const currentUser = session?.user;
-      if (!currentUser) throw new Error('No hay sesión activa.');
-
       const today = new Date();
       const fecha = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
@@ -875,7 +862,7 @@ const ActiveSession: React.FC = () => {
               const r = parseInt(String(s.reps), 10);
               return isNaN(r) || r < 1 ? ex.suggestedReps || 1 : r;
             });
-          const pesoRaw = (ex.series.find(s => s.done)?.peso || '').trim().toLowerCase();
+          const pesoRaw = (ex.series.find(s => s.done)?.peso || '').trim().toLowerCase().replace(',', '.');
           let pesoNum: number | null = null;
           if (!isFunc) {
             if (pesoRaw === '' || pesoRaw === 'autocarga') {
@@ -907,7 +894,14 @@ const ActiveSession: React.FC = () => {
         });
 
       // ── Offline-first: save to local cache ──
-      const sesiones = readSessionsFromCache(currentUser.id);
+      await activateSessionCache(ownerId);
+      const latestDraft = readWorkoutDraft(ownerId);
+      if ((latestDraft && (latestDraft.operationId !== operationId.current || latestDraft.revision !== revision.current))
+        || (revision.current > 0 && !latestDraft)) {
+        setDraftError('changed');
+        return;
+      }
+      const sesiones = readSessionsFromCache(ownerId);
       const nextSesionId = sesiones.length > 0
         ? Math.max(...sesiones.map((s: any) => (typeof s.id === 'number' ? s.id : 0))) + 1
         : 1;
@@ -918,22 +912,27 @@ const ActiveSession: React.FC = () => {
 
       const nuevaSesion = {
         id: nextSesionId,
-        operation_id: crypto.randomUUID(),
+        operation_id: operationId.current,
         fecha,
         notas_sesion: finalNotes,
         ejercicios: ejerciciosGuardar,
         express_mode: expressModeActive || undefined,
         express_blocks: expressBlocksAudit.length > 0 ? expressBlocksAudit : undefined,
       };
-      sesiones.push(nuevaSesion);
-      writeSessionsToCache(sesiones, currentUser.id);
+      const savedSession = sesiones.find(session => session.operation_id === nuevaSesion.operation_id);
+      if (!savedSession) sesiones.push(nuevaSesion);
+      if (!await writeSessionsToCache(sesiones, ownerId)) {
+        throw new Error('El almacenamiento del dispositivo no está disponible. Tu borrador se conserva si ya se había guardado.');
+      }
+      draftClosed.current = true;
+      discardWorkoutDraft(ownerId, nuevaSesion.operation_id);
 
-      await syncOfflineSessions(currentUser.id);
-      const savedOnline = navigator.onLine && !readSessionsFromCache(currentUser.id).some(s => s.operation_id === nuevaSesion.operation_id && typeof s.id === 'number');
+      await syncOfflineSessions(ownerId);
+      const savedOnline = navigator.onLine && !readSessionsFromCache(ownerId).some(s => s.operation_id === nuevaSesion.operation_id && typeof s.id === 'number');
 
 
       // ── Auto-regulation ──
-      if (plan.periodizationConfig?.enabled) {
+      if (!savedSession && plan?.periodizationConfig?.enabled) {
         try {
           const updatedPlan = autoRegulatePlanForNextWeek(
             plan,
@@ -949,12 +948,12 @@ const ActiveSession: React.FC = () => {
             }))
           );
           if (updatedPlan) {
-            persistPlanSnapshot(updatedPlan, currentUser.id);
+            persistPlanSnapshot(updatedPlan, ownerId);
             if (navigator.onLine) {
               const { data: activePlan } = await supabase
                 .from('planes')
                 .select('id')
-                .eq('cliente_id', currentUser.id)
+                .eq('cliente_id', ownerId)
                 .eq('activo', true)
                 .maybeSingle();
               if (activePlan) {
@@ -995,12 +994,31 @@ const ActiveSession: React.FC = () => {
       console.error('Error al guardar sesión:', err);
       alert('Error al guardar: ' + err.message);
     } finally {
+      finalizing.current = false;
       setSaving(false);
     }
-  }, [plan, exercises, sessionNotes, expressModeActive, expressBlocksAudit, navigate, weightUnit]);
+  }, [plan, exercises, sessionNotes, expressModeActive, expressBlocksAudit, navigate, weightUnit, ownerId, draftError, offlineOnly]);
+
+  const leaveWorkout = () => {
+    navigate(offlineOnly ? '/' : '/dashboard', { replace: true });
+  };
+
+  const discardDraft = () => {
+    if (!operationId.current || !discardWorkoutDraft(ownerId, operationId.current, revision.current)) {
+      setDraftError('changed');
+      closeExitDialog();
+      return;
+    }
+    draftClosed.current = true;
+    navigate(offlineOnly ? '/login' : '/dashboard', { replace: true });
+  };
+
+  if (initialDraft && initialDraft.dayIndex !== dayIndex) {
+    return <Navigate to={`/session/active/${initialDraft.dayIndex}`} replace />;
+  }
 
   // ─── Guard: no plan or exercises ──────────────────────────────────────────
-  if (!plan || exercises.length === 0) {
+  if (!currentExercise) {
     return (
       <div style={{
         minHeight: '100vh', background: '#121716', display: 'flex',
@@ -1032,31 +1050,44 @@ const ActiveSession: React.FC = () => {
 
   return (
     <div className="active-session-root">
+      {draftError && <p className="workout-draft-warning" role="alert">
+        {draftError === 'changed'
+          ? 'Este entrenamiento cambió en otra pestaña. Vuelve a abrirlo para continuar desde el último borrador.'
+          : 'No se pudieron guardar los últimos cambios en este dispositivo. Mantén esta pantalla abierta.'}
+      </p>}
       {/* ── Exit Confirm Overlay ── */}
       {showExitConfirm && (
         <div className="active-session-overlay">
           <div className="active-session-exit-card" ref={exitDialogRef} role="dialog" aria-modal="true" aria-labelledby="active-exit-title" tabIndex={-1}>
             <div style={{ fontSize: '28px', marginBottom: '8px' }}>⚠️</div>
             <h3 id="active-exit-title" style={{ margin: '0 0 8px', fontSize: '16px', color: 'white' }}>
-              ¿Salir de la sesión?
+              {confirmDiscard ? '¿Descartar el entrenamiento?' : '¿Salir de la sesión?'}
             </h3>
             <p style={{ margin: '0 0 20px', fontSize: '13px', color: '#a4b0a8', lineHeight: 1.5 }}>
-              El progreso no guardado se perderá.
+              {confirmDiscard ? 'Se perderá el progreso de este entrenamiento.' : draftError
+                ? 'Hay cambios que podrían no haberse guardado.' : 'Podrás continuar desde esta serie en este dispositivo.'}
             </p>
             <div style={{ display: 'flex', gap: '10px' }}>
               <button
                 className="active-session-btn-secondary"
-                onClick={() => setShowExitConfirm(false)}
+                onClick={closeExitDialog}
               >
                 Continuar
               </button>
               <button
                 className="active-session-btn-danger"
-                onClick={() => navigate('/dashboard')}
+                onClick={confirmDiscard ? discardDraft : leaveWorkout}
               >
-                Salir
+                {confirmDiscard ? 'Descartar' : 'Salir'}
               </button>
             </div>
+            {!confirmDiscard && draftError !== 'changed' && <button
+              type="button"
+              className="studio-text-button"
+              onClick={() => setConfirmDiscard(true)}
+            >
+              Descartar entrenamiento
+            </button>}
           </div>
         </div>
       )}
@@ -1274,10 +1305,7 @@ const ActiveSession: React.FC = () => {
                       }
                     : undefined
                 }
-                onClick={() => {
-                  if (restIntervalRef.current) clearInterval(restIntervalRef.current);
-                  setRestSecondsLeft(null);
-                }}
+                onClick={() => setRest(null)}
               >
                 {isTransition ? 'Ya estoy listo →' : 'Saltar'}
               </button>
@@ -1606,7 +1634,7 @@ const ActiveSession: React.FC = () => {
           <button
             className="active-session-finish-btn"
             onClick={handleSaveSession}
-            disabled={saving}
+            disabled={saving || offlineOnly || draftError === 'changed'}
           >
             {saving ? 'Guardando...' : '✅ Finalizar sesión'}
           </button>
@@ -1620,6 +1648,7 @@ const ActiveSession: React.FC = () => {
           </button>
         )}
       </div>
+      {offlineOnly && <p className="workout-draft-warning">Puedes seguir entrenando. Para finalizar, vuelve a conectarte e inicia sesión.</p>}
 
       {/* ── Session Notes (inline, bottom) ── */}
       {isLast && (

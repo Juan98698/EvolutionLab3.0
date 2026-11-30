@@ -1,52 +1,72 @@
-/**
- * pwaRegistration.ts
- *
- * Manejo robusto y seguro de la inicialización y ciclo de vida del Service Worker (PWA).
- * Previene errores de desestructuración ('registerSW' of undefined) provocados por recargas
- * asíncronas de chunks de Vite o entornos in-app restringidos (Instagram/Facebook WebViews).
- */
+const UPDATE_INTERVAL_MS = 5 * 60 * 1000;
+let applyUpdate: (() => void) | undefined;
 
-export async function registerPwaServiceWorker(
-  loader: () => Promise<any> = () => import('virtual:pwa-register')
-): Promise<void> {
-  // 1. Validar soporte en el navegador (WebViews o entornos sin Service Worker)
-  if (typeof window === 'undefined' || typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !navigator.serviceWorker) {
-    return;
-  }
+/** A route change can take the user out of an exercise or plan editor. */
+export function applyPwaUpdateIfReady(): void {
+  applyUpdate?.();
+}
 
-  try {
-    const pwaModule = await loader();
+function isEditing(path: string): boolean {
+  return /^\/(session\/active|trainer\/plan|solo\/planner)(?:\/|$)/.test(path) ||
+    /^\/(trainer\/(config|branding)|solo\/config)(?:\/|$)/.test(path);
+}
 
-    // 2. Proteger contra promesas resueltas con undefined (Vite preloadError preventDefault)
-    if (!pwaModule || typeof pwaModule.registerSW !== 'function') {
-      return;
-    }
+export function registerPwaServiceWorker(): (() => void) | undefined {
+  const worker = navigator.serviceWorker;
+  if (!worker || applyUpdate) return;
 
-    const { registerSW } = pwaModule;
-    const updateSW = registerSW({ immediate: true });
+  let registration: ServiceWorkerRegistration | undefined;
+  let controller = worker.controller;
+  let pending = false;
+  let stopped = false;
+  let check: Promise<void> | undefined;
 
-    // 3. Revisión periódica y reactiva al volver a la pestaña activa
-    const checkForUpdate = () => {
-      try {
-        const res = updateSW?.(false);
-        if (res && typeof (res as any).catch === 'function') {
-          (res as any).catch(() => {});
-        }
-      } catch {
-        // Ignorar si el SW no soporta verificación en este entorno
-      }
+  applyUpdate = () => {
+    if (!pending || document.hidden || isEditing(window.location.pathname)) return;
+    pending = false;
+    window.location.reload();
+  };
+
+  const onControllerChange = () => {
+    const next = worker.controller;
+    if (next && controller && next !== controller) pending = true;
+    controller = next;
+    applyPwaUpdateIfReady();
+  };
+
+  const checkForUpdate = () => {
+    if (stopped || check || !navigator.onLine || document.hidden || pending) return;
+    const refresh = async () => {
+      // Bypass the HTTP cache for the worker script and imports. Explicitly
+      // check existing installations, including at the start of a new tab.
+      registration ??= await worker.register('/sw.js', { updateViaCache: 'none' });
+      if (registration.active) await registration.update();
     };
+    check = refresh().catch(() => { /* Retry when the app is visible or the connection returns. */ })
+      .finally(() => { check = undefined; });
+  };
 
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          checkForUpdate();
-        }
-      });
-      setInterval(checkForUpdate, 30 * 60 * 1000);
-    }
-  } catch (error) {
-    // Captura defensiva de fallos de red o módulos desactualizados sin arrojar unhandled rejection
-    console.warn('⚠️ No se pudo inicializar el Service Worker PWA:', error);
-  }
+  const onForeground = () => {
+    applyPwaUpdateIfReady();
+    checkForUpdate();
+  };
+
+  worker.addEventListener('controllerchange', onControllerChange);
+  document.addEventListener('visibilitychange', onForeground);
+  window.addEventListener('focus', onForeground);
+  window.addEventListener('online', onForeground);
+  window.addEventListener('pageshow', onForeground);
+  const timer = window.setInterval(checkForUpdate, UPDATE_INTERVAL_MS);
+  checkForUpdate();
+
+  return () => {
+    stopped = true;
+    applyUpdate = undefined;
+    worker.removeEventListener('controllerchange', onControllerChange);
+    document.removeEventListener('visibilitychange', onForeground);
+    window.removeEventListener('focus', onForeground);
+    window.removeEventListener('online', onForeground);
+    window.removeEventListener('pageshow', onForeground);
+    window.clearInterval(timer);
+  };
 }

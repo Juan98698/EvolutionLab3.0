@@ -1,5 +1,5 @@
 import type { LocalSesion } from '../types/database.types';
-import { idbGet, idbSet } from './indexedDbStore';
+import { idbGet, idbSet, isIndexedDbAvailable } from './indexedDbStore';
 
 export const SESSIONS_CACHE_KEY = 'sobrecarga_v5'; // Legacy data is retained, never assigned to another account.
 export const SESSIONS_UPDATED_EVENT = 'pwa-sessions-updated';
@@ -53,7 +53,7 @@ export function readSessionsFromCache(userId: string | null = activeUserId): Loc
   return clone(entryFor(userId).sessions);
 }
 
-export function writeSessionsToCache(sessions: LocalSesion[], userId: string | null = activeUserId): void {
+export function writeSessionsToCache(sessions: LocalSesion[], userId: string | null = activeUserId): Promise<boolean> {
   if (!userId) throw new Error('Inicia sesión antes de guardar un entrenamiento.');
   const entry = entryFor(userId);
   entry.revision++;
@@ -64,10 +64,13 @@ export function writeSessionsToCache(sessions: LocalSesion[], userId: string | n
     savedLocally = true;
   } catch { /* IndexedDB can persist data even when localStorage is full. */ }
   // IndexedDB transactions are enqueued in call order.
-  void idbSet(cacheKey(userId), entry.sessions).catch(() => {
-    if (!savedLocally) window.dispatchEvent(new CustomEvent('pwa-storage-failed'));
+  const indexedWrite = idbSet(cacheKey(userId), entry.sessions).then(isIndexedDbAvailable).catch(() => false);
+  const durable = indexedWrite.then(saved => {
+    if (!saved && !savedLocally) window.dispatchEvent(new CustomEvent('pwa-storage-failed'));
+    return saved || savedLocally;
   });
   notifySessionsUpdated();
+  return durable;
 }
 
 /** Test helper intentionally binds an explicit owner, just like authentication. */

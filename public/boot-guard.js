@@ -23,8 +23,7 @@
 (function () {
   'use strict';
 
-  // 8 s era menor que la suma de los timeouts propios del arranque (purga de SW 4 s +
-  // timeout de sesión de Supabase 6 s), así que en redes lentas saltaba sin error real.
+  // Dar margen al arranque y a la comprobación inicial de la sesión.
   var BLANK_AFTER_MS = 15000;
   var CHECK_EVERY_MS = 1000;
   var OVERLAY_ID = 'evolab-boot-guard';

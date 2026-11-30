@@ -1,92 +1,86 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { registerPwaServiceWorker } from '../pwaRegistration';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyPwaUpdateIfReady, registerPwaServiceWorker } from '../pwaRegistration';
 
-describe('registerPwaServiceWorker', () => {
-  const originalSW = navigator.serviceWorker;
+describe('automatic PWA updates', () => {
+  const originalWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+  const originalOnline = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+  const update = vi.fn().mockResolvedValue(undefined);
+  const worker = Object.assign(new EventTarget(), {
+    register: vi.fn().mockResolvedValue({ active: {}, update }),
+    controller: null as object | null,
+  });
+  let stop: (() => void) | undefined;
 
   beforeEach(() => {
-    vi.clearAllMocks();
     vi.useFakeTimers();
-    Object.defineProperty(navigator, 'serviceWorker', {
-      value: {
-        getRegistrations: vi.fn().mockResolvedValue([]),
-        ready: Promise.resolve(),
-      },
-      configurable: true,
-      writable: true,
-    });
+    vi.clearAllMocks();
+    worker.controller = null;
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker });
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    window.history.replaceState({}, '', '/dashboard');
   });
 
   afterEach(() => {
+    stop?.();
+    stop = undefined;
+    if (originalWorker) Object.defineProperty(navigator, 'serviceWorker', originalWorker);
+    else Reflect.deleteProperty(navigator, 'serviceWorker');
+    if (originalOnline) Object.defineProperty(navigator, 'onLine', originalOnline);
+    else Reflect.deleteProperty(navigator, 'onLine');
+    vi.restoreAllMocks();
     vi.useRealTimers();
-    Object.defineProperty(navigator, 'serviceWorker', {
-      value: originalSW,
-      configurable: true,
-      writable: true,
-    });
   });
 
-  it('no invoca el loader ni arroja error si serviceWorker no está soportado en navigator', async () => {
-    // Simular navegador o webview sin soporte de Service Worker
-    Object.defineProperty(navigator, 'serviceWorker', {
-      value: undefined,
-      configurable: true,
-      writable: true,
-    });
+  const changeController = () => {
+    worker.controller = {};
+    worker.dispatchEvent(new Event('controllerchange'));
+  };
 
-    const loaderMock = vi.fn();
-    await registerPwaServiceWorker(loaderMock);
-
-    expect(loaderMock).not.toHaveBeenCalled();
-  });
-
-  it('no arroja TypeError si el loader retorna undefined (caso Vite preloadError preventDefault)', async () => {
-    const loaderMock = vi.fn().mockResolvedValue(undefined);
-
-    // No debe lanzar 'Cannot destructure property registerSW of undefined'
-    await expect(registerPwaServiceWorker(loaderMock)).resolves.toBeUndefined();
-    expect(loaderMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('no arroja error si el módulo no contiene la función registerSW', async () => {
-    const loaderMock = vi.fn().mockResolvedValue({ someOtherExport: true });
-
-    await expect(registerPwaServiceWorker(loaderMock)).resolves.toBeUndefined();
-    expect(loaderMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('captura limpiamente fallos de red o rechazos de promesa sin generar unhandled rejection', async () => {
-    const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const loaderMock = vi.fn().mockRejectedValue(new Error('Failed to fetch dynamically imported module'));
-
-    await expect(registerPwaServiceWorker(loaderMock)).resolves.toBeUndefined();
-    expect(consoleWarnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('No se pudo inicializar el Service Worker PWA'),
-      expect.any(Error)
-    );
-    consoleWarnSpy.mockRestore();
-  });
-
-  it('registra el Service Worker de forma inmediata y programa comprobaciones periódicas cuando el módulo es válido', async () => {
-    const mockUpdateSW = vi.fn().mockReturnValue(Promise.resolve());
-    const mockRegisterSW = vi.fn().mockReturnValue(mockUpdateSW);
-    const loaderMock = vi.fn().mockResolvedValue({ registerSW: mockRegisterSW });
-
-    await registerPwaServiceWorker(loaderMock);
-
-    expect(mockRegisterSW).toHaveBeenCalledWith({ immediate: true });
-
-    // Avanzar temporizador 30 minutos
-    vi.advanceTimersByTime(30 * 60 * 1000);
-    expect(mockUpdateSW).toHaveBeenCalledWith(false);
-
-    // Simular visibilidad activa
-    Object.defineProperty(document, 'visibilityState', {
-      value: 'visible',
-      configurable: true,
-    });
+  it('revalidates the script and checks again on foreground, reconnect, and the interval', async () => {
+    stop = registerPwaServiceWorker();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.register).toHaveBeenCalledWith('/sw.js', { updateViaCache: 'none' });
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(mockUpdateSW).toHaveBeenCalledWith(false);
+    await vi.advanceTimersByTimeAsync(0);
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(update).toHaveBeenCalledTimes(4);
+  });
+
+  it('ignores first install and applies a new controller once', () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    stop = registerPwaServiceWorker();
+    changeController();
+    expect(reload).not.toHaveBeenCalled();
+    changeController();
+    applyPwaUpdateIfReady();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['/session/active/0', '/trainer/plan/test', '/solo/planner'])(
+    'defers reload at %s until the user leaves the editor',
+    path => {
+      const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+      window.history.replaceState({}, '', path);
+      worker.controller = {};
+      stop = registerPwaServiceWorker();
+      changeController();
+      expect(reload).not.toHaveBeenCalled();
+      window.history.pushState({}, '', '/dashboard');
+      applyPwaUpdateIfReady();
+      expect(reload).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('retries registration when the app starts offline', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    stop = registerPwaServiceWorker();
+    expect(worker.register).not.toHaveBeenCalled();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    window.dispatchEvent(new Event('online'));
+    expect(worker.register).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
   });
 });

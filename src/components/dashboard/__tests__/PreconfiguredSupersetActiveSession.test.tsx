@@ -119,7 +119,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
   });
 
   it('al cargar en ActiveSession, activa automáticamente el modo Súper Serie y muestra el badge A1', async () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     // El badge A1 debe estar visible arriba del nombre del ejercicio
     await waitFor(() => {
@@ -134,7 +134,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
   });
 
   it('al completar la serie 1 de A1, transiciona automáticamente a A2 e inicia la transición rápida de 10s', async () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Jalon al pecho polea' })).toBeInTheDocument();
@@ -156,7 +156,7 @@ describe('Preconfigured Superset Flow in ActiveSession', () => {
   });
 
   it('al completar la serie 1 de A2, transiciona de vuelta a A1 con el descanso de ronda de 90s', async () => {
-    render(<ActiveSession />);
+    render(<ActiveSession ownerId="test-user-id" dayIndex={0} />);
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Jalon al pecho polea' })).toBeInTheDocument();

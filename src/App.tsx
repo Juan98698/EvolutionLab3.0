@@ -1,7 +1,7 @@
 import React from 'react';
 import { StudioShell } from './components/common/StudioShell';
 import { RouteScrollReset } from './components/common/RouteScrollReset';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { useSupabase } from './context/SupabaseContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { PWAInstallBanner } from './components/common/PWAInstallBanner';
@@ -11,6 +11,8 @@ import { BootSplash } from './components/common/BootSplash';
 import { lazyWithRetry } from './lib/lazyWithRetry';
 import { ConfirmDialogProvider } from './context/ConfirmDialogContext';
 import RoleSelectionModal from './components/auth/RoleSelectionModal';
+import { WorkoutResume } from './components/dashboard/WorkoutResume';
+import { readOfflineWorkout, readWorkoutDraft, watchWorkoutDraft } from './lib/workoutDraft';
 // Lazy-loaded: AthleteDashboard, Historial y Analytics importan chart.js (~204 KB).
 // Al cargarlos bajo demanda se elimina ese peso del bundle principal (index.js),
 // que bajó de 1,042 KB → ~650 KB. Antes estaban estáticos por error — todos los
@@ -32,6 +34,23 @@ const ExerciseLibrary = lazyWithRetry(() => import('./components/dashboard/Exerc
 const SessionPreview  = lazyWithRetry(() => import('./components/dashboard/SessionPreview'));
 const ActiveSession   = lazyWithRetry(() => import('./components/dashboard/ActiveSession'));
 const SessionComplete = lazyWithRetry(() => import('./components/dashboard/SessionComplete'));
+
+const subscribeConnection = (onChange: () => void) => {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+};
+const isOnline = () => navigator.onLine;
+
+function LoginEntry() {
+  const { isAuthenticated } = useSupabase();
+  const online = React.useSyncExternalStore(subscribeConnection, isOnline);
+  const draft = !online && !isAuthenticated ? readOfflineWorkout() : null;
+  return draft ? <WorkoutResume draft={draft} /> : <Login />;
+}
 
 const LoadingFallback = () => (
   <div style={{
@@ -64,7 +83,9 @@ const LoadingFallback = () => (
 
 const HomeDispatcher = () => {
   const { isAuthenticated, isTrainer, isAdmin, loading, needsRoleSelection } = useSupabase();
-
+  const online = React.useSyncExternalStore(subscribeConnection, isOnline);
+  const offlineDraft = !online && !isAuthenticated ? readOfflineWorkout() : null;
+  if (offlineDraft) return <WorkoutResume draft={offlineDraft} />;
   if (loading || needsRoleSelection) return <BootSplash />; // ProtectedRoute y RoleSelectionModal se encargan
 
   if (!isAuthenticated) {
@@ -90,6 +111,40 @@ const ProtectedPage: React.FC<{
     <StudioShell><ErrorBoundary label={label}>{children}</ErrorBoundary></StudioShell>
   </ProtectedRoute>
 );
+
+function ActiveWorkoutPage() {
+  const { user } = useSupabase();
+  const { dayIndex } = useParams();
+  const selectedDay = Number(dayIndex);
+  const offlineDraft = !user ? readOfflineWorkout() : null;
+  const ownerId = user?.id ?? offlineDraft?.ownerId;
+  if (offlineDraft) {
+    return <ErrorBoundary label="Entrenamiento sin conexión">
+      <ActiveSession key={`${offlineDraft.ownerId}:${selectedDay}`} ownerId={offlineDraft.ownerId} dayIndex={selectedDay} offlineOnly />
+    </ErrorBoundary>;
+  }
+  return (
+    <ProtectedPage allowedRoles={['cliente', 'entrenador']} label="Sesión Activa">
+      {ownerId && Number.isInteger(selectedDay) && selectedDay >= 0
+        ? <ActiveSession key={`${ownerId}:${selectedDay}`} ownerId={ownerId} dayIndex={selectedDay} />
+        : <Navigate to="/dashboard" replace />}
+    </ProtectedPage>
+  );
+}
+
+function AthleteHome() {
+  const { user } = useSupabase();
+  const [, refresh] = React.useReducer((value: number) => value + 1, 0);
+  const ownerId = user?.id;
+  React.useEffect(() => ownerId ? watchWorkoutDraft(ownerId, refresh) : undefined, [ownerId]);
+  const draft = readWorkoutDraft(ownerId);
+  return (
+    <>
+      {draft && <WorkoutResume draft={draft} />}
+      <AthleteDashboard />
+    </>
+  );
+}
 
 export const App: React.FC = () => {
   const { isAuthenticated, needsRoleSelection } = useSupabase();
@@ -146,7 +201,7 @@ export const App: React.FC = () => {
         <React.Suspense fallback={<LoadingFallback />}>
           <Routes>
           {/* Rutas Públicas */}
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<LoginEntry />} />
 
           {/* Despachador de Inicio Automático (Maneja el ruteo por roles en la raíz) */}
           <Route path="/" element={<HomeDispatcher />} />
@@ -156,7 +211,7 @@ export const App: React.FC = () => {
             path="/dashboard"
             element={
               <ProtectedPage allowedRoles={['cliente', 'entrenador']} label="Dashboard del Atleta">
-                <AthleteDashboard />
+                <AthleteHome />
               </ProtectedPage>
             }
           />
@@ -214,11 +269,7 @@ export const App: React.FC = () => {
           />
           <Route
             path="/session/active/:dayIndex"
-            element={
-              <ProtectedPage allowedRoles={['cliente', 'entrenador']} label="Sesión Activa">
-                <ActiveSession />
-              </ProtectedPage>
-            }
+            element={<ActiveWorkoutPage />}
           />
           <Route
             path="/session/complete"
