@@ -109,6 +109,14 @@ afterEach(() => {
 // ─── Tests ────────────────────────────────────────────────────────────────
 describe('AthleteDashboard — smoke tests', () => {
 
+  it('pospone la bienvenida mientras hay un entrenamiento por continuar', async () => {
+    localStorage.setItem('pwa_client_plan', JSON.stringify(PLAN));
+    const view = render(<AthleteDashboard hasWorkoutDraft />, { wrapper: Wrapper });
+    expect(screen.queryByRole('dialog', { name: 'Tu plan está listo' })).toBeNull();
+    await act(async () => { view.rerender(<AthleteDashboard />); });
+    expect(screen.getByRole('dialog', { name: 'Tu plan está listo' })).toBeVisible();
+  });
+
   it('renderiza sin crashear con plan en caché local', async () => {
     localStorage.setItem('pwa_client_plan', JSON.stringify(PLAN));
     await act(async () => { render(<AthleteDashboard />, { wrapper: Wrapper }); });

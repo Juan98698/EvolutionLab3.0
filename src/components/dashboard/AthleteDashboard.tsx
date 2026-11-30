@@ -48,7 +48,7 @@ import { loadBrandFonts } from '../../lib/dynamicFonts';
 import BottomTabBar, { MobileTab } from '../common/BottomTabBar';
 import { AthleteNutritionCard } from './AthleteNutritionCard';
 
-export const AthleteDashboard: React.FC = () => {
+export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasWorkoutDraft = false }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, profile, isSoloClient, refreshProfile } = useSupabase();
@@ -2275,7 +2275,7 @@ export const AthleteDashboard: React.FC = () => {
 
 
       {/* Onboarding welcome modal */}
-      {showOnboarding && (
+      {showOnboarding && !hasWorkoutDraft && (
         <OnboardingModal 
           onClose={() => setShowOnboarding(false)} 
           rol={isSoloClient ? 'cliente_autonomo' : 'cliente_guiado'}

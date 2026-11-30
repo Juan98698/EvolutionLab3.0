@@ -141,7 +141,7 @@ function AthleteHome() {
   return (
     <>
       {draft && <WorkoutResume draft={draft} />}
-      <AthleteDashboard />
+      <AthleteDashboard hasWorkoutDraft={!!draft} />
     </>
   );
 }
