@@ -24,8 +24,9 @@ import './styles/studio-session.css';
 // resuelve `undefined`. Los lazy() de la app usan lazyWithRetry (src/lib/lazyWithRetry.ts)
 // para no terminar en un TypeError críptico cuando la recarga ya se intentó.
 window.addEventListener('vite:preloadError', (event) => {
-  console.warn('⚠️ Chunk desactualizado detectado, recargando automáticamente...', event);
   event.preventDefault();
+  if (!navigator.onLine) return;
+  console.warn('⚠️ Chunk desactualizado detectado, recargando automáticamente...', event);
   if (!reloadOnceForStaleChunk()) {
     console.warn('⚠️ Recarga por chunk desactualizado ya ejecutada recientemente. Evitando bucle infinito.');
   }

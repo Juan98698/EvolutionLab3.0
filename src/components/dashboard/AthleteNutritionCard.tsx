@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { NutritionPlan, NutritionDay, DayOfWeek } from '../../types/nutrition.types';
+import { flushSync } from 'react-dom';
+import { NutritionPlan, NutritionDay, DayOfWeek, NutritionReportBrand } from '../../types/nutrition.types';
 import {
   calculateDayTotals,
   calculateMealTotals,
@@ -10,7 +11,6 @@ import {
   DAYS_OF_WEEK,
 } from '../../lib/nutritionEngine';
 import { supabase } from '../../lib/supabaseClient';
-import { NutritionReportPDF } from '../nutrition/NutritionReportPDF';
 import { useSupabase } from '../../context/SupabaseContext';
 import { AthleteFoodSubstitutionModal } from '../nutrition/AthleteFoodSubstitutionModal';
 import { FoodEquivalentOption, MealFoodItem } from '../../types/nutrition.types';
@@ -18,7 +18,7 @@ import { getAutomaticEquivalents, normalizeFoodSearchText } from '../../lib/nutr
 
 interface AthleteNutritionCardProps {
   clienteId: string;
-  trainerProfile?: any;
+  trainerProfile?: NutritionReportBrand | null;
   defaultExpanded?: boolean;
 }
 
@@ -31,8 +31,10 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
   const [plan, setPlan] = useState<NutritionPlan | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+  const [pdfReport, setPdfReport] = useState<React.ReactNode>(null);
+  const [pdfError, setPdfError] = useState(false);
   const [pdfScope, setPdfScope] = useState<'all' | 'current'>('all');
-  const [resolvedTrainer, setResolvedTrainer] = useState<any>(trainerProfile || null);
+  const [resolvedTrainer, setResolvedTrainer] = useState<NutritionReportBrand | null>(trainerProfile ?? null);
 
   // Estado colapsado / desplegable para evitar scrolls excesivos
   const [isExpanded, setIsExpanded] = useState<boolean>(() => {
@@ -342,15 +344,31 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
   };
 
   const handleDownloadPDF = async () => {
+    if (!plan || downloadingPdf) return;
     setDownloadingPdf(true);
+    setPdfError(false);
     try {
       const scopeSuffix = pdfScope === 'all' ? 'Semana_Completa' : (currentDay?.nombre || selectedDayKey);
       const filename = `Plan_Nutricional_${(profile?.nombre || 'Atleta').replace(/\s+/g, '_')}_${scopeSuffix}.pdf`;
-      const { generateNutritionPDF } = await import('../../lib/nutritionPdf');
+      const [{ generateNutritionPDF }, { NutritionReportPDF }] = await Promise.all([
+        import('../../lib/nutritionPdf'),
+        import('../nutrition/NutritionReportPDF'),
+      ]);
+      flushSync(() => setPdfReport(
+        <NutritionReportPDF
+          plan={planForPdf || plan}
+          atletaNombre={profile?.nombre || 'Atleta'}
+          trainerProfile={resolvedTrainer}
+          activeDayKey={pdfScope === 'all' ? 'todos' : selectedDayKey}
+          aguaRecomendada={planForPdf?.datos_plan?.aguaRecomendada || plan.datos_plan?.aguaRecomendada}
+        />
+      ));
       await generateNutritionPDF('athlete-pdf-render', filename);
     } catch (err) {
       console.error('Error al generar PDF:', err);
+      setPdfError(true);
     } finally {
+      setPdfReport(null);
       setDownloadingPdf(false);
     }
   };
@@ -938,8 +956,10 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
         </div>
       )}
 
-      {/* RENDER OCULTO PARA EL GENERADOR DE PDF (Estructura y Branding idénticos al Entrenador) */}
-      <div
+      {pdfError && <p role="alert">No se pudo descargar el PDF. Intenta de nuevo cuando tengas conexión.</p>}
+
+      {/* The export source is needed only while generating the file. */}
+      {pdfReport && <div
         style={{
           position: 'fixed',
           left: 0,
@@ -954,15 +974,9 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
         aria-hidden="true"
       >
         <div id="athlete-pdf-render" style={{ width: '794px', minWidth: '794px', maxWidth: '794px', backgroundColor: '#ffffff' }}>
-          <NutritionReportPDF
-            plan={planForPdf || plan}
-            atletaNombre={profile?.nombre || 'Atleta'}
-            trainerProfile={resolvedTrainer}
-            activeDayKey={pdfScope === 'all' ? 'todos' : selectedDayKey}
-            aguaRecomendada={planForPdf?.datos_plan?.aguaRecomendada || plan?.datos_plan?.aguaRecomendada}
-          />
+          {pdfReport}
         </div>
-      </div>
+      </div>}
 
       {/* MODAL DE SUSTITUCIÓN DE ALIMENTO DEL ATLETA */}
       {substitutionTarget && (

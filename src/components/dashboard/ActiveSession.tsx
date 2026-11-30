@@ -1,5 +1,5 @@
 import { persistPlanSnapshot } from '../../lib/planCache';
-import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { PlanData, ExpressBlockAudit } from '../../types/database.types';
@@ -7,55 +7,19 @@ import { activateSessionCache, writeSessionsToCache, readSessionsFromCache, sync
 import { autoRegulatePlanForNextWeek } from '../../lib/periodizationEngine';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { SessionSeriesRow } from './SessionSeriesRow';
+import { WorkoutRestTimer } from './WorkoutRestTimer';
+import { playRestTimerStartAlert } from '../../lib/workoutRestAlerts';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { useWakeLock } from '../../hooks/useWakeLock';
 import { isFunctionalExercise, lbsToKg, kgToLbs } from '../../lib/exerciseUtils';
 import { computeBlockTags, applyExpressMode, computeNextExerciseStep, getPendingBlockSets, chainExercisesWithReorder, swapBlockPartner } from '../../lib/exerciseBlockUtils';
 import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
-import { discardWorkoutDraft, readWorkoutDraft, watchWorkoutDraft, writeWorkoutDraft } from '../../lib/workoutDraft';
-import type { ActiveExercise, SeriesEntry, WorkoutRest } from '../../lib/workoutDraft';
+import { buildWorkoutExercises, getWorkoutProgress, isExerciseFinished } from '../../lib/workoutProgress';
+import { readWorkoutDraft } from '../../lib/workoutDraft';
+import { useWorkoutDraftPersistence } from '../../hooks/useWorkoutDraftPersistence';
+import type { ActiveExercise, WorkoutRest } from '../../lib/workoutDraft';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-const parseNumericField = (val: string | undefined): number => {
-  if (!val) return 0;
-  const clean = val.trim();
-  const range = clean.match(/^(\d+)\s*[-–]\s*(\d+)$/);
-  if (range) return Math.round((parseInt(range[1], 10) + parseInt(range[2], 10)) / 2);
-  const single = clean.match(/^[\d.]+/);
-  return single ? parseFloat(single[0]) : 0;
-};
-
-const parseSeries = (val: string | undefined): number => {
-  if (!val) return 3;
-  const n = parseNumericField(val);
-  return Math.max(1, Math.min(10, n || 3));
-};
-
-const parseReps = (val: string | undefined): number => {
-  if (!val) return 10;
-  const n = parseNumericField(val);
-  return Math.max(1, Math.min(50, n || 10));
-};
-
-const parsePeso = (val: string | undefined): string => {
-  if (!val) return '';
-  // Strip the robot prefix if present
-  return val.replace(/^🤖\s*/, '').trim();
-};
-
-const parseDescanso = (val: string | undefined): number => {
-  if (!val) return 90;
-  const n = parseNumericField(val);
-  // If the parsed number is small (e.g. less than 30), it represents minutes. We convert it to seconds.
-  const seconds = n < 30 ? Math.round(n * 60) : Math.round(n);
-  return Math.max(30, seconds || 90);
-};
-
-const isExerciseFinished = (ex: ActiveExercise): boolean => {
-  return Boolean(ex.series && ex.series.length > 0 && ex.series.every(s => s.done));
-};
-
 
 /**
  * ActiveSession — Ultra-minimalist workout logging screen.
@@ -69,11 +33,6 @@ const isExerciseFinished = (ex: ActiveExercise): boolean => {
 const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?: boolean }> = ({ ownerId, dayIndex, offlineOnly = false }) => {
   const navigate = useNavigate();
   const [initialDraft] = useState(() => readWorkoutDraft(ownerId));
-  const operationId = useRef(initialDraft?.operationId);
-  const revision = useRef(initialDraft?.revision ?? 0);
-  const draftClosed = useRef(false);
-  const finalizing = useRef(false);
-  const [draftError, setDraftError] = useState<'changed' | 'unavailable' | null>(null);
 
   // Prevent screen suspension during the active workout session
   useWakeLock(true);
@@ -173,35 +132,13 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
   // ─── Rest timer ──────────────────────────────────────────────────────────
   const [rest, setRest] = useState<WorkoutRest | null>(() =>
     initialDraft?.rest && initialDraft.rest.endsAt > Date.now() ? initialDraft.rest : null);
-  const [clock, setClock] = useState(Date.now);
-  const restSecondsLeft = rest ? Math.max(0, Math.ceil((rest.endsAt - clock) / 1000)) : null;
-  const restTimerType = rest?.type ?? 'standard';
-  const restTotalSeconds = rest?.seconds ?? 0;
   /** Marca de tiempo (ms) de cuándo arrancó el descanso más reciente, por
    * índice de ejercicio — para medir cuánto descansó realmente el atleta
    * entre series (no lo prescrito). Ver ActiveExercise.descansosReales. */
-  const restStartedAtRef = useRef<Record<string, number>>(initialDraft?.restStartedAt ?? {});
-
-  useLayoutEffect(() => {
-    if (draftClosed.current || finalizing.current || !exercises[currentIdx] ||
-        (initialDraft && initialDraft.dayIndex !== dayIndex)) return;
-    operationId.current ??= crypto.randomUUID();
-    const result = writeWorkoutDraft({
-      version: 1, ownerId, operationId: operationId.current, revision: revision.current + 1, dayIndex,
+  const { draftError, restStartedAt: restStartedAtRef, beginSave, isCurrent, clearAfterSave, endSave, discard } =
+    useWorkoutDraftPersistence(ownerId, dayIndex, initialDraft, {
       currentIdx, exercises, weightUnit, notes: sessionNotes, pendingFeedbackIds, rest,
-      restStartedAt: restStartedAtRef.current,
     });
-    if (result === 'saved') revision.current++;
-    setDraftError(result === 'saved' ? null : result);
-  }, [ownerId, dayIndex, initialDraft, exercises, currentIdx, weightUnit, sessionNotes, pendingFeedbackIds, rest]);
-
-  useEffect(() => watchWorkoutDraft(ownerId, () => {
-    if (!revision.current || draftClosed.current) return;
-    const latest = readWorkoutDraft(ownerId);
-    if (latest?.operationId !== operationId.current || latest?.revision !== revision.current) {
-      setDraftError('changed');
-    }
-  }), [ownerId]);
 
   // ─── Load plan from localStorage & Supabase fallback ─────────────────────
   useEffect(() => {
@@ -255,101 +192,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
         const day = parsed.trainingDays?.[idx];
         if (!day || !day.exercises) return;
 
-        // Garantizar IDs estables y únicos para cada ejercicio para cálculo consistente de bloques
-        const normalizedDayExercises = day.exercises.map((ex, exIdx) => ({
-          ...ex,
-          id: ex.id || `ex_${idx}_${exIdx}`,
-        }));
-
-        const blockTags = computeBlockTags(normalizedDayExercises);
-
-        // Build ActiveExercise array from plan exercises
-        const built: ActiveExercise[] = normalizedDayExercises.map((ex) => {
-          const isFunc = isFunctionalExercise(ex);
-          const vars = ex.variables || {};
-          const variableKeys = Object.keys(vars);
-          const workSeriesKey = variableKeys.find(key => key.toLowerCase().includes('series de trabajo'));
-          const roundsKey = variableKeys.find(key => key.toLowerCase().includes('ronda'));
-          const seriesKey = (isFunc ? roundsKey ?? workSeriesKey : workSeriesKey ?? roundsKey)
-            ?? variableKeys.find(key => /series/i.test(key) && !/aproxim|calent|warm.up/i.test(key));
-          const seriesRaw = seriesKey ? vars[seriesKey] : undefined;
-          const numSeries = parseSeries(seriesRaw);
-
-          const repsKey = Object.keys(vars).find(k => {
-            const kl = k.toLowerCase();
-            if (kl === 'reps_objetivo' || kl.includes('series')) return false;
-            return kl.includes('repeticiones') || kl.includes('reps') || kl.includes('trabajo');
-          });
-          const repsRaw = repsKey ? vars[repsKey] : undefined;
-
-          // Si la periodización ya recalculó un objetivo de reps coherente con
-          // el nuevo peso (repsMin del rango, usado en la misma fórmula que
-          // calculó el peso), se usa ese valor en vez del promedio del rango.
-          // Si el ejercicio nunca tuvo un ajuste algorítmico (o el plan no usa
-          // periodización), no existe 'reps_objetivo' y se cae al comportamiento
-          // original (promedio del rango "10-12" definido por el entrenador).
-          const repsObjetivoKey = Object.keys(vars).find(k => k.toLowerCase().trim() === 'reps_objetivo');
-          const repsObjetivoRaw = repsObjetivoKey ? vars[repsObjetivoKey] : undefined;
-          const repsObjetivoNum = repsObjetivoRaw
-            ? parseInt(repsObjetivoRaw.replace(/^🤖\s*/, '').trim(), 10)
-            : NaN;
-          const numReps = (!isNaN(repsObjetivoNum) && repsObjetivoNum > 0)
-            ? repsObjetivoNum
-            : parseReps(repsRaw);
-
-          const pesoKey = Object.keys(vars).find(k => {
-            const kl = k.toLowerCase();
-            return kl.includes('peso') || kl.includes('carga');
-          });
-          const pesoRaw = pesoKey ? vars[pesoKey] : undefined;
-          const pesoSugerido = parsePeso(pesoRaw);
-
-          const descansoKey = Object.keys(vars).find(k => {
-            const kl = k.toLowerCase();
-            return kl.includes('descanso') || kl.includes('pausa');
-          });
-          const descansoRaw = descansoKey ? vars[descansoKey] : undefined;
-          const descanso = parseDescanso(descansoRaw);
-
-          const rirKey = Object.keys(vars).find(k => {
-            const kl = k.toLowerCase().trim();
-            return kl === 'rir' || kl === 'rpe' || kl.includes('intensi');
-          });
-          const rirRaw = rirKey ? vars[rirKey] : '';
-
-          const series: SeriesEntry[] = Array.from({ length: numSeries }, () => ({
-            reps: numReps,
-            peso: weightUnit === 'lbs' && /^\d+([.,]\d+)?$/.test(pesoSugerido)
-              ? String(kgToLbs(pesoSugerido.replace(',', '.'))) : pesoSugerido,
-            done: false,
-          }));
-
-          return {
-            id: ex.id,
-            nombre: ex.nombre || 'Ejercicio',
-            grupo: (ex as any).grupo_muscular || ex.grupo_muscular || '',
-            suggestedPeso: pesoSugerido,
-            suggestedReps: numReps,
-            targetRIR: rirRaw || '',
-            descanso,
-            descansosReales: [],
-            series,
-            feedback_estimulo: 'good',
-            feedback_recuperacion: 'recovered',
-            rirPercibido: !isNaN(parseFloat(rirRaw)) ? Math.min(4, Math.max(0, Math.round(parseFloat(rirRaw)))) : 2,
-            isFunctional: isFunc,
-            video_url: ex.video_url || '',
-            image_url: ex.image_url || '',
-            gif_url: ex.gif_url || '',
-            description: (ex as any).descripcion || (ex as any).description || '',
-            block_id: ex.block_id,
-            block_rest: ex.block_rest,
-            transition_rest: ex.transition_rest,
-            block_tag: blockTags[ex.id]
-          };
-        });
-
-        setExercises(built);
+        setExercises(buildWorkoutExercises(day, idx, weightUnit));
       } catch (e) {
         console.error('Error loading plan for ActiveSession:', e);
       }
@@ -400,118 +243,11 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentIdx]);
 
-  // ─── Rest timer audio & vibration alert ────────────────────────────────────
-  // Una transición dentro de una Súper Serie es un cambio de estación, no un
-  // descanso — la señal debe sentirse breve y urgente, nunca como la fanfarria
-  // de "ya puedes relajarte" que sí corresponde a un descanso completo.
-  const playRestTimerStartAlert = (type: 'transition' | 'round' | 'standard' = 'standard') => {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(type === 'transition' ? [60] : [150, 80, 150]);
-      } catch {}
-    }
-
-    if (type === 'transition') {
-      // La Vibration API no existe en Safari/iOS (decisión deliberada de
-      // Apple, no un bug) — así que la vibración de arriba no le llega a
-      // buena parte de los atletas con iPhone. Este tono corto y suave (muy
-      // distinto de la fanfarria de 4 notas del descanso completo) es la
-      // señal real de "cambia ahora" para quien no sienta la vibración.
-      try {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(660, now);
-        gain.gain.setValueAtTime(0.25, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.15);
-      } catch (e) {
-        console.warn('No se pudo reproducir el tono de transición:', e);
-      }
-    }
-  };
-
-  const playRestTimerEndAlert = (type: 'transition' | 'round' | 'standard' = 'standard') => {
-    if (type === 'transition') {
-      // Solo un toque suave: "cambia ya" — sin sonido, sin vibración larga.
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        try {
-          navigator.vibrate([80]);
-        } catch {}
-      }
-      return;
-    }
-
-    // 1. Vibración háptica potente al terminar
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate([300, 120, 300, 120, 450]);
-      } catch {}
-    }
-
-    // 2. Sonido audible deportivo LOUD sintetizado con Web Audio API (100% nativo)
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-
-      const now = ctx.currentTime;
-      const playBeep = (freq: number, startTime: number, duration: number, type: OscillatorType = 'triangle') => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, startTime);
-        gain.gain.setValueAtTime(0.85, startTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(startTime);
-        osc.stop(startTime + duration);
-      };
-
-      // Tono deportivo de 4 notas potente y claro (G5 -> A5 -> C6 -> E6)
-      playBeep(783.99, now, 0.12, 'triangle');
-      playBeep(880.00, now + 0.15, 0.12, 'triangle');
-      playBeep(1046.50, now + 0.30, 0.12, 'triangle');
-      playBeep(1318.51, now + 0.45, 0.40, 'sine');
-    } catch (e) {
-      console.warn('No se pudo reproducir el tono de audio del temporizador:', e);
-    }
-  };
-
-  // ─── Rest timer logic ─────────────────────────────────────────────────────
   const startRestTimer = useCallback((seconds: number, type: WorkoutRest['type']) => {
-    const now = Date.now();
-    setClock(now);
-    setRest(seconds > 0 ? { type, seconds, endsAt: now + seconds * 1000 } : null);
+    setRest(seconds > 0 ? { type, seconds, endsAt: Date.now() + seconds * 1000 } : null);
     playRestTimerStartAlert(type);
   }, []);
-
-  useEffect(() => {
-    if (!rest) return;
-    const tick = () => {
-      const now = Date.now();
-      setClock(now);
-      if (now >= rest.endsAt) {
-        clearInterval(interval);
-        setRest(null);
-        playRestTimerEndAlert(rest.type);
-      }
-    };
-    const interval = setInterval(tick, 1000);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', tick);
-    };
-  }, [rest]);
+  const clearRest = useCallback(() => setRest(null), []);
 
   // ─── Series handlers ──────────────────────────────────────────────────────
   const handleSeriesFieldChange = useCallback(
@@ -617,7 +353,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
         }
       }
     },
-    [exercises, currentIdx, startRestTimer, weightUnit]
+    [exercises, currentIdx, startRestTimer, weightUnit, restStartedAtRef]
   );
 
   const handleFeedbackChange = useCallback(
@@ -801,28 +537,13 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
   }, [exercises, currentIdx]);
 
   // ─── Navigation ───────────────────────────────────────────────────────────
-  const currentExercise = exercises[currentIdx];
+  const {
+    currentExercise, currentBlock, allSeriesDone, nextSetIndex, blockComplete,
+    nextExerciseIndex, nextBlockExercise,
+  } = useMemo(() => getWorkoutProgress(exercises, currentIdx), [exercises, currentIdx]);
   const totalExercises = exercises.length;
   const isFirst = currentIdx === 0;
-  const allSeriesDone = currentExercise?.series.every(s => s.done) ?? false;
-  const currentBlock = currentExercise?.block_tag
-    ? exercises.filter(exercise => exercise.block_id === currentExercise.block_id)
-    : [];
-  const nextSetIndex = currentExercise?.series.findIndex(set => !set.done) ?? -1;
-  const blockComplete = currentBlock.length > 0 && currentBlock.every(isExerciseFinished);
-  const nextPendingIndex = currentBlock.length > 0
-    ? getPendingBlockSets(exercises, currentExercise.block_id!).find(set => set.exerciseIndex !== currentIdx)?.exerciseIndex
-    : undefined;
-  const nextExerciseIndex = nextPendingIndex
-    ?? exercises.findIndex((exercise, index) => index > currentIdx && (currentBlock.length === 0 || !isExerciseFinished(exercise)));
   const isLast = nextExerciseIndex < 0;
-  const stepAfterNextSet = !currentBlock.length || nextSetIndex < 0 ? undefined : computeNextExerciseStep(
-    exercises.map((exercise, index) => index !== currentIdx ? exercise : {
-      ...exercise, series: exercise.series.map((set, setIndex) => setIndex === nextSetIndex ? { ...set, done: true } : set),
-    }),
-    currentIdx, nextSetIndex,
-  );
-  const nextBlockExercise = stepAfterNextSet && stepAfterNextSet.nextIdx !== currentIdx ? exercises[stepAfterNextSet.nextIdx] : undefined;
 
   const handleNext = useCallback(() => {
     if (nextExerciseIndex >= 0) {
@@ -843,8 +564,9 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
 
   // ─── Save session ─────────────────────────────────────────────────────────
   const handleSaveSession = useCallback(async () => {
-    if (finalizing.current || offlineOnly || draftError === 'changed' || !operationId.current) return;
-    finalizing.current = true;
+    if (offlineOnly) return;
+    const operationId = beginSave();
+    if (!operationId) return;
     setSaving(true);
 
     try {
@@ -895,12 +617,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
 
       // ── Offline-first: save to local cache ──
       await activateSessionCache(ownerId);
-      const latestDraft = readWorkoutDraft(ownerId);
-      if ((latestDraft && (latestDraft.operationId !== operationId.current || latestDraft.revision !== revision.current))
-        || (revision.current > 0 && !latestDraft)) {
-        setDraftError('changed');
-        return;
-      }
+      if (!isCurrent()) return;
       const sesiones = readSessionsFromCache(ownerId);
       const nextSesionId = sesiones.length > 0
         ? Math.max(...sesiones.map((s: any) => (typeof s.id === 'number' ? s.id : 0))) + 1
@@ -912,7 +629,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
 
       const nuevaSesion = {
         id: nextSesionId,
-        operation_id: operationId.current,
+        operation_id: operationId,
         fecha,
         notas_sesion: finalNotes,
         ejercicios: ejerciciosGuardar,
@@ -924,8 +641,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
       if (!await writeSessionsToCache(sesiones, ownerId)) {
         throw new Error('El almacenamiento del dispositivo no está disponible. Tu borrador se conserva si ya se había guardado.');
       }
-      draftClosed.current = true;
-      discardWorkoutDraft(ownerId, nuevaSesion.operation_id);
+      clearAfterSave(operationId);
 
       await syncOfflineSessions(ownerId);
       const savedOnline = navigator.onLine && !readSessionsFromCache(ownerId).some(s => s.operation_id === nuevaSesion.operation_id && typeof s.id === 'number');
@@ -994,22 +710,21 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
       console.error('Error al guardar sesión:', err);
       alert('Error al guardar: ' + err.message);
     } finally {
-      finalizing.current = false;
+      endSave();
       setSaving(false);
     }
-  }, [plan, exercises, sessionNotes, expressModeActive, expressBlocksAudit, navigate, weightUnit, ownerId, draftError, offlineOnly]);
+  }, [plan, exercises, sessionNotes, expressModeActive, expressBlocksAudit, navigate, weightUnit, ownerId,
+    offlineOnly, beginSave, isCurrent, clearAfterSave, endSave]);
 
   const leaveWorkout = () => {
     navigate(offlineOnly ? '/' : '/dashboard', { replace: true });
   };
 
   const discardDraft = () => {
-    if (!operationId.current || !discardWorkoutDraft(ownerId, operationId.current, revision.current)) {
-      setDraftError('changed');
+    if (!discard()) {
       closeExitDialog();
       return;
     }
-    draftClosed.current = true;
     navigate(offlineOnly ? '/login' : '/dashboard', { replace: true });
   };
 
@@ -1039,14 +754,6 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
       </div>
     );
   }
-
-  // Se escala contra la duración real de ESTE temporizador (restTotalSeconds),
-  // no contra el descanso "normal" del ejercicio — si no, una transición de
-  // 10s dentro de una Súper Serie se vería como si apenas se hubiera vaciado
-  // una barra pensada para 90s.
-  const restPct = restSecondsLeft != null && restTotalSeconds > 0
-    ? (restSecondsLeft / restTotalSeconds) * 100
-    : 0;
 
   return (
     <div className="active-session-root">
@@ -1218,101 +925,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
       </div>
 
       {/* ── Rest Timer ── */}
-      {restSecondsLeft !== null && (() => {
-        const isTransition = restTimerType === 'transition';
-        const isRound = restTimerType === 'round';
-
-        let timerLabel = '⏱ Descanso';
-        if (isTransition) {
-          timerLabel = '🔄 Cambia ahora';
-        } else if (isRound) {
-          timerLabel = '⏱ Descanso de ronda';
-        }
-
-        // Con menos de 5s no da tiempo real de leer el botón antes de que
-        // el timer termine solo — mejor no mostrarlo que mostrar algo que
-        // no alcanza a usarse (solo color + etiqueta bastan aquí).
-        const showSkipButton = !isTransition || restTotalSeconds >= 5;
-
-        return (
-          <div
-            className="active-session-rest-timer"
-            style={
-              isTransition
-                ? {
-                    background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.22) 0%, rgba(217, 119, 6, 0.28) 100%)',
-                    border: '1.5px solid #f59e0b',
-                    boxShadow: 'none',
-                  }
-                : isRound
-                ? {
-                    background: 'linear-gradient(135deg, rgba(145, 182, 161, 0.16) 0%, rgba(59, 130, 246, 0.22) 100%)',
-                    border: '1.5px solid rgba(145, 182, 161, 0.5)',
-                    boxShadow: 'none',
-                  }
-                : undefined
-            }
-          >
-            <div className="active-session-rest-track">
-              <div
-                className="active-session-rest-fill"
-                style={{
-                  width: `${restPct}%`,
-                  ...(isTransition
-                    ? {
-                        background: 'linear-gradient(90deg, #f59e0b, #fbbf24)',
-                        boxShadow: 'none',
-                        transition: 'width 0.2s linear',
-                      }
-                    : isRound
-                    ? {
-                        background: 'linear-gradient(90deg, #91b6a1, #3b82f6)',
-                        boxShadow: 'none',
-                      }
-                    : {}),
-                }}
-              />
-            </div>
-            <span
-              className="active-session-rest-label"
-              style={
-                isTransition
-                  ? { color: '#fbbf24', textShadow: 'none' }
-                  : isRound
-                  ? { color: '#91b6a1', textShadow: 'none' }
-                  : undefined
-              }
-            >
-              {timerLabel}: {Math.floor(restSecondsLeft / 60)}:{String(restSecondsLeft % 60).padStart(2, '0')}
-            </span>
-            {showSkipButton && (
-              <button
-                className="active-session-rest-skip"
-                style={
-                  isTransition
-                    ? {
-                        background: '#fbbf24',
-                        color: '#1a211e',
-                        border: '1px solid #f59e0b',
-                        fontWeight: 900,
-                        boxShadow: 'none',
-                      }
-                    : isRound
-                    ? {
-                        background: 'rgba(145, 182, 161, 0.18)',
-                        color: '#91b6a1',
-                        border: '1px solid rgba(145, 182, 161, 0.5)',
-                      }
-                    : undefined
-                }
-                onClick={() => setRest(null)}
-              >
-                {isTransition ? 'Ya estoy listo →' : 'Saltar'}
-              </button>
-            )}
-          </div>
-        );
-      })()}
+      {rest && <WorkoutRestTimer key={rest.endsAt} rest={rest} onDismiss={clearRest} />}
 
       {/* ── Series Table ── */}
       <div className="active-session-series-container">

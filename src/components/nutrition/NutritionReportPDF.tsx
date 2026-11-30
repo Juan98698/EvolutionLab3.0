@@ -1,5 +1,5 @@
 import React from 'react';
-import { NutritionPlan, NutritionDay, DayOfWeek, FoodEquivalentOption } from '../../types/nutrition.types';
+import { NutritionPlan, NutritionDay, DayOfWeek, FoodEquivalentOption, NutritionReportBrand } from '../../types/nutrition.types';
 import {
   calculateMealTotals,
   calculateDayTotals,
@@ -9,12 +9,11 @@ import {
   getDominantMacro,
   normalizeFoodSearchText,
 } from '../../lib/nutritionEngine';
-import { Profile } from '../../types/database.types';
 
 interface NutritionReportPDFProps {
   plan: NutritionPlan;
   atletaNombre: string;
-  trainerProfile: Profile | null;
+  trainerProfile: NutritionReportBrand | null;
   activeDayKey?: string;
   id?: string;
   aguaRecomendada?: string;
@@ -65,7 +64,7 @@ export const NutritionReportPDF: React.FC<NutritionReportPDFProps> = ({
 }) => {
   const brandName = trainerProfile?.marca?.nombre_display || trainerProfile?.nombre || 'EVOLUTION LAB';
   const brandEslogan = trainerProfile?.marca?.eslogan || 'Sistemas de Entrenamiento & Nutrición de Alta Precisión';
-  const brandLogo = trainerProfile?.logo_url || (trainerProfile?.marca as any)?.logo_url;
+  const brandLogo = trainerProfile?.logo_url || trainerProfile?.marca?.logo_url;
   const waterStr = aguaRecomendada || plan.datos_plan?.aguaRecomendada;
 
   const isMultiDay = activeDayKey === 'todos' || activeDayKey === 'all' || !activeDayKey;

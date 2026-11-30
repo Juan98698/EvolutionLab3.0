@@ -227,7 +227,7 @@ export default defineConfig({
         // cacheando bajo demanda vía runtimeCaching más abajo, así que la
         // experiencia offline no cambia — solo dejan de descargarse para TODOS
         // los usuarios apenas instalan la PWA.
-        globIgnores: ['**/jspdf*.js', '**/html2canvas*.js', '**/AdminDashboard*.js', '**/nutritionPdf*.js', 'stats.html'],
+        globIgnores: ['**/jspdf*.js', '**/html2canvas*.js', '**/AdminDashboard*.js', '**/nutritionPdf*.js', '**/NutritionReportPDF*.js', 'stats.html'],
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
@@ -295,7 +295,7 @@ export default defineConfig({
           {
             // Los chunks excluidos del precache (jsPDF, html2canvas, AdminDashboard)
             // se cachean recién cuando alguien los usa de verdad, no en el install.
-            urlPattern: /\/(jspdf|html2canvas|AdminDashboard|nutritionPdf)[^/]*\.js$/i,
+            urlPattern: /\/(jspdf|html2canvas|AdminDashboard|nutritionPdf|NutritionReportPDF)[^/]*\.js$/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'on-demand-chunks-cache',

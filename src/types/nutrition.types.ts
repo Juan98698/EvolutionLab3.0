@@ -197,3 +197,8 @@ export interface MealTemplate {
   updated_at?: string;
 }
 
+export interface NutritionReportBrand {
+  nombre: string;
+  logo_url?: string | null;
+  marca?: { nombre_display?: string; eslogan?: string; logo_url?: string | null } | null;
+}

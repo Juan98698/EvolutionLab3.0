@@ -17,6 +17,8 @@ import {
   convertTrainingDaysToLocalDays,
   AthleteTemplate
 } from '../../lib/athleteTemplates';
+import type { LocalDay, LocalExercise } from '../../lib/athleteTemplates';
+import { createPlanVariables, PLAN_VARIABLE_DEFINITIONS, updatePlanDay, updatePlanExercise } from '../../lib/planEditing';
 import { mergeProtocolIntoExistingPlan } from '../../lib/planMerger';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────
@@ -24,49 +26,6 @@ const genDayId = () => 'day_' + Math.random().toString(36).substring(2, 9);
 const genExId = () => 'ex_' + Math.random().toString(36).substring(2, 9);
 
 const MUSCLE_GROUPS = ['Pecho', 'Espalda', 'Cuádriceps', 'Isquiosurales', 'Hombros', 'Bíceps', 'Tríceps', 'Glúteos', 'Pantorrillas', 'Abdomen'] as const;
-
-interface LocalExercise {
-  id: string;
-  nombre: string;
-  grupoMuscular: string;
-  variables?: Record<string, string>;
-  progression_notes?: string;
-  progression_type?: 'linear' | 'double' | 'undulating' | 'deload';
-  progression_params?: Record<string, any>;
-}
-
-interface LocalDay {
-  id: string;
-  name: string;
-  exercises: LocalExercise[];
-}
-
-interface GlobalVarLocal {
-  id: string;
-  label: string;
-  type: string;
-  defaultValue: string;
-}
-
-const DEFAULT_GLOBAL_VARS: GlobalVarLocal[] = [
-  { id: "series de aproximacion", label: "SERIES DE APROXIMACION", type: "number", defaultValue: "2" },
-  { id: "series de trabajo", label: "SERIES DE TRABAJO", type: "text", defaultValue: "3" },
-  { id: "repeticiones", label: "REPETICIONES", type: "text", defaultValue: "10-12" },
-  { id: "tempo", label: "TEMPO", type: "text", defaultValue: "2:1:1" },
-  { id: "rir", label: "RIR", type: "number", defaultValue: "2" },
-  { id: "descanso", label: "DESCANSO(MIN)", type: "number", defaultValue: "2" },
-  { id: "peso", label: "PESO(KG)", type: "text", defaultValue: "10" }
-];
-
-const DEFAULT_VAR_DEFS: Record<string, string> = {
-  "series de aproximacion": "Son series previas con poco peso para calentar los músculos y preparar las articulaciones sin cansarte. Ejemplo: Si vas a levantar 50kg, haces una serie previa con solo la barra o con 20kg.",
-  "series de trabajo": "Son las series reales del plan donde el esfuerzo es alto y cuentan para el progreso. Ejemplo: Hacer 3 series de 10 repeticiones con el peso máximo que dominas.",
-  "repeticiones": "Es el número de veces que realizas el movimiento completo del ejercicio dentro de una serie. Ejemplo: hacer 12 sentadillas seguidas sin parar.",
-  "tempo": "Es la velocidad a la que realizas cada fase del movimiento (bajada, pausa y subida). Ejemplo: En sentadilla, bajar en 3 segundos, hacer 1 segundo de pausa abajo y subir rápido en 1 segundo.",
-  "rir": "Indica cuántas repeticiones sientes que podrías haber hecho antes de llegar al fallo total. Ejemplo: Si haces 10 repeticiones con un RIR 2, significa que terminaste sintiendo que podrías haber hecho 2 más.",
-  "descanso": "El tiempo que esperas entre una serie y otra para recuperar energía. Ejemplo: Cronometrar 2 minutos sentado antes de empezar la siguiente serie.",
-  "peso": "Representa la resistencia externa que se opone a la contracción muscular para generar estímulo de adaptación en el organismo."
-};
 
 const createEmptyExercises = (count: number): LocalExercise[] =>
   Array.from({ length: count }, () => ({ id: genExId(), nombre: '', grupoMuscular: '', variables: {} }));
@@ -296,7 +255,7 @@ export const QuickStartPlanner: React.FC = () => {
           if (planData.variableDefinitions) {
             setVarDefinitions(planData.variableDefinitions);
           } else {
-            setVarDefinitions({ ...DEFAULT_VAR_DEFS });
+            setVarDefinitions({ ...PLAN_VARIABLE_DEFINITIONS });
           }
           if (planData.weekdayMapping) {
             setWeekdayMapping(planData.weekdayMapping);
@@ -346,8 +305,8 @@ export const QuickStartPlanner: React.FC = () => {
   const [startDate, setStartDate] = useState(todayISO());
   const [globalNote, setGlobalNote] = useState('');
   const [days, setDays] = useState<LocalDay[]>([createDefaultDay(0)]);
-  const [globalVars, setGlobalVars] = useState<GlobalVarLocal[]>(DEFAULT_GLOBAL_VARS.map((v) => ({ ...v })));
-  const [varDefinitions, setVarDefinitions] = useState<Record<string, string>>(() => ({ ...DEFAULT_VAR_DEFS }));
+  const [globalVars, setGlobalVars] = useState<GlobalVariable[]>(() => createPlanVariables('athlete'));
+  const [varDefinitions, setVarDefinitions] = useState<Record<string, string>>(() => ({ ...PLAN_VARIABLE_DEFINITIONS }));
   const [weekdayMapping, setWeekdayMapping] = useState<Record<string, number>>({
     '0': -1, '1': -1, '2': -1, '3': -1, '4': -1, '5': -1, '6': -1
   });
@@ -477,7 +436,7 @@ export const QuickStartPlanner: React.FC = () => {
       return;
     }
 
-    const newVar: GlobalVarLocal = {
+    const newVar: GlobalVariable = {
       id: varId,
       label: cleanName.toUpperCase(),
       type: 'text',
@@ -609,26 +568,10 @@ export const QuickStartPlanner: React.FC = () => {
   };
 
   const updateExerciseVariables = (dayId: string, exId: string, updates: Record<string, string>) => {
-    setDays((prev) =>
-      prev.map((d) =>
-        d.id === dayId
-          ? {
-              ...d,
-              exercises: d.exercises.map((e) =>
-                e.id === exId
-                  ? {
-                      ...e,
-                      variables: {
-                        ...(e.variables || {}),
-                        ...updates,
-                      },
-                    }
-                  : e
-              ),
-            }
-          : d
-      )
-    );
+    setDays(prev => updatePlanExercise(prev, dayId, exId, exercise => ({
+      ...exercise,
+      variables: { ...exercise.variables, ...updates },
+    })));
   };
 
   const updateExerciseVariable = (dayId: string, exId: string, varKey: string, value: string) => {
@@ -658,26 +601,22 @@ export const QuickStartPlanner: React.FC = () => {
   };
 
   const updateDayName = (dayId: string, name: string) => {
-    setDays((prev) => prev.map((d) => (d.id === dayId ? { ...d, name } : d)));
+    setDays(prev => updatePlanDay(prev, dayId, day => ({ ...day, name })));
   };
 
   // ── Exercise Management ───────────────────────────────────────────────────────
   const addExercise = (dayId: string) => {
-    setDays((prev) =>
-      prev.map((d) =>
-        d.id === dayId
-          ? { ...d, exercises: [...d.exercises, { id: genExId(), nombre: '', grupoMuscular: '', variables: {} }] }
-          : d
-      )
-    );
+    setDays(prev => updatePlanDay(prev, dayId, day => ({
+      ...day,
+      exercises: [...day.exercises, { id: genExId(), nombre: '', grupoMuscular: '', variables: {} }],
+    })));
   };
 
   const removeExercise = (dayId: string, exId: string) => {
-    setDays((prev) =>
-      prev.map((d) =>
-        d.id === dayId ? { ...d, exercises: d.exercises.filter((e) => e.id !== exId) } : d
-      )
-    );
+    setDays(prev => updatePlanDay(prev, dayId, day => ({
+      ...day,
+      exercises: day.exercises.filter(exercise => exercise.id !== exId),
+    })));
   };
 
   const updateExerciseName = (dayId: string, exId: string, nombre: string) => {
@@ -685,30 +624,15 @@ export const QuickStartPlanner: React.FC = () => {
     const match = ejerciciosGlobales.find(
       (ej) => normalizeSearchText(ej.nombre) === normalizeSearchText(nombre)
     );
-    setDays((prev) =>
-      prev.map((d) =>
-        d.id === dayId
-          ? {
-              ...d,
-              exercises: d.exercises.map((e) =>
-                e.id === exId
-                  ? { ...e, nombre, grupoMuscular: match ? match.grupo_muscular : e.grupoMuscular }
-                  : e
-              ),
-            }
-          : d
-      )
-    );
+    setDays(prev => updatePlanExercise(prev, dayId, exId, exercise => ({
+      ...exercise,
+      nombre,
+      grupoMuscular: match ? match.grupo_muscular : exercise.grupoMuscular,
+    })));
   };
 
   const updateExerciseGroup = (dayId: string, exId: string, grupoMuscular: string) => {
-    setDays((prev) =>
-      prev.map((d) =>
-        d.id === dayId
-          ? { ...d, exercises: d.exercises.map((e) => (e.id === exId ? { ...e, grupoMuscular } : e)) }
-          : d
-      )
-    );
+    setDays(prev => updatePlanExercise(prev, dayId, exId, exercise => ({ ...exercise, grupoMuscular })));
   };
 
   const updateGlobalVar = (varId: string, value: string) => {
@@ -732,12 +656,6 @@ export const QuickStartPlanner: React.FC = () => {
     setSaving(true);
 
     try {
-      // Build default variables as Record
-      const defaultVarsAsRecord: Record<string, string> = {};
-      globalVars.forEach((v) => {
-        defaultVarsAsRecord[v.label.toLowerCase().trim()] = v.defaultValue;
-      });
-
       const planData: PlanData = {
         portada: {
           userName: profile?.nombre || '',

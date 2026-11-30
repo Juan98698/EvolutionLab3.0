@@ -1,3 +1,4 @@
+import { createPlanVariables, PLAN_VARIABLE_DEFINITIONS, updatePlanDay } from '../../lib/planEditing';
 import { PlannerRMCalculator } from './PlannerRMCalculator';
 import { PlanCoverEditor } from './PlanCoverEditor';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -46,26 +47,6 @@ import {
 import { Radar } from 'react-chartjs-2';
 
 ChartJS.register(RadialLinearScale, ArcElement, ChartTooltipPlugin, ChartLegendPlugin, ChartPointElement, ChartLineElement, ChartFiller);
-
-const DEFAULT_VARIABLE_DEFINITIONS: Record<string, string> = {
-  "series de aproximacion": "Son series previas con poco peso para calentar los músculos y preparar las articulaciones sin cansarte. Ejemplo: Si vas a levantar 50kg, haces una serie previa con solo la barra o con 20kg.",
-  "series de trabajo": "Son las series reales del plan donde el esfuerzo es alto y cuentan para el progreso. Ejemplo: Hacer 3 series de 10 repeticiones con el peso máximo que dominas.",
-  "repeticiones": "Es el número de veces que realizas el movimiento completo del ejercicio dentro de una serie. Ejemplo: hacer 12 sentadillas seguidas sin parar.",
-  "tempo": "Es la velocidad a la que realizas cada fase del movimiento (bajada, pausa y subida). Ejemplo: En sentadilla, bajar en 3 segundos, hacer 1 segundo de pausa abajo y subir rápido en 1 segundo.",
-  "rir": "Indica cuántas repeticiones sientes que podrías haber hecho antes de llegar al fallo total. Ejemplo: Si haces 10 repeticiones con un RIR 2, significa que terminaste sintiendo que podrías haber hecho 2 más.",
-  "descanso": "El tiempo que esperas entre una serie y otra para recuperar energía. Ejemplo: Cronometrar 2 minutos sentado antes de empezar la siguiente serie.",
-  "peso": "Representa la resistencia externa que se opone a la contracción muscular para generar estímulo de adaptación en el organismo."
-};
-
-const DEFAULT_VARS: GlobalVariable[] = [
-  { id: "series de aproximacion", label: "SERIES DE APROXIMACION", type: "number", defaultValue: "2" },
-  { id: "series de trabajo", label: "SERIES DE TRABAJO", type: "text", defaultValue: "3" },
-  { id: "repeticiones", label: "REPETICIONES", type: "text", defaultValue: "10-12" },
-  { id: "tempo", label: "TEMPO", type: "text", defaultValue: "2:1:1" },
-  { id: "rir", label: "RIR", type: "number", defaultValue: "2" },
-  { id: "descanso", label: "DESCANSO(MIN)", type: "number", defaultValue: "120" },
-  { id: "peso", label: "PESO(KG)", type: "text", defaultValue: "10" }
-];
 
 export const PlanPlanner: React.FC = () => {
   const { clienteId } = useParams<{ clienteId: string }>();
@@ -625,8 +606,8 @@ export const PlanPlanner: React.FC = () => {
       return arr;
     };
 
-    setGlobalVariables(DEFAULT_VARS);
-    setVariableDefinitions(DEFAULT_VARIABLE_DEFINITIONS);
+    setGlobalVariables(createPlanVariables('coach'));
+    setVariableDefinitions({ ...PLAN_VARIABLE_DEFINITIONS });
     setWeekdayMapping({ '0': -1, '1': -1, '2': -1, '3': -1, '4': -1, '5': -1, '6': -1 });
     setTrainingDays([
       { id: "day_1", name: "Día 1 - Pecho y Tríceps", exercises: initialExercises(3) },
@@ -777,11 +758,11 @@ export const PlanPlanner: React.FC = () => {
           if (p.globalVariables && Array.isArray(p.globalVariables) && p.globalVariables.length > 0) {
             setGlobalVariables(p.globalVariables);
           } else {
-            setGlobalVariables(DEFAULT_VARS);
+            setGlobalVariables(createPlanVariables('coach'));
           }
           if (p.weeklyTargets) setWeeklyTargets(p.weeklyTargets);
           setVariableDefinitions({
-            ...DEFAULT_VARIABLE_DEFINITIONS,
+            ...PLAN_VARIABLE_DEFINITIONS,
             ...(p.variableDefinitions || {})
           });
           
@@ -984,41 +965,22 @@ export const PlanPlanner: React.FC = () => {
   };
 
   const handleDayNameChange = (dayId: string, newName: string) => {
-    setTrainingDays(prev =>
-      prev.map(d => (d.id === dayId ? { ...d, name: newName } : d))
-    );
+    setTrainingDays(prev => updatePlanDay(prev, dayId, day => ({ ...day, name: newName })));
   };
 
   // Ejercicios
   const handleAddExercise = (dayId: string) => {
-    setTrainingDays(prev =>
-      prev.map(d => {
-        if (d.id === dayId) {
-          return {
-            ...d,
-            exercises: [
-              ...d.exercises,
-              { id: generateId(), nombre: '', nombre_original: '', variables: {} }
-            ]
-          };
-        }
-        return d;
-      })
-    );
+    setTrainingDays(prev => updatePlanDay(prev, dayId, day => ({
+      ...day,
+      exercises: [...day.exercises, { id: generateId(), nombre: '', nombre_original: '', variables: {} }],
+    })));
   };
 
   const handleRemoveExercise = (dayId: string, exId: string) => {
-    setTrainingDays(prev =>
-      prev.map(d => {
-        if (d.id === dayId) {
-          return {
-            ...d,
-            exercises: d.exercises.filter(ex => ex.id !== exId)
-          };
-        }
-        return d;
-      })
-    );
+    setTrainingDays(prev => updatePlanDay(prev, dayId, day => ({
+      ...day,
+      exercises: day.exercises.filter(exercise => exercise.id !== exId),
+    })));
   };
 
   // Bi-series & Circuitos
@@ -1029,37 +991,25 @@ export const PlanPlanner: React.FC = () => {
     if (!day) return;
     const result = linkExercisesWithReorder(day.exercises, anchorExId, targetExId);
     if (result.exercises === day.exercises) return;
-    setTrainingDays(prev =>
-      prev.map(d => d.id === dayId ? { ...d, exercises: result.exercises } : d)
-    );
+    setTrainingDays(prev => updatePlanDay(prev, dayId, day => ({ ...day, exercises: result.exercises })));
     setActiveSupersetMenuExId(null);
     showToast(`${result.anchorName} y ${result.targetName} están vinculados. Guarda el plan para publicar el cambio.`, 'success');
   };
 
   const handleUngroupBlockInPlanner = (dayId: string, blockId: string) => {
-    setTrainingDays(prev =>
-      prev.map(d => {
-        if (d.id !== dayId) return d;
-        return {
-          ...d,
-          exercises: ungroupBlock(d.exercises, blockId)
-        };
-      })
-    );
+    setTrainingDays(prev => updatePlanDay(prev, dayId, day => ({
+      ...day,
+      exercises: ungroupBlock(day.exercises, blockId),
+    })));
     setActiveSupersetMenuExId(null);
     showToast('Bloque desvinculado a series estándar.', 'info');
   };
 
   const handleUpdateBlockSettingsInPlanner = (dayId: string, blockId: string, updates: { block_rest?: number; transition_rest?: number }) => {
-    setTrainingDays(prev =>
-      prev.map(d => {
-        if (d.id !== dayId) return d;
-        return {
-          ...d,
-          exercises: updateBlockSettings(d.exercises, blockId, updates)
-        };
-      })
-    );
+    setTrainingDays(prev => updatePlanDay(prev, dayId, day => ({
+      ...day,
+      exercises: updateBlockSettings(day.exercises, blockId, updates),
+    })));
   };
 
   const handleExerciseChange = (dayId: string, exId: string, field: keyof Exercise, val: any) => {

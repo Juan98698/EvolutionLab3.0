@@ -226,20 +226,11 @@ describe('AthleteNutritionCard — Vista de Nutrición del Atleta', () => {
       expect(screen.getByRole('button', { name: /📄 Descargar PDF/i })).toBeInTheDocument();
     });
 
-    // Verificar que en el render oculto del PDF existe el branding del entrenador
-    const pdfHiddenContainer = document.getElementById('athlete-pdf-render');
-    expect(pdfHiddenContainer).toBeInTheDocument();
-    expect(pdfHiddenContainer?.textContent).toContain('JUAN COACH ELITE');
-    expect(pdfHiddenContainer?.textContent).toContain('Ciencia aplicada a la hipertrofia');
-
-    // Verificar que en el PDF aparecen los demás días de la semana (y no solo el lunes)
-    expect(pdfHiddenContainer?.textContent).toContain('LUNES');
-    expect(pdfHiddenContainer?.textContent).toContain('MARTES');
-    expect(pdfHiddenContainer?.textContent).toContain('MIÉRCOLES');
-    expect(pdfHiddenContainer?.textContent).toContain('JUEVES');
-    expect(pdfHiddenContainer?.textContent).toContain('VIERNES');
-    expect(pdfHiddenContainer?.textContent).toContain('SÁBADO');
-    expect(pdfHiddenContainer?.textContent).toContain('DOMINGO');
+    expect(document.getElementById('athlete-pdf-render')).toBeNull();
+    let exportedText: string | null | undefined;
+    mockGenerateNutritionPDF.mockImplementationOnce(async (id: string) => {
+      exportedText = document.getElementById(id)?.textContent;
+    });
 
     // Presionar el botón Descargar PDF
     const downloadPdfBtn = screen.getByRole('button', { name: /📄 Descargar PDF/i });
@@ -251,7 +242,13 @@ describe('AthleteNutritionCard — Vista de Nutrición del Atleta', () => {
         'athlete-pdf-render',
         expect.stringContaining('Plan_Nutricional_Lorena_Gamboa_Hernandez_Semana_Completa.pdf')
       );
+      expect(document.getElementById('athlete-pdf-render')).toBeNull();
     });
+    expect(exportedText).toContain('JUAN COACH ELITE');
+    expect(exportedText).toContain('Ciencia aplicada a la hipertrofia');
+    for (const day of ['LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO', 'DOMINGO']) {
+      expect(exportedText).toContain(day);
+    }
   });
 
   it('4. Permite alternar el alcance del PDF a un solo día si el atleta lo desea', async () => {

@@ -85,3 +85,16 @@ html[data-design="studio"] .studio-admin-primary { background:var(--studio-accen
   .studio-attention>div { flex:1; min-width:0; }
   .studio-attention>.studio-text-button { margin-left:0; width:100%; min-height:44px; }
 }
+.athlete-nutrition-section { margin-block:24px; }
+.athlete-nutrition-entry {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+  padding:16px;
+  border:1px solid var(--studio-border);
+  border-radius:var(--studio-radius);
+  background:var(--studio-surface);
+}
+.athlete-nutrition-entry h2 { margin:0; font-size:1rem; }
