@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import type { PlanData } from '../src/types/database.types';
 
 const A = 'Press de banca';
 const B = 'Remo con mancuerna';
@@ -70,10 +71,27 @@ test('Entrenador: un bloque guardado sobrevive a la reapertura y lo ejecuta el a
   await page.locator('[data-exercise-id="station-0"]').getByRole('button', { name: /Súper Serie \/ Circuito/ }).click();
   await page.getByRole('button', { name: new RegExp(B) }).click();
   await expect(sequence(page).getByRole('listitem')).toHaveText([new RegExp(A), new RegExp(B)]);
+  const roundRest = page.getByRole('spinbutton', { name: /Descanso ronda/i });
+  const transitionRest = page.getByRole('spinbutton', { name: /Transición/i });
+  await roundRest.fill('47');
+  await transitionRest.fill('9');
   await page.locator('.btn-save-mobile').click();
   await expect(page.getByText(/Plan guardado con éxito/)).toBeVisible();
+  const savedExercises = await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('e2e:superset-plan') || '{}') as PlanData;
+    return saved.trainingDays?.[0].exercises || [];
+  });
+  expect(savedExercises.map(exercise => exercise.nombre)).toEqual([A, B, C]);
+  expect(savedExercises[0].block_id).toBeTruthy();
+  expect(savedExercises.slice(0, 2)).toMatchObject([
+    { block_id: savedExercises[0].block_id, block_rest: 47, transition_rest: 9 },
+    { block_id: savedExercises[0].block_id, block_rest: 47, transition_rest: 9 },
+  ]);
+  expect(savedExercises[2].block_id).toBeUndefined();
   await page.reload();
   await expect(sequence(page).getByRole('listitem')).toHaveText([new RegExp(A), new RegExp(B)]);
+  await expect(roundRest).toHaveValue('47');
+  await expect(transitionRest).toHaveValue('9');
   await page.locator('.btn-save-mobile').click();
   await expect(page.getByText(/Plan guardado con éxito/)).toBeVisible();
   await openWorkout(page);
@@ -81,6 +99,40 @@ test('Entrenador: un bloque guardado sobrevive a la reapertura y lo ejecuta el a
   await page.getByRole('button', { name: 'Empezar Fuerza' }).click();
   await completeSet(page, 1, B);
   await completeSet(page, 1, A);
+});
+
+test('Entrenador: edita un día y un ejercicio y conserva ambos al reabrir el plan', async ({ page }) => {
+  await seedPlan(page, false);
+  await page.goto('/trainer/plan/test-client-id?preview=trainer');
+  await page.getByRole('button', { name: /Añadir Nuevo Día/i }).click({ timeout: 20000 });
+  await page.locator('.day-name-input').fill('Técnica QA');
+  await page.getByRole('textbox', { name: 'Nombre del ejercicio 1' }).fill('Sentadilla QA');
+  await page.getByRole('button', { name: /Añadir ejercicio/i }).click();
+  await page.getByRole('textbox', { name: 'Nombre del ejercicio 2' }).fill('Remo QA');
+  await page.locator('.btn-save-mobile').click();
+  await expect(page.getByText(/Plan guardado con éxito/)).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Técnica QA', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Nombre del ejercicio 1' })).toHaveValue('Sentadilla QA');
+  await expect(page.getByRole('textbox', { name: 'Nombre del ejercicio 2' })).toHaveValue('Remo QA');
+});
+
+test('Entrenador: el radar de volumen se carga al pulsar Ver Simetría', async ({ page }) => {
+  const requests = new Set<string>();
+  page.on('request', request => requests.add(new URL(request.url()).pathname));
+  await seedPlan(page, false);
+  await page.goto('/trainer/plan/test-client-id?preview=trainer');
+  const open = page.getByRole('button', { name: /Ver Simetría/i });
+  await expect(open).toBeVisible({ timeout: 20000 });
+  const chartRequested = () => [...requests].some(path => /PlanDayVolumeChart/.test(path));
+  expect(chartRequested()).toBe(false);
+  await open.click();
+  await expect(page.getByText('DISTRIBUCIÓN DE VOLUMEN POR GRUPO MUSCULAR')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.day-card canvas')).toBeVisible();
+  await expect(page.getByText(/Basado en 6 series de trabajo/)).toBeVisible();
+  expect(chartRequested()).toBe(true);
+  await page.getByRole('button', { name: /Ocultar Simetría/i }).click();
+  await expect(page.locator('.day-card canvas')).toHaveCount(0);
 });
 
 test('El atleta puede pausar sin conexión y retomar la misma serie de una superserie', async ({ page }) => {
