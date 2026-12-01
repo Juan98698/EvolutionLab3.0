@@ -589,6 +589,21 @@ export const mapExerciseToLiftKey = (normName: string): string | null => {
   return null;
 };
 
+export function getExerciseOneRepMax(name: string, marks: Record<string, number>): number {
+  const normalized = (name || '').toLowerCase().trim();
+  const alias = mapExerciseToLiftKey(normalized);
+  const keys = [normalized, normalized.replace(/ /g, '_')];
+  if (alias) {
+    keys.push(alias, alias.replace(/ /g, '_'), alias.replace(/_/g, ' '));
+    if (alias === 'press de banca') keys.push('press_banca');
+  }
+  for (const key of keys) {
+    const value = Number(marks[key]);
+    if (Number.isFinite(value) && value > 0) return value;
+  }
+  return 0;
+}
+
 /**
  * Updates the athlete's functional 1RM mark for a lift using Exponential Moving Average.
  * - New PR detected → take the new value immediately.
@@ -1344,24 +1359,7 @@ export const recalculatePlanWeights = (
     ...day,
     exercises: (day.exercises || []).map((ex: any) => {
       if (!ex.nombre || isFunctionalExercise(ex)) return ex;
-      const normName = ex.nombre.toLowerCase().trim();
-
-      let oneRM = marcas[normName] || marcas[normName.replace(/ /g, '_')];
-      if (oneRM === undefined || oneRM === null || Number(oneRM) === 0 || String(oneRM).trim() === '' || isNaN(Number(oneRM))) {
-        const alias = mapExerciseToLiftKey(normName);
-        if (alias) {
-          const aliasVal = marcas[alias] ||
-                           marcas[alias.replace(/ /g, '_')] ||
-                           marcas[alias.replace(/_/g, ' ')] ||
-                           (alias.includes('banca') ? (marcas['press_banca'] || marcas['press de banca']) : undefined);
-          if (aliasVal && !isNaN(Number(aliasVal)) && Number(aliasVal) > 0) {
-            oneRM = Number(aliasVal);
-          }
-        }
-      }
-
-      const numericOneRM = Number(oneRM) || 0;
-      return applyPrescribedWeightToExercise(ex, numericOneRM, formula, rounding);
+      return applyPrescribedWeightToExercise(ex, getExerciseOneRepMax(ex.nombre, marcas), formula, rounding);
     })
   }));
 };

@@ -1,8 +1,9 @@
-import type { TrainingDay } from '../types/database.types';
+import type { PlanData, TrainingDay } from '../types/database.types';
 import type { ActiveExercise, SeriesEntry, WorkoutDraft } from './workoutDraft';
 import { ensureUniqueWorkoutExerciseIds } from './workoutDraft';
-import { isFunctionalExercise, kgToLbs } from './exerciseUtils';
+import { isFunctionalExercise } from './exerciseUtils';
 import { computeBlockTags, computeNextExerciseStep, getPendingBlockSets } from './exerciseBlockUtils';
+import { isWorkoutWeightField, resolveWorkoutLoad, workoutWeightInput } from './workoutPrescription';
 
 const parseNumericField = (val: string | undefined): number => {
   if (!val) return 0;
@@ -25,12 +26,6 @@ const parseReps = (val: string | undefined): number => {
   return Math.max(1, Math.min(50, n || 10));
 };
 
-const parsePeso = (val: string | undefined): string => {
-  if (!val) return '';
-  // Strip the robot prefix if present
-  return val.replace(/^🤖\s*/, '').trim();
-};
-
 const parseDescanso = (val: string | undefined): number => {
   if (!val) return 90;
   const n = parseNumericField(val);
@@ -44,10 +39,11 @@ export const isExerciseFinished = (ex: ActiveExercise): boolean => {
 };
 
 
-export function buildWorkoutExercises(day: TrainingDay, idx: number, weightUnit: WorkoutDraft['weightUnit']): ActiveExercise[] {
+export function buildWorkoutExercises(day: TrainingDay, idx: number, weightUnit: WorkoutDraft['weightUnit'], plan: PlanData): ActiveExercise[] {
   const normalizedDayExercises = ensureUniqueWorkoutExerciseIds(day.exercises, idx);
 
   const blockTags = computeBlockTags(normalizedDayExercises);
+  const defaultWeight = plan.globalVariables?.find(variable => isWorkoutWeightField(variable.id) || isWorkoutWeightField(variable.label))?.defaultValue;
 
   // Build ActiveExercise array from plan exercises
   return normalizedDayExercises.map((ex) => {
@@ -79,16 +75,10 @@ export function buildWorkoutExercises(day: TrainingDay, idx: number, weightUnit:
     const repsObjetivoNum = repsObjetivoRaw
       ? parseInt(repsObjetivoRaw.replace(/^🤖\s*/, '').trim(), 10)
       : NaN;
-    const numReps = (!isNaN(repsObjetivoNum) && repsObjetivoNum > 0)
+    const load = resolveWorkoutLoad(ex, plan.periodizationConfig, defaultWeight);
+    const numReps = load.calculation?.reps ?? (repsObjetivoNum > 0
       ? repsObjetivoNum
-      : parseReps(repsRaw);
-
-    const pesoKey = Object.keys(vars).find(k => {
-      const kl = k.toLowerCase();
-      return kl.includes('peso') || kl.includes('carga');
-    });
-    const pesoRaw = pesoKey ? vars[pesoKey] : undefined;
-    const pesoSugerido = parsePeso(pesoRaw);
+      : parseReps(repsRaw));
 
     const descansoKey = Object.keys(vars).find(k => {
       const kl = k.toLowerCase();
@@ -105,8 +95,7 @@ export function buildWorkoutExercises(day: TrainingDay, idx: number, weightUnit:
 
     const series: SeriesEntry[] = Array.from({ length: numSeries }, () => ({
       reps: numReps,
-      peso: weightUnit === 'lbs' && /^\d+([.,]\d+)?$/.test(pesoSugerido)
-        ? String(kgToLbs(pesoSugerido.replace(',', '.'))) : pesoSugerido,
+      peso: workoutWeightInput(load.weight, weightUnit),
       done: false,
     }));
 
@@ -114,9 +103,9 @@ export function buildWorkoutExercises(day: TrainingDay, idx: number, weightUnit:
       id: ex.id,
       nombre: ex.nombre || 'Ejercicio',
       grupo: (ex as any).grupo_muscular || ex.grupo_muscular || '',
-      suggestedPeso: pesoSugerido,
+      suggestedPeso: workoutWeightInput(load.weight, 'kg'),
       suggestedReps: numReps,
-      targetRIR: rirRaw || '',
+      targetRIR: load.calculation ? String(load.calculation.rir) : rirRaw || '',
       descanso,
       descansosReales: [],
       series,

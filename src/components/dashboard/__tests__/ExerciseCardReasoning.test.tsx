@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import { ExerciseCard } from '../ExerciseCard';
 import { WorkoutCard } from '../WorkoutCard';
+import { buildWorkoutExercises } from '../../../lib/workoutProgress';
 import { Exercise, GlobalVariable, PeriodizationConfig, TrainingDay } from '../../../types/database.types';
 
 describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
@@ -62,6 +63,52 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
    * 1. PRUEBAS A CORTO PLAZO: Interacción Directa con el Robot 🤖
    * ───────────────────────────────────────────────────────────────────────── */
   describe('Corto Plazo: Interacción y Desglose Científico del Robot 🤖', () => {
+    it('comparte 82.5 kg entre tarjeta, robot y sesión aunque el plan conserve una pauta anterior de 80 kg', () => {
+      const exercise: Exercise = {
+        id: 'hammer', nombre: 'Press plano en máquina hammer',
+        variables: { 'series de trabajo': '2', repeticiones: '10-12', rir: '1', peso: '🤖 80 kg' },
+        progression_notes: '🤖 Peso ajustado a 80 kg según tu 1RM actualizado (112.6 kg). | Buena recuperación y estímulo moderado.',
+      };
+      const config: PeriodizationConfig = {
+        ...mockPeriodizationConfig, marcas_1rm: { 'press plano en máquina hammer': 112.6 },
+      };
+      const day: TrainingDay = { id: 'upper', name: 'Upper 1', exercises: [exercise] };
+      const { container } = render(<ExerciseCard exercise={exercise} dayId={day.id}
+        globalVariables={mockGlobalVariables} variableDefinitions={mockVariableDefinitions}
+        isChecked={false} onToggleCheck={vi.fn()} periodizationConfig={config} />);
+      const robot = screen.getByRole('button', { name: /82\.5 kg/ });
+      expect(container.textContent).not.toContain('80 kg');
+      expect(container.textContent).toContain('Buena recuperación y estímulo moderado.');
+      fireEvent.click(robot);
+      const dialog = screen.getByRole('dialog', { name: 'Ajuste Automático de Carga' });
+      expect(dialog.textContent).toContain('82.5 kg');
+      expect(dialog.textContent).not.toContain('80 kg');
+      expect(dialog.textContent).toContain('Buena recuperación y estímulo moderado.');
+      const plan = { periodizationConfig: config, globalVariables: mockGlobalVariables };
+      expect(buildWorkoutExercises(day, 0, 'kg', plan)[0]).toMatchObject({
+        suggestedPeso: '82.5', suggestedReps: 10,
+        series: [{ peso: '82.5', reps: 10, done: false }, { peso: '82.5', reps: 10, done: false }],
+      });
+      expect(buildWorkoutExercises(day, 0, 'lbs', plan)[0].series[0].peso).toBe('181.9');
+      expect(exercise.variables.peso).toBe('🤖 80 kg');
+    });
+
+    it('respeta la carga guardada cuando el ejercicio se rige por una regla explícita', () => {
+      const exercise: Exercise = {
+        id: 'bench', nombre: 'Press de banca', progression_type: 'linear',
+        variables: { repeticiones: '10', rir: '1', peso: '🤖 80 kg' },
+      };
+      const config = { ...mockPeriodizationConfig, marcas_1rm: { 'press de banca': 112.6 } };
+      render(<ExerciseCard exercise={exercise} dayId="upper" globalVariables={mockGlobalVariables}
+        variableDefinitions={mockVariableDefinitions} isChecked={false} onToggleCheck={vi.fn()} periodizationConfig={config} />);
+      fireEvent.click(screen.getByRole('button', { name: /80 kg/ }));
+      const dialog = screen.getByRole('dialog', { name: 'Sobrecarga Progresiva de Carga' });
+      expect(dialog.textContent).toContain('80 kg');
+      expect(dialog.textContent).not.toContain('82.5 kg');
+      expect(buildWorkoutExercises({ id: 'upper', name: 'Upper 1', exercises: [exercise] }, 0, 'kg', {
+        periodizationConfig: config,
+      })[0].series[0].peso).toBe('80');
+    });
     it('renderiza la variable calibrada con el botón interactivo del robot y badge destacado', () => {
       const exercise: Exercise = {
         id: 'ex-1',
@@ -76,7 +123,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
         progression_notes: 'Buena recuperación y estímulo moderado. Se incrementa +1 serie para avanzar hacia el MAV.'
       };
 
-      const { container } = render(
+      render(
         <ExerciseCard
           exercise={exercise}
           dayId="day-1"
@@ -89,12 +136,11 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       );
 
       // Debe tener el badge auto-calibrado
-      const autoBadge = container.querySelector('.var-badge.badge-auto-calibrated');
+      const robotBtn = screen.getByRole('button', { name: /57\.5 kg/ });
+      const autoBadge = robotBtn.closest('.var-badge.badge-auto-calibrated');
       expect(autoBadge).toBeTruthy();
 
       // Debe renderizar el botón del robot con título explicativo mostrando el peso calibrado (57.5 kg, coherente con el modal)
-      const robotBtn = container.querySelector('button[title*="motivo del ajuste"]');
-      expect(robotBtn).toBeTruthy();
       expect(robotBtn?.textContent).toContain('57.5 kg');
     });
 
@@ -124,7 +170,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
         }
       };
 
-      const { container } = render(
+      render(
         <ExerciseCard
           exercise={exerciseWithStaleWeight}
           dayId="day-1"
@@ -137,15 +183,14 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       );
 
       // El badge en la tarjeta del plan DEBE mostrar el peso calibrado (87.5 kg), NO el obsoleto 60 kg
-      const pesoBadge = container.querySelector('.var-badge.badge-auto-calibrated');
+      const robotBtn = screen.getByRole('button', { name: /87\.5 kg/ });
+      const pesoBadge = robotBtn.closest('.var-badge.badge-auto-calibrated');
       expect(pesoBadge).toBeTruthy();
       expect(pesoBadge?.textContent).toContain('87.5 kg');
       expect(pesoBadge?.textContent).not.toContain('60 kg');
 
       // Al hacer clic en el botón del robot, el panel DEBE mostrar exactamente 87.5 kg
-      const robotBtn = pesoBadge?.querySelector('button[title*="motivo del ajuste"]');
-      expect(robotBtn).toBeTruthy();
-      fireEvent.click(robotBtn!);
+      fireEvent.click(robotBtn);
 
       const panel = screen.getByRole('dialog');
       expect(panel).toBeTruthy();
@@ -168,7 +213,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
         progression_notes: 'Buena recuperación y estímulo moderado. Se incrementa +1 serie para avanzar hacia el MAV.'
       };
 
-      const { container } = render(
+      render(
         <ExerciseCard
           exercise={exercise}
           dayId="day-1"
@@ -180,14 +225,13 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
         />
       );
 
-      const robotTrigger = container.querySelector('.reasoning-tooltip-trigger');
-      expect(robotTrigger).toBeTruthy();
+      const robotTrigger = screen.getByRole('button', { name: /Ver razonamiento: Ajuste Automático de Carga/ });
 
       // Antes del clic, el panel no está visible
       expect(screen.queryByRole('dialog')).toBeNull();
 
       // Clic para abrir
-      fireEvent.click(robotTrigger!);
+      fireEvent.click(robotTrigger);
 
       // Ahora el panel debe estar abierto
       const panel = screen.getByRole('dialog');
@@ -359,7 +403,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
         }
       };
 
-      const { container } = render(
+      render(
         <ExerciseCard
           exercise={exercise}
           dayId="day-1"
@@ -371,8 +415,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
         />
       );
 
-      const trigger = container.querySelector('.reasoning-tooltip-trigger');
-      fireEvent.click(trigger!);
+      fireEvent.click(screen.getByRole('button', { name: /Ver razonamiento: Ajuste Automático de Carga/ }));
 
       // Abrir acordeón matemático
       const mathToggleBtn = screen.getByRole('button', { name: /cálculo matemático/i });
@@ -438,7 +481,7 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
         ]
       };
 
-      const { container } = render(
+      render(
         <WorkoutCard
           day={mockDay}
           globalVariables={mockGlobalVariables}
@@ -450,11 +493,10 @@ describe('ExerciseCard & WorkoutCard Robot Reasoning Tooltip Tests', () => {
       );
 
       // Verificar que el badge del robot existe dentro de WorkoutCard
-      const robotBtn = container.querySelector('button[title*="motivo del ajuste"]');
-      expect(robotBtn).toBeTruthy();
+      const robotBtn = screen.getByRole('button', { name: /57\.5 kg/ });
 
       // Abrir el panel desde dentro de WorkoutCard
-      fireEvent.click(robotBtn!);
+      fireEvent.click(robotBtn);
       expect(screen.queryByRole('dialog')).toBeTruthy();
       expect(screen.queryByRole('dialog')?.textContent).toContain('57.5 kg');
     });

@@ -2,22 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { PlanData } from '../types/database.types';
 import { supabase } from '../lib/supabaseClient';
 import { normalizePlan } from '../lib/normalizePlan';
-import { recalculatePlanWeights } from '../lib/periodizationEngine';
 import { bindPlanSnapshot, persistPlanSnapshot } from '../lib/planCache';
 
 type Callbacks = { showToast: (message: string, type: 'info' | 'error') => void; onUpdates: () => void; refreshProfile: () => void };
-function prepare(plan: PlanData): PlanData {
-  const normalized = normalizePlan(plan);
-  const config = normalized.periodizationConfig;
-  return config?.enabled && config.marcas_1rm && Object.keys(config.marcas_1rm).length
-    ? { ...normalized, trainingDays: recalculatePlanWeights(normalized.trainingDays || [], config.marcas_1rm, config.formula_preferida, config.redondeo_peso) }
-    : normalized;
-}
 function cachedPlan(userId: string | undefined): PlanData | null {
   if (!userId || localStorage.getItem('evolution_plan_owner') !== userId) return null;
   try {
     const raw = localStorage.getItem('pwa_client_plan');
-    return raw ? prepare(JSON.parse(raw)) : null;
+    return raw ? normalizePlan(JSON.parse(raw)) : null;
   } catch { return null; }
 }
 
@@ -49,7 +41,7 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
           if (!isSoloClient) latest.current.showToast('No tienes un plan activo asignado.', 'info');
           return;
         }
-        let next = prepare(row.datos_plan);
+        let next = normalizePlan(row.datos_plan);
         if (next.periodizationConfig?.has_new_updates) {
           latest.current.onUpdates();
           next = { ...next, periodizationConfig: { ...next.periodizationConfig, has_new_updates: false } };

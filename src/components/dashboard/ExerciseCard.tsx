@@ -3,7 +3,7 @@ import { Exercise, GlobalVariable, PeriodizationConfig } from '../../types/datab
 import RestTimer from '../common/RestTimer';
 import { isFunctionalExercise, getFunctionalVariableLabel } from '../../lib/exerciseUtils';
 import ReasoningTooltip, { buildLoadReasoningSteps, ReasoningStep } from '../common/ReasoningTooltip';
-import { getPrescribedLoadDetailed, mapExerciseToLiftKey } from '../../lib/periodizationEngine';
+import { isWorkoutWeightField, resolveWorkoutLoad } from '../../lib/workoutPrescription';
 
 interface ExerciseCardProps {
   exercise: Exercise;
@@ -124,6 +124,9 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
   const defaultIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>';
 
   const displayName = (exercise.nombre || '').trim() || (index !== undefined ? `Ejercicio ${index + 1}` : 'Ejercicio');
+  const isFunc = isFunctionalExercise(exercise);
+  const defaultWeight = globalVariables.find(variable => isWorkoutWeightField(variable.id) || isWorkoutWeightField(variable.label))?.defaultValue;
+  const load = resolveWorkoutLoad(exercise, periodizationConfig, defaultWeight);
 
   return (
     <div
@@ -202,12 +205,12 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
 
       <div className="vars-badges" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
         {globalVariables.map((v) => {
+          const isPesoField = isWorkoutWeightField(v.id) || isWorkoutWeightField(v.label);
           const rawVal = exercise.variables[v.id];
           const val = rawVal !== undefined && rawVal !== '' ? rawVal : v.defaultValue;
-          const value = String(val ?? '').trim();
+          const value = isPesoField ? load.weight : String(val ?? '').trim();
           if (!value || value === '(sin definir)') return null;
 
-          const isFunc = isFunctionalExercise(exercise);
           const varId = v.id.trim().toLowerCase();
           const cleanLabel = v.label.toLowerCase().replace(/\(.*?\)/g, '').trim();
           const icon = iconMap[varId] || iconMap[cleanLabel] || defaultIcon;
@@ -232,32 +235,16 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
           const displayBadgeLabel = getFunctionalVariableLabel(v.id, v.label, isFunc);
 
           // 🤖 REASONING / CALIBRACIÓN INTELIGENTE DEL ROBOT 🤖
-          let isAuto = typeof value === 'string' && value.includes('🤖');
+          let isAuto = isPesoField ? load.automatic : value.includes('🤖');
           const cleanValue = displayValue.replace(/^🤖\s*/, '').trim();
-          const isPesoField = varId === 'peso' || cleanLabel.includes('peso');
           const isRepsField = varId === 'repeticiones' || varId === 'reps' || varId === 'reps_objetivo' || cleanLabel.includes('repeticion') || cleanLabel.includes('reps');
           const isDescansoField = varId === 'descanso' || cleanLabel.includes('descanso');
 
-          // Búsqueda de 1RM si aplica para este ejercicio
-          const normName = (exercise.nombre || '').toLowerCase().trim();
-          const marcas = periodizationConfig?.marcas_1rm || {};
-          let oneRM = marcas[normName];
-          if (!oneRM) {
-            const alias = mapExerciseToLiftKey(normName);
-            if (alias) oneRM = marcas[alias];
-          }
-          const hasOneRM = !isFunc && periodizationConfig?.enabled && typeof oneRM === 'number' && oneRM > 0;
-
-          // Si el campo de peso no traía 🤖 pero el atleta tiene 1RM configurado y periodización activa:
-          if (isPesoField && hasOneRM) {
-            isAuto = true;
-          }
-
           // Verificación de repeticiones automáticas (reps_objetivo o robot en repeticiones)
           const repsObjRaw = exercise.variables?.['reps_objetivo'];
-          const repsObjClean = repsObjRaw ? String(repsObjRaw).replace(/^🤖\s*/, '').trim() : '';
+          const repsObjClean = load.calculation ? String(load.calculation.reps) : String(repsObjRaw || '').replace(/^🤖\s*/, '').trim();
           const hasAutoReps = isRepsField && (
-            (typeof value === 'string' && value.includes('🤖')) ||
+            Boolean(load.calculation) || value.includes('🤖') ||
             (typeof repsObjRaw === 'string' && repsObjRaw.includes('🤖')) ||
             (Boolean(repsObjClean) && repsObjClean !== cleanValue)
           );
@@ -271,52 +258,36 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
           let reasoningSteps: ReasoningStep[] | null = null;
           let reasoningSource = 'Evolution Lab AI - Periodización Científica';
           let reasoningResult = cleanValue;
-          const reasoningRecommendation = exercise.progression_notes || undefined;
-          let reasoningConfidence: 'high' | 'medium' = 'high';
+          const reasoningRecommendation = load.progressionNote || undefined;
           let reasoningTitle = `Ajuste Automático de ${v.label.replace(/\(.*?\)/g, '').trim()}`;
           let reasoningHumanExplanation = '';
           let reasoningSessionGoal = '';
 
           if (isAuto) {
             if (isPesoField && !isFunc) {
-              try {
-                const repsStr = repsObjRaw || exercise.variables?.['repeticiones'] || '';
-                const repsMatch = String(repsStr).match(/\d+/);
-                const reps = repsMatch ? parseInt(repsMatch[0], 10) : 0;
-                const rirStr = exercise.variables?.['rir'] || '0';
-                const rirMatch = String(rirStr).match(/\d+/);
-                const targetRIR = rirMatch ? parseFloat(rirMatch[0]) : 0;
-
-                if (oneRM && oneRM > 0 && reps > 0) {
-                  const formula = periodizationConfig?.formula_preferida || 'epley';
-                  const rounding = periodizationConfig?.redondeo_peso || 2.5;
-                  const lp = getPrescribedLoadDetailed(oneRM, reps, targetRIR, formula, rounding);
-                  reasoningSteps = buildLoadReasoningSteps(lp);
-                  reasoningSource = lp.source;
-                  reasoningResult = `${lp.weight} kg`;
-                  reasoningConfidence = 'high';
-                  reasoningTitle = 'Ajuste Automático de Carga';
-                  reasoningHumanExplanation = `Para tu objetivo de ${reps} repeticiones dejando ${targetRIR} en reserva (RIR ${targetRIR}), la app calibró automáticamente tu carga al ${(lp.pct1RM * 100).toFixed(0)}% de tu fuerza máxima estimada (${lp.oneRM} kg), lo que equivale a ${lp.weight} kg en los discos.`;
-                  reasoningSessionGoal = `Realiza tus series con estos ${lp.weight} kg manteniendo una técnica controlada. Si hoy completas las ${reps} reps con RIR ${targetRIR}, la app calibrará automáticamente tu próximo aumento para la siguiente semana.`;
-                }
-              } catch { /* noop */ }
-
-              if (!reasoningHumanExplanation) {
+              const calculation = load.calculation;
+              if (calculation) {
+                const { reps, rir, pct1RM, oneRM } = calculation;
+                reasoningSteps = buildLoadReasoningSteps(calculation);
+                reasoningSource = calculation.source;
+                reasoningTitle = 'Ajuste Automático de Carga';
+                reasoningHumanExplanation = `Para tu objetivo de ${reps} repeticiones dejando ${rir} en reserva (RIR ${rir}), la app calibró automáticamente tu carga al ${(pct1RM * 100).toFixed(0)}% de tu fuerza máxima estimada (${oneRM} kg), lo que equivale a ${load.weight} en los discos.`;
+                reasoningSessionGoal = `Realiza tus series con ${load.weight}, ${reps} repeticiones y RIR ${rir}, manteniendo una técnica controlada.`;
+              } else {
                 reasoningTitle = 'Sobrecarga Progresiva de Carga';
-                reasoningHumanExplanation = exercise.progression_notes || `La app incrementó automáticamente tu peso a ${cleanValue} para asegurar un estímulo efectivo de fuerza e hipertrofia basado en tu registro previo.`;
+                reasoningHumanExplanation = load.progressionNote || `La app incrementó automáticamente tu peso a ${cleanValue} para asegurar un estímulo efectivo de fuerza e hipertrofia basado en tu registro previo.`;
                 reasoningSessionGoal = `Busca completar tus series programadas con estos ${cleanValue} manteniendo una ejecución sólida y buena velocidad de movimiento.`;
               }
             } else if (isRepsField) {
               reasoningTitle = 'Ajuste Automático de Repeticiones';
               reasoningResult = `${targetReps} reps`;
-              reasoningConfidence = 'high';
               reasoningSource = isFunc ? 'Evolution Lab AI - Capacidad de Trabajo' : 'Evolution Lab AI - Doble Progresión';
 
               if (isFunc) {
-                reasoningHumanExplanation = exercise.progression_notes || `En este ejercicio funcional, la app calibró las repeticiones a ${targetReps} para aumentar la capacidad de trabajo y resistencia muscular.`;
+                reasoningHumanExplanation = load.progressionNote || `En este ejercicio funcional, la app calibró las repeticiones a ${targetReps} para aumentar la capacidad de trabajo y resistencia muscular.`;
                 reasoningSessionGoal = `Completa las ${targetReps} repeticiones manteniendo cadencia uniforme en cada ronda.`;
-              } else if (exercise.progression_notes) {
-                reasoningHumanExplanation = exercise.progression_notes;
+              } else if (load.progressionNote) {
+                reasoningHumanExplanation = load.progressionNote;
                 reasoningSessionGoal = `Mantén tu peso actual y busca completar todas las series en este nuevo objetivo de ${targetReps} repeticiones. Cuando lo logres, la app aumentará automáticamente el peso.`;
               } else if (cleanValue && cleanValue !== targetReps) {
                 reasoningHumanExplanation = `Para tu rango programado de ${cleanValue} repeticiones, la app fijó tu objetivo en ${targetReps} reps. En el sistema de Doble Progresión, comienzas en la base del rango y buscas progresar sesión a sesión hasta alcanzar el tope antes de que la app incremente automáticamente la carga en los discos.`;
@@ -346,18 +317,18 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
                     ? `Avanzar desde la base (${targetReps} reps) hacia el tope del rango antes de subir peso`
                     : 'Acumulación de volumen efectivo con RIR controlado',
                 },
-                ...(exercise.progression_notes ? [{
+                ...(load.progressionNote ? [{
                   label: 'Pauta del Motor',
-                  value: exercise.progression_notes.length > 70 ? exercise.progression_notes.substring(0, 67) + '...' : exercise.progression_notes,
+                  value: load.progressionNote.length > 70 ? load.progressionNote.substring(0, 67) + '...' : load.progressionNote,
                 }] : [])
               ];
             } else if (isDescansoField) {
               reasoningTitle = 'Ajuste Inteligente de Densidad';
-              reasoningHumanExplanation = exercise.progression_notes || `La app optimizó tu tiempo de descanso a ${cleanValue} para incrementar la densidad del estímulo de acuerdo con tu recuperación.`;
+              reasoningHumanExplanation = load.progressionNote || `La app optimizó tu tiempo de descanso a ${cleanValue} para incrementar la densidad del estímulo de acuerdo con tu recuperación.`;
               reasoningSessionGoal = 'Respeta el temporizador de descanso entre cada serie para maximizar la adaptación muscular.';
             } else {
               reasoningTitle = `Ajuste Automático — ${v.label.replace(/\(.*?\)/g, '').trim()}`;
-              reasoningHumanExplanation = exercise.progression_notes || `La app ajustó ${displayBadgeLabel} a ${cleanValue} según tu rendimiento y las reglas de sobrecarga progresiva.`;
+              reasoningHumanExplanation = load.progressionNote || `La app ajustó ${displayBadgeLabel} a ${cleanValue} según tu rendimiento y las reglas de sobrecarga progresiva.`;
               reasoningSessionGoal = 'Sigue las pautas del plan para sostener una progresión constante y sin estancamientos.';
             }
 
@@ -380,10 +351,10 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
                   formula: 'Ajuste adaptativo según tu registro y rendimiento reciente',
                 }
               ];
-              if (exercise.progression_notes) {
+              if (load.progressionNote) {
                 reasoningSteps.push({
                   label: 'Pauta del Motor',
-                  value: exercise.progression_notes.length > 70 ? exercise.progression_notes.substring(0, 67) + '...' : exercise.progression_notes,
+                  value: load.progressionNote.length > 70 ? load.progressionNote.substring(0, 67) + '...' : load.progressionNote,
                 });
               }
             }
@@ -437,7 +408,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
                   steps={reasoningSteps}
                   source={reasoningSource}
                   result={reasoningResult}
-                  confidence={reasoningConfidence}
+                  confidence="high"
                   recommendation={reasoningRecommendation}
                   trigger={
                     <button
@@ -494,7 +465,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
       {descansoMin > 0 && <RestTimer descansoMinutos={descansoMin} />}
 
       {/* Notas de Progresión */}
-      {exercise.progression_notes && exercise.progression_notes.trim() && (
+      {load.progressionNote.trim() && (
         <div
           className="progression-notes-box"
           style={{
@@ -527,7 +498,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
             </span>
           </div>
           <div style={{ whiteSpace: 'pre-line', color: 'rgba(255, 255, 255, 0.95)', fontSize: '12.5px' }}>
-            {exercise.progression_notes}
+            {load.progressionNote}
           </div>
         </div>
       )}

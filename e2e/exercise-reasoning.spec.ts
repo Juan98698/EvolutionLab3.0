@@ -73,3 +73,64 @@ test('El robot muestra el cálculo sobre la tarjeta actual sin desplazar el entr
     await expectSameScroll();
   }
 });
+
+test('La carga vigente se usa al entrenar y al retomar una superserie sin conexión', async ({ page }) => {
+  const press = 'Press plano en máquina hammer';
+  const row = 'Remo con mancuerna';
+  await page.addLocatorHandler(page.getByRole('dialog', { name: 'Primera Sesión' }), async dialog => {
+    await dialog.getByRole('button', { name: /A SEGUIR ASÍ/ }).click();
+  });
+  await page.addInitScript(({ press, row }) => {
+    const today = new Date().toISOString().slice(0, 10);
+    localStorage.setItem('pwa_push_prompt_dismissed_test-client-id', 'true');
+    localStorage.setItem('active_session_weight_unit', 'kg');
+    localStorage.setItem('e2e:superset-plan', JSON.stringify({
+      portada: { userName: 'Atleta de prueba', startDate: today },
+      periodizationConfig: { enabled: true, objetivo: 'hipertrofia', nivel_atleta: 'intermedio', fecha_evaluacion: today, marcas_1rm: { [press.toLowerCase()]: 112.6 } },
+      trainingDays: [{ id: 'upper', name: 'Upper 1', exercises: [
+        { id: 'press', nombre: press, grupo_muscular: 'Pecho', block_id: 'pair', block_rest: 90, transition_rest: 20,
+          variables: { 'series de trabajo': '2', repeticiones: '10-12', rir: '1', peso: '🤖 80 kg' },
+          progression_notes: '🤖 Peso ajustado a 80 kg según tu 1RM actualizado (112.6 kg). | Buena recuperación y estímulo moderado.' },
+        { id: 'row', nombre: row, grupo_muscular: 'Espalda', block_id: 'pair', block_rest: 90, transition_rest: 20,
+          variables: { 'series de trabajo': '2', repeticiones: '10', peso: '20' } },
+      ] }],
+    } satisfies PlanData));
+  }, { press, row });
+  await page.goto('/dashboard?preview=coached');
+  const card = page.locator('[data-exercise-id="press"].exercise-card');
+  await page.locator('#workoutCardSection').evaluate(section => section.scrollIntoView());
+  await card.getByRole('button', { name: /82\.5 kg/ }).press('Enter');
+  const robot = page.getByRole('dialog', { name: 'Ajuste Automático de Carga' });
+  await expect(robot.getByText('82.5 kg', { exact: true })).toBeVisible();
+  await expect(robot).not.toContainText('80 kg');
+  await page.keyboard.press('Escape');
+  await expect(card).not.toContainText('80 kg');
+  await expect(card).toContainText('Buena recuperación y estímulo moderado.');
+
+  // Model offline app behavior while keeping the CI development server reachable.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    window.dispatchEvent(new Event('offline'));
+  });
+  await page.getByRole('button', { name: 'Entrenar ahora', exact: true }).click();
+  await page.getByRole('button', { name: 'Empezar Upper 1', exact: true }).click();
+  const weight = (set: number) => page.getByRole('textbox', { name: `Peso serie ${set}`, exact: true });
+  const complete = (set: number) => page.getByRole('button', { name: `Marcar serie ${set} como completada`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: press, exact: true })).toBeVisible();
+  await expect(weight(1)).toHaveValue('82.5');
+  await expect(weight(2)).toHaveValue('82.5');
+  await weight(1).fill('85');
+  await complete(1);
+  await expect(page.getByRole('heading', { name: row, exact: true })).toBeVisible();
+  await complete(1);
+  await expect(page.getByRole('heading', { name: press, exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Salir de la sesión', exact: true }).click();
+  await page.getByRole('dialog', { name: '¿Salir de la sesión?' }).getByRole('button', { name: 'Salir', exact: true }).click();
+  await page.getByRole('link', { name: 'Continuar entrenamiento', exact: true }).click();
+  await expect(page.getByRole('heading', { name: press, exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Serie 2', exact: true })).toHaveAttribute('data-next-set', 'true');
+  await expect(weight(1)).toHaveValue('85');
+  await expect(weight(2)).toHaveValue('82.5');
+  expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+});

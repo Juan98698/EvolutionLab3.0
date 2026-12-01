@@ -160,7 +160,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
         const day = parsed.trainingDays?.[idx];
         if (!day || !day.exercises) return;
 
-        setExercises(buildWorkoutExercises(day, idx, weightUnit));
+        setExercises(buildWorkoutExercises(day, idx, weightUnit, parsed));
       } catch (e) {
         console.error('Error loading plan for ActiveSession:', e);
       }
