@@ -76,7 +76,7 @@ describe('TrainerAlertsHub', () => {
     expect(updated.querySelector('time')?.dateTime).toBe('2026-11-29');
     const today = screen.getByText(/1 sesión · Activo hoy · Última sesión/);
     expect(today.querySelector('time')?.dateTime).toBe('2026-11-30');
-    expect(screen.getByText('Press de la última sesión:')).toBeTruthy();
+    expect(screen.getByText('Press de la última sesión', { exact: true })).toBeTruthy();
     expect(screen.getByText('Sin sesiones registradas')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Inactivos' }));

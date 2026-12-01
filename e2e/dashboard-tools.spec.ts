@@ -72,3 +72,29 @@ test('El entrenador abre herramientas y el análisis por ejercicio solo al usarl
   await page.getByRole('button', { name: /Análisis por Ejercicio/ }).click();
   await expect(page.getByRole('cell', { name: 'Press de banca', exact: true })).toBeVisible();
 });
+
+test('Las alertas muestran títulos largos y mensajes completos en el mismo ancho de lectura', async ({ page }) => {
+  if (page.viewportSize()!.width < 768) await page.setViewportSize({ width: 320, height: 640 });
+  await page.clock.setFixedTime(new Date('2026-12-01T16:00:00Z'));
+  await page.addInitScript(() => localStorage.setItem('e2e:trainer-alerts-layout', '1'));
+  await page.goto('/trainer?preview=trainer');
+  await page.getByRole('button', { name: 'Alertas del equipo', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'HUB DE ALERTAS', exact: true });
+  const title = dialog.getByText('Extensión de codo con polea por encima de la cabeza', { exact: true });
+  const message = dialog.getByText(/^Registraste tu primera sesión de Extensión de codo/);
+  await expect(message).toBeVisible();
+  await expect(message).toHaveText(/basadas en tu rendimiento real\./);
+  const titleBox = (await title.boundingBox())!;
+  const messageBox = (await message.boundingBox())!;
+  expect(messageBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+  expect(Math.abs(messageBox.x - titleBox.x)).toBeLessThanOrEqual(1);
+  expect(messageBox.width).toBeGreaterThanOrEqual(titleBox.width - 1);
+  await expect(dialog.getByText('Valeria Gamboa Hernández de la Torre', { exact: true })).toBeVisible();
+  await expect(dialog.locator('time')).toHaveAttribute('datetime', '2026-11-20');
+  expect(await dialog.getByText('Inactivo', { exact: true }).evaluate(badge => {
+    const range = document.createRange();
+    range.selectNodeContents(badge);
+    return range.getClientRects().length;
+  })).toBe(1);
+  expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});

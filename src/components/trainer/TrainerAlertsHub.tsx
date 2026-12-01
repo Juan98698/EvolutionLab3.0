@@ -3,6 +3,7 @@ import { useSupabase } from '../../context/SupabaseContext';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { fetchTrainerAlerts } from '../../lib/trainerAlerts';
 import type { ClientAlert } from '../../lib/trainerAlerts';
+import './TrainerAlertsHub.css';
 
 const sessionDate = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: 'UTC' });
 
@@ -18,11 +19,11 @@ const ALERT_PRIORITY: Record<string, number> = {
   info: 3,
 };
 
-const ALERT_COLORS: Record<string, { bg: string; border: string; text: string; icon: string }> = {
-  error: { bg: 'rgba(239, 68, 68, 0.1)', border: 'rgba(239, 68, 68, 0.25)', text: '#f87171', icon: '🔴' },
-  warning: { bg: 'rgba(245, 158, 11, 0.1)', border: 'rgba(245, 158, 11, 0.25)', text: '#fbbf24', icon: '🟡' },
-  success: { bg: 'rgba(16, 185, 129, 0.1)', border: 'rgba(16, 185, 129, 0.25)', text: '#34d399', icon: '🟢' },
-  info: { bg: 'rgba(99, 102, 241, 0.1)', border: 'rgba(99, 102, 241, 0.25)', text: '#a5b4fc', icon: '🔵' },
+const ALERT_STYLES = {
+  error: { background: 'rgba(239, 68, 68, 0.1)', color: '#f87171', label: 'Crítica' },
+  warning: { background: 'rgba(245, 158, 11, 0.1)', color: '#fbbf24', label: 'Advertencia' },
+  success: { background: 'rgba(16, 185, 129, 0.1)', color: '#34d399', label: 'Positiva' },
+  info: { background: 'rgba(99, 102, 241, 0.1)', color: '#a5b4fc', label: 'Informativa' },
 };
 
 export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onClose }) => {
@@ -100,33 +101,17 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
       }}
     >
       <div
-        className="modal-box modal-enter"
+        className="modal-box modal-enter trainer-alerts-hub"
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        style={{
-          maxWidth: '700px', width: '95%', maxHeight: '85vh',
-          overflowY: 'auto', border: '1px solid var(--theme-border)',
-          boxShadow: 'none',
-          background: 'var(--theme-card-bg)',
-          backdropFilter: 'none', WebkitBackdropFilter: 'none',
-          borderRadius: '18px', padding: '0',
-        }}
       >
-        {/* Header */}
-        <div
-          style={{
-            padding: '20px 24px', borderBottom: '1px solid var(--theme-border)',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-            position: 'sticky', top: 0, background: 'var(--theme-card-bg)', zIndex: 1,
-            backdropFilter: 'none', WebkitBackdropFilter: 'none',
-            borderRadius: '18px 18px 0 0',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="trainer-alerts-hub__header">
+          <div className="trainer-alerts-hub__heading">
             <div
+              aria-hidden="true"
               style={{
                 width: '36px', height: '36px', borderRadius: '10px',
                 background: 'linear-gradient(135deg, #ef4444, #f97316)',
@@ -147,6 +132,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
           </div>
           <button
             type="button"
+            className="trainer-alerts-hub__close"
             aria-label="Cerrar alertas del equipo"
             onClick={onClose}
             style={{
@@ -160,7 +146,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
         </div>
 
         {/* Stats Summary */}
-        <div style={{ padding: '16px 24px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+        <div className="trainer-alerts-hub__stats">
           {[
             { label: 'Total', value: stats.total, color: '#a4b0a8', bg: 'rgba(148,163,184,0.08)' },
             { label: 'Cr\u00edticos', value: stats.criticos, color: '#f87171', bg: 'rgba(239,68,68,0.08)' },
@@ -185,7 +171,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
         </div>
 
         {/* Filter Tabs */}
-        <div style={{ padding: '0 24px 12px', display: 'flex', gap: '4px', background: 'transparent' }}>
+        <div className="trainer-alerts-hub__filters">
           {([
             { key: 'todos' as const, label: 'Todos' },
             { key: 'criticos' as const, label: 'Cr\u00edticos' },
@@ -194,6 +180,8 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
           ]).map((f) => (
             <button
               key={f.key}
+              type="button"
+              aria-pressed={filterType === f.key}
               onClick={() => setFilterType(f.key)}
               style={{
                 fontSize: '12px', padding: '6px 12px', borderRadius: '6px',
@@ -210,7 +198,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
         </div>
 
         {/* Content */}
-        <div style={{ padding: '0 24px 24px' }}>
+        <div className="trainer-alerts-hub__content">
           {loading ? (
             <div style={{ textAlign: 'center', padding: '40px', color: '#a4b0a8', fontFamily: "'Inter', sans-serif", fontSize: '12px' }}>
               Analizando atletas...
@@ -230,48 +218,42 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
                 const positiveCount = client.alertas.filter((a) => a.tipo === 'success').length;
                 const isInactive = client.diasInactivo > 7;
                 const latest = client.ultimaSesion;
+                const remainingAlerts = client.alertas.length - 3;
 
                 return (
                   <div
                     key={client.clienteId}
-                    style={{
-                      background: 'var(--theme-card-bg)',
-                      border: `1px solid ${criticalCount > 0 ? 'rgba(239, 68, 68, 0.35)' : isInactive ? 'rgba(245, 158, 11, 0.3)' : 'var(--theme-border)'}`,
-                      borderRadius: '12px', padding: '16px', transition: 'all 0.2s',
-                      backdropFilter: 'none', WebkitBackdropFilter: 'none',
-                    }}
+                    className="trainer-alerts-hub__client"
+                    style={{ borderColor: criticalCount > 0 ? 'rgba(239, 68, 68, 0.35)' : isInactive ? 'rgba(245, 158, 11, 0.3)' : undefined }}
                   >
-                    {/* Client header */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: client.alertas.length > 0 ? '10px' : '0' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '28px', height: '28px', borderRadius: '50%',
-                            background: criticalCount > 0 ? 'rgba(239,68,68,0.15)' : positiveCount > 0 ? 'rgba(16,185,129,0.15)' : 'rgba(148,163,184,0.1)',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            fontSize: '12px', fontWeight: 700,
-                            color: criticalCount > 0 ? '#f87171' : positiveCount > 0 ? '#34d399' : '#a4b0a8',
-                            border: `1px solid ${criticalCount > 0 ? 'rgba(239,68,68,0.3)' : positiveCount > 0 ? 'rgba(16,185,129,0.3)' : 'rgba(148,163,184,0.15)'}`,
-                          }}
-                        >
-                          {client.clienteNombre.charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '12px', fontWeight: 700, color: 'white' }}>{client.clienteNombre}</div>
-                          <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '1px' }}>
-                            {!latest
-                              ? 'Sin sesiones registradas'
-                              : <>
-                                {client.totalSesiones} {client.totalSesiones === 1 ? 'sesión' : 'sesiones'} · {client.diasInactivo === 0 ? 'Activo hoy' : `Hace ${client.diasInactivo}d`}
-                                {' · Última sesión: '}
-                                <time dateTime={latest}>{sessionDate.format(new Date(latest))}</time>
-                              </>}
-                          </div>
-                        </div>
+                    <div className="trainer-alerts-hub__client-header">
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          width: '28px', height: '28px', borderRadius: '50%',
+                          background: criticalCount > 0 ? 'rgba(239,68,68,0.15)' : positiveCount > 0 ? 'rgba(16,185,129,0.15)' : 'rgba(148,163,184,0.1)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontSize: '12px', fontWeight: 700,
+                          color: criticalCount > 0 ? '#f87171' : positiveCount > 0 ? '#34d399' : '#a4b0a8',
+                          border: `1px solid ${criticalCount > 0 ? 'rgba(239,68,68,0.3)' : positiveCount > 0 ? 'rgba(16,185,129,0.3)' : 'rgba(148,163,184,0.15)'}`,
+                        }}
+                      >
+                        {client.clienteNombre.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="trainer-alerts-hub__identity">
+                        <strong className="trainer-alerts-hub__name">{client.clienteNombre}</strong>
+                        <p className="trainer-alerts-hub__activity">
+                          {!latest
+                            ? 'Sin sesiones registradas'
+                            : <>
+                              {client.totalSesiones} {client.totalSesiones === 1 ? 'sesión' : 'sesiones'} · {client.diasInactivo === 0 ? 'Activo hoy' : `Hace ${client.diasInactivo}d`}
+                              {' · Última sesión: '}
+                              <time dateTime={latest}>{sessionDate.format(new Date(latest))}</time>
+                            </>}
+                        </p>
                       </div>
 
-                      {/* Status badges */}
-                      <div style={{ display: 'flex', gap: '4px' }}>
+                      <div className="trainer-alerts-hub__badges">
                         {criticalCount > 0 && (
                           <span style={{ fontSize: '12px', padding: '3px 8px', borderRadius: '10px', background: 'rgba(239,68,68,0.12)', color: '#f87171', fontWeight: 700 }}>
                             {criticalCount} alerta{criticalCount > 1 ? 's' : ''}
@@ -290,36 +272,32 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
                       </div>
                     </div>
 
-                    {/* Alert details (top 3) */}
                     {client.alertas.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <ul className="trainer-alerts-hub__details" role="list">
                         {client.alertas
                           .slice()
                           .sort((a, b) => (ALERT_PRIORITY[a.tipo] ?? 3) - (ALERT_PRIORITY[b.tipo] ?? 3))
                           .slice(0, 3)
                           .map((alerta, i) => {
-                            const style = ALERT_COLORS[alerta.tipo] || ALERT_COLORS.info;
+                            const { background, color, label } = ALERT_STYLES[alerta.tipo];
                             return (
-                              <div
+                              <li
                                 key={`${alerta.id}-${i}`}
-                                style={{
-                                  display: 'flex', alignItems: 'center', gap: '8px',
-                                  padding: '6px 10px', borderRadius: '8px',
-                                  background: style.bg, fontSize: '12px',
-                                }}
+                                className="trainer-alerts-hub__alert"
+                                style={{ background, color }}
                               >
-                                <span style={{ fontSize: '12px' }}>{style.icon}</span>
-                                <span style={{ color: style.text, fontWeight: 600 }}>{alerta.ejercicio}:</span>
-                                <span style={{ color: '#a4b0a8', flex: 1 }}>{alerta.mensaje.substring(0, 80)}{alerta.mensaje.length > 80 ? '...' : ''}</span>
-                              </div>
+                                <span className="trainer-alerts-hub__dot" role="img" aria-label={label} />
+                                <div className="trainer-alerts-hub__copy">
+                                  <strong className="trainer-alerts-hub__exercise">{alerta.ejercicio}</strong>
+                                  <p className="trainer-alerts-hub__message">{alerta.mensaje}</p>
+                                </div>
+                              </li>
                             );
                           })}
-                        {client.alertas.length > 3 && (
-                          <div style={{ fontSize: '12px', color: '#a4b0a8', textAlign: 'right', paddingRight: '10px' }}>
-                            +{client.alertas.length - 3} alertas m{'\u00e1'}s
-                          </div>
-                        )}
-                      </div>
+                      </ul>
+                    )}
+                    {remainingAlerts > 0 && (
+                      <p className="trainer-alerts-hub__remaining">+{remainingAlerts} {remainingAlerts === 1 ? 'alerta más' : 'alertas más'}</p>
                     )}
                   </div>
                 );

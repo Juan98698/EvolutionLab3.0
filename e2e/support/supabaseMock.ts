@@ -27,6 +27,8 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   const soloFixtureState = localStorage.getItem('e2e:solo-planner-enabled') === '1';
   const soloCatalog = soloFixtureState ? JSON.parse(localStorage.getItem('e2e:solo-planner-catalog') || '[]') : [];
   const soloCatalogDelay = soloFixtureState ? Number(localStorage.getItem('e2e:solo-planner-catalog-delay') || 0) : 0;
+  const trainerAlertsLayout = localStorage.getItem('e2e:trainer-alerts-layout') === '1';
+  const alertSessionDate = '2026-11-20';
   const authListeners = new Set<(...args: any[]) => void>();
   supabase.rpc = ((_name: string) => Promise.resolve({ data: [], error: null })) as any;
 
@@ -171,8 +173,12 @@ export function installSupabaseMock(supabase: SupabaseClient) {
     }
 
     const filters: any = {};
+    let projection: string | undefined;
     const builder: any = {
-      select: (_columns?: string) => builder,
+      select: (columns?: string) => {
+        projection = columns;
+        return builder;
+      },
       eq: (col: string, val: any) => {
         filters[col] = val;
         return builder;
@@ -219,11 +225,24 @@ export function installSupabaseMock(supabase: SupabaseClient) {
           return new Promise(resolve => setTimeout(() => resolve({ data: soloCatalog, error: null }), soloCatalogDelay)).then(onfulfilled);
         }
         if (table === 'profiles') {
+          if (trainerAlertsLayout && projection?.includes('latest_session:')) {
+            return Promise.resolve({ data: [{
+              id: 'athlete-valeria', nombre: 'Valeria Gamboa Hernández de la Torre',
+              latest_session: [{ fecha: alertSessionDate }], session_totals: [{ count: 1 }],
+            }], error: null }).then(onfulfilled);
+          }
           const rows = previewRole ? [
             { id: 'athlete-valeria', nombre: 'Valeria R.', email: 'valeria@example.test', rol: 'cliente', entrenador_id: 'test-trainer-id', objetivo: 'Hipertrofia', modalidad: 'remoto', vigencia_dias: 30 },
             { id: 'athlete-santiago', nombre: 'Santiago M.', email: 'santiago@example.test', rol: 'cliente', entrenador_id: 'test-trainer-id', objetivo: 'Fuerza', modalidad: 'presencial', vigencia_dias: 30 },
             { id: 'athlete-nicolas', nombre: 'Nicolás C.', email: 'nicolas@example.test', rol: 'cliente', entrenador_id: 'test-trainer-id', objetivo: 'Hipertrofia', modalidad: 'remoto', vigencia_dias: 30 },
           ] : [];
+          return Promise.resolve({ data: rows, error: null }).then(onfulfilled);
+        }
+        if (trainerAlertsLayout && table === 'sesiones_ejercicios' && filters['sesiones_historial.cliente_id'] === 'athlete-valeria') {
+          const rows = ['Extensión de codo con polea por encima de la cabeza', 'Remo con mancuerna unilateral'].map((name, index) => ({
+            id: `test-alert-exercise-${index}`, nombre_ejercicio: name, sesiones_historial: { fecha: alertSessionDate },
+            peso: 30, rpe_rir: 2, series_reps: [10, 10], descanso: 90, volumen: 600, rm_estimado: 40,
+          }));
           return Promise.resolve({ data: rows, error: null }).then(onfulfilled);
         }
         if (table === 'sesiones_historial') {

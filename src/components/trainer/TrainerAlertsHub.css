@@ -1,0 +1,156 @@
+.modal-box.trainer-alerts-hub {
+  --alerts-gutter: clamp(12px, 4vw, 24px);
+  width: calc(100% - 20px);
+  max-width: 700px;
+  max-height: 85vh;
+  max-height: 85dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border: 1px solid var(--theme-border);
+  border-radius: 18px;
+  background: var(--theme-card-bg);
+}
+
+.trainer-alerts-hub__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px var(--alerts-gutter);
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card-bg);
+}
+
+.trainer-alerts-hub__heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.trainer-alerts-hub__heading > :first-child,
+.trainer-alerts-hub__close { flex-shrink: 0; }
+
+.trainer-alerts-hub__close {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.trainer-alerts-hub__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px var(--alerts-gutter);
+}
+
+.trainer-alerts-hub__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 var(--alerts-gutter) 12px;
+}
+
+.trainer-alerts-hub__content { padding: 0 var(--alerts-gutter) var(--alerts-gutter); }
+
+.trainer-alerts-hub__client {
+  padding: clamp(10px, 3vw, 16px);
+  border: 1px solid var(--theme-border);
+  border-radius: 12px;
+}
+
+.trainer-alerts-hub__client-header {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 10px;
+}
+
+.trainer-alerts-hub__client-header:not(:last-child) { margin-bottom: 12px; }
+
+.trainer-alerts-hub__identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.trainer-alerts-hub__name {
+  display: block;
+  color: white;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.trainer-alerts-hub__activity {
+  margin: 3px 0 0;
+  color: #a4b0a8;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.trainer-alerts-hub__activity time { white-space: nowrap; }
+
+.trainer-alerts-hub__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.trainer-alerts-hub__badges > span { white-space: nowrap; }
+.trainer-alerts-hub__badges:empty { display: none; }
+
+.trainer-alerts-hub__details {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trainer-alerts-hub__alert {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.trainer-alerts-hub__dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 0.45em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.trainer-alerts-hub__copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.trainer-alerts-hub__exercise { display: block; }
+
+.trainer-alerts-hub__message {
+  margin: 3px 0 0;
+  color: #c4ccc7;
+}
+
+.trainer-alerts-hub__remaining {
+  margin: 8px 0 0;
+  color: #a4b0a8;
+  font-size: 0.75rem;
+  text-align: end;
+}
+
+@media (max-width: 480px) {
+  .trainer-alerts-hub__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trainer-alerts-hub__client-header { grid-template-columns: 28px minmax(0, 1fr); }
+  .trainer-alerts-hub__badges { grid-column: 2; }
+}
