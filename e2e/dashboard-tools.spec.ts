@@ -55,6 +55,15 @@ test('El entrenador abre herramientas y el análisis por ejercicio solo al usarl
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(register).toBeFocused();
 
+  const alerts = page.getByRole('button', { name: 'Alertas del equipo', exact: true });
+  await alerts.press('Enter');
+  const alertsDialog = page.getByRole('dialog', { name: 'HUB DE ALERTAS', exact: true });
+  await expect(alertsDialog.getByText('Valeria R.', { exact: true })).toBeVisible();
+  expect(loaded(/TrainerAlertsHub/)).toBe(true);
+  await alertsDialog.getByRole('button', { name: 'Cerrar alertas del equipo' }).click();
+  await expect(alertsDialog).toBeHidden();
+  await expect(alerts).toBeFocused();
+
   await page.getByRole('button', { name: 'Auditoría / Sesiones' }).click();
   await expect(page.getByRole('heading', { name: /Historial de actividad y auditoría/i })).toBeVisible();
   expect(loaded(/TrainerAuditsTab/)).toBe(true);

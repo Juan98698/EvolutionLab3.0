@@ -160,7 +160,7 @@ export const TrainerDashboard: React.FC = () => {
   };
 
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
-  const [showAlertsHub, setShowAlertsHub] = useState<boolean | null>(null);
+  const [showAlertsHub, setShowAlertsHub] = useState(false);
   const [showPlanInfoModal, setShowPlanInfoModal] = useState<boolean>(false);
   const planInfoDialogRef = useModalA11y<HTMLDivElement>({
     isOpen: showPlanInfoModal,
@@ -291,7 +291,11 @@ export const TrainerDashboard: React.FC = () => {
 
       <div className="studio-page-heading">
         <div><p className="studio-eyebrow">{profile.marca?.nombre_display || profile.nombre}</p><h1>Tu equipo se mueve.</h1><p>Un siguiente paso para cada atleta.</p></div>
-        <div><button className="btn btn-ghost" onClick={() => setIs1RMModalOpen(true)}>Calculadora 1RM</button><button className="btn btn-ghost studio-standalone-signout" onClick={handleLogout}>Salir</button></div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          <button type="button" className="btn btn-ghost" aria-haspopup="dialog" onClick={() => setShowAlertsHub(true)}>Alertas del equipo</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setIs1RMModalOpen(true)}>Calculadora 1RM</button>
+          <button type="button" className="btn btn-ghost studio-standalone-signout" onClick={handleLogout}>Salir</button>
+        </div>
       </div>
       <div className="studio-summary"><div><span>Atletas vinculados</span><strong>{clientes.length}</strong></div><div><span>Sesiones recientes</span><strong>{actividades.length}</strong></div><div><span>Seguimientos disponibles</span><strong>{Object.values(alertasClientes).filter(alerts => alerts.length > 0).length}</strong></div></div>
       <section className={`studio-attention${attentionCount ? ' studio-attention--pending' : ''}`} aria-labelledby="studio-attention-title">
@@ -469,10 +473,10 @@ export const TrainerDashboard: React.FC = () => {
       {/* Main Content */}
       <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
         
-        {showAlertsHub !== null && (
+        {showAlertsHub && (
           <ErrorBoundary label="Central de Alertas">
             <Suspense fallback={<p role="status">Cargando alertas…</p>}>
-              <TrainerAlertsHub visible={showAlertsHub} onClose={() => setShowAlertsHub(false)} />
+              <TrainerAlertsHub visible onClose={() => setShowAlertsHub(false)} />
             </Suspense>
           </ErrorBoundary>
         )}

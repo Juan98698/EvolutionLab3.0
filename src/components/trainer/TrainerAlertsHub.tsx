@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import { useSupabase } from '../../context/SupabaseContext';
+import { useModalA11y } from '../../hooks/useModalA11y';
 import { fetchTrainerAlerts } from '../../lib/trainerAlerts';
 import type { ClientAlert } from '../../lib/trainerAlerts';
 
@@ -27,6 +28,8 @@ const ALERT_COLORS: Record<string, { bg: string; border: string; text: string; i
 export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onClose }) => {
   const { user } = useSupabase();
   const trainerId = user?.id;
+  const titleId = useId();
+  const dialogRef = useModalA11y({ isOpen: visible, onClose, preventScroll: true });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [clientAlerts, setClientAlerts] = useState<ClientAlert[]>([]);
@@ -98,6 +101,11 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
     >
       <div
         className="modal-box modal-enter"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         style={{
           maxWidth: '700px', width: '95%', maxHeight: '85vh',
           overflowY: 'auto', border: '1px solid var(--theme-border)',
@@ -129,7 +137,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
               <span style={{ fontSize: '18px' }}>📊</span>
             </div>
             <div>
-              <h3 style={{ margin: 0, fontFamily: "'Inter', sans-serif", fontSize: '13px', fontWeight: 800, letterSpacing: '0', color: 'white' }}>
+              <h3 id={titleId} style={{ margin: 0, fontFamily: "'Inter', sans-serif", fontSize: '13px', fontWeight: 800, letterSpacing: '0', color: 'white' }}>
                 HUB DE ALERTAS
               </h3>
               <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '1px' }}>
@@ -138,6 +146,8 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Cerrar alertas del equipo"
             onClick={onClose}
             style={{
               background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)',
