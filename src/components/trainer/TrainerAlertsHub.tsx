@@ -1,19 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSupabase } from '../../context/SupabaseContext';
-import { supabase } from '../../lib/supabaseClient';
-import { analizarSobrecargaProgresiva, Session, Notification } from '../../lib/overload';
-import { DEFAULT_RULES } from '../../lib/rules';
-import { resolveOverloadRules, resolveOverloadConfig } from '../../lib/sessions';
+import { fetchTrainerAlerts } from '../../lib/trainerAlerts';
+import type { ClientAlert } from '../../lib/trainerAlerts';
 
-interface ClientAlert {
-  clienteId: string;
-  clienteNombre: string;
-  clienteEmail: string;
-  alertas: Notification[];
-  totalSesiones: number;
-  ultimaSesion: string | null;
-  diasInactivo: number;
-}
+const sessionDate = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: 'UTC' });
 
 interface TrainerAlertsHubProps {
   visible: boolean;
@@ -36,167 +26,41 @@ const ALERT_COLORS: Record<string, { bg: string; border: string; text: string; i
 
 export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onClose }) => {
   const { user } = useSupabase();
+  const trainerId = user?.id;
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [clientAlerts, setClientAlerts] = useState<ClientAlert[]>([]);
   const [filterType, setFilterType] = useState<'todos' | 'criticos' | 'inactivos' | 'positivos'>('todos');
 
   useEffect(() => {
-    if (!visible || !user) return;
+    if (!visible || !trainerId) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(false);
+    setClientAlerts([]);
 
-    const fetchAlerts = async () => {
-      setLoading(true);
+    const load = async () => {
       try {
-        // 1. Get all clients assigned to this trainer
-        const { data: clientes } = await supabase
-          .from('profiles')
-          .select('id, nombre, email')
-          .eq('rol', 'cliente')
-          .eq('entrenador_id', user.id)
-          .order('nombre');
-
-        if (!clientes || clientes.length === 0) {
-          setClientAlerts([]);
-          setLoading(false);
-          return;
-        }
-
-        const clientIds = clientes.map((c) => c.id);
-        const alerts: ClientAlert[] = [];
-
-        // 2. Consulta Agrupada Única (Batching) para sesiones
-        const { data: ejerData, error: ejerError } = await supabase
-          .from('sesiones_ejercicios')
-          .select('*, sesiones_historial!inner(fecha, cliente_id)')
-          .in('sesiones_historial.cliente_id', clientIds)
-          .order('created_at', { ascending: true });
-
-        if (ejerError) throw ejerError;
-
-        // 3. Consulta Agrupada Única (Batching) para planes activos
-        const { data: plansData, error: plansError } = await supabase
-          .from('planes')
-          .select('cliente_id, datos_plan')
-          .in('cliente_id', clientIds)
-          .eq('activo', true);
-
-        if (plansError) throw plansError;
-
-        // 4. Agrupar ejercicios por cliente en memoria local (0ms en JS)
-        const ejerciciosPorCliente: Record<string, Session[]> = {};
-        if (ejerData) {
-          ejerData.forEach((s: any) => {
-            const cid = s.sesiones_historial?.cliente_id;
-            if (!cid) return;
-            if (!ejerciciosPorCliente[cid]) {
-              ejerciciosPorCliente[cid] = [];
-            }
-            if (ejerciciosPorCliente[cid].length < 200) {
-              ejerciciosPorCliente[cid].push({
-                id: s.id,
-                fecha: s.sesiones_historial?.fecha || '',
-                ejercicio: s.nombre_ejercicio,
-                peso: s.peso != null ? Number(s.peso) : null,
-                rpe_rir: s.rpe_rir != null ? Number(s.rpe_rir) : null,
-                series_reps: Array.isArray(s.series_reps) ? s.series_reps : [],
-                descanso: Number(s.descanso) || 90,
-                volumen: s.volumen != null ? Number(s.volumen) : null,
-                rm_estimado: s.rm_estimado != null ? Number(s.rm_estimado) : null,
-                grupo: s.grupo_muscular || 'General',
-              });
-            }
-          });
-        }
-
-        // 5. Agrupar planes por cliente en memoria local
-        const planMap: Record<string, { rules: any[]; config: any; exercises: any[] }> = {};
-        if (plansData) {
-          plansData.forEach((p) => {
-            const datosPlan = p.datos_plan as any;
-            const trackerRules = datosPlan?.trackerRules || [];
-            const trackerConfig = datosPlan?.trackerConfig || {};
-            const exercises: any[] = [];
-            if (datosPlan?.trainingDays) {
-              datosPlan.trainingDays.forEach((d: any) => {
-                if (d.exercises) {
-                  exercises.push(...d.exercises);
-                }
-              });
-            }
-            planMap[p.cliente_id] = {
-              rules: resolveOverloadRules(trackerRules),
-              config: resolveOverloadConfig(trackerConfig),
-              exercises
-            };
-          });
-        }
-
-        // 6. Analizar sobrecarga para cada cliente
-        for (const cliente of clientes) {
-          try {
-            const overloadSessions = ejerciciosPorCliente[cliente.id] || [];
-            if (overloadSessions.length === 0) {
-              // Client with no sessions
-              alerts.push({
-                clienteId: cliente.id,
-                clienteNombre: cliente.nombre,
-                clienteEmail: cliente.email,
-                alertas: [],
-                totalSesiones: 0,
-                ultimaSesion: null,
-                diasInactivo: -1,
-              });
-              continue;
-            }
-
-            // Get unique dates for session count
-            const fechasUnicas = [...new Set(overloadSessions.map((s) => s.fecha))].sort();
-            const ultimaFecha = fechasUnicas[fechasUnicas.length - 1] || null;
-            const diasInactivo = ultimaFecha
-              ? Math.round((Date.now() - new Date(ultimaFecha).getTime()) / (1000 * 60 * 60 * 24))
-              : -1;
-
-            // Resolve rules and config for this specific client
-            const resolved = planMap[cliente.id] || {
-              rules: DEFAULT_RULES,
-              config: {},
-              exercises: []
-            };
-
-            // Run overload analysis
-            const notifs = analizarSobrecargaProgresiva(overloadSessions, resolved.rules, resolved.config, resolved.exercises);
-
-            alerts.push({
-              clienteId: cliente.id,
-              clienteNombre: cliente.nombre,
-              clienteEmail: cliente.email,
-              alertas: notifs,
-              totalSesiones: fechasUnicas.length,
-              ultimaSesion: ultimaFecha,
-              diasInactivo,
-            });
-          } catch (err) {
-            console.warn(`Error procesando cliente ${cliente.nombre}:`, err);
-          }
-        }
-
-        // Sort: clients with critical alerts first, then by inactivity
+        const alerts = await fetchTrainerAlerts(trainerId, controller.signal);
+        if (controller.signal.aborted) return;
         alerts.sort((a, b) => {
-          const aCritical = a.alertas.filter((n) => n.tipo === 'error' || n.tipo === 'warning').length;
-          const bCritical = b.alertas.filter((n) => n.tipo === 'error' || n.tipo === 'warning').length;
-          if (aCritical !== bCritical) return bCritical - aCritical;
-          return b.diasInactivo - a.diasInactivo;
+          const aCritical = a.alertas.filter(n => n.tipo === 'error' || n.tipo === 'warning').length;
+          const bCritical = b.alertas.filter(n => n.tipo === 'error' || n.tipo === 'warning').length;
+          return bCritical - aCritical || b.diasInactivo - a.diasInactivo;
         });
-
         setClientAlerts(alerts);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error('Error al cargar alertas:', err);
+        setLoadError(true);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
-    fetchAlerts();
-  }, [visible, user]);
+    void load();
+    return () => controller.abort();
+  }, [visible, trainerId]);
 
   const filteredAlerts = useMemo(() => {
     switch (filterType) {
@@ -341,6 +205,10 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
             <div style={{ textAlign: 'center', padding: '40px', color: '#a4b0a8', fontFamily: "'Inter', sans-serif", fontSize: '12px' }}>
               Analizando atletas...
             </div>
+          ) : loadError ? (
+            <div role="alert" style={{ textAlign: 'center', padding: '40px', color: '#fca5a5', fontSize: '12px' }}>
+              No se pudo consultar la actividad. Vuelve a abrir las alertas para reintentar.
+            </div>
           ) : filteredAlerts.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '40px', color: '#a4b0a8', fontSize: '12px' }}>
               No hay alertas con el filtro actual.
@@ -351,7 +219,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
                 const criticalCount = client.alertas.filter((a) => a.tipo === 'error' || a.tipo === 'warning').length;
                 const positiveCount = client.alertas.filter((a) => a.tipo === 'success').length;
                 const isInactive = client.diasInactivo > 7;
-                const hasNoSessions = client.totalSesiones === 0;
+                const latest = client.ultimaSesion;
 
                 return (
                   <div
@@ -381,9 +249,13 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
                         <div>
                           <div style={{ fontSize: '12px', fontWeight: 700, color: 'white' }}>{client.clienteNombre}</div>
                           <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '1px' }}>
-                            {hasNoSessions
+                            {!latest
                               ? 'Sin sesiones registradas'
-                              : `${client.totalSesiones} sesiones | ${client.diasInactivo === 0 ? 'Activo hoy' : `Hace ${client.diasInactivo}d`}`}
+                              : <>
+                                {client.totalSesiones} {client.totalSesiones === 1 ? 'sesión' : 'sesiones'} · {client.diasInactivo === 0 ? 'Activo hoy' : `Hace ${client.diasInactivo}d`}
+                                {' · Última sesión: '}
+                                <time dateTime={latest}>{sessionDate.format(new Date(latest))}</time>
+                              </>}
                           </div>
                         </div>
                       </div>
@@ -412,6 +284,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
                     {client.alertas.length > 0 && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         {client.alertas
+                          .slice()
                           .sort((a, b) => (ALERT_PRIORITY[a.tipo] ?? 3) - (ALERT_PRIORITY[b.tipo] ?? 3))
                           .slice(0, 3)
                           .map((alerta, i) => {
