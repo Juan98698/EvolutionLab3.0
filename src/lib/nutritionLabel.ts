@@ -68,15 +68,96 @@ const NUTRIENT_ROWS: Record<LabelNutrient, RegExp> = {
   grasa: /^(?:grasas?|lipidos?|total fat)\b(?!\s+(?:saturada|trans|monoinsaturada|poliinsaturada|insaturada))/,
 };
 
-export function readNutritionLabel(text: string): { values: Partial<LabelDraft>; multipleColumns: boolean } {
-  const lines = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\r?\n/).map(line => line.trim());
+export function labelNutrient(text: string): LabelNutrient | undefined {
+  const line = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^[|│_—\s]+/, '');
+  return LABEL_NUTRIENTS.find(([key]) => NUTRIENT_ROWS[key].test(line))?.[0];
+}
+
+type Reference = Pick<LabelDraft, 'cantidad_base' | 'unidad'>;
+type NutritionValues = Partial<Pick<LabelDraft, LabelNutrient | keyof Reference>>;
+
+export interface NutritionLabelColumn {
+  label: string;
+  values: NutritionValues;
+}
+
+export interface NutritionLabelReading {
+  values: NutritionValues;
+  multipleColumns: boolean;
+  columns?: NutritionLabelColumn[];
+}
+
+function reference(amount: string, unit: string): Reference {
+  return { cantidad_base: amount.replace(',', '.'), unidad: /^(?:ml|mililitro)/.test(unit) ? 'ml' : 'gr' };
+}
+
+const COLUMN_HEADER = /\b(?:por\s+(?:cada\s+)?(\d+(?:[.,]\d+)?)|(100))\s*(ml|gr|g)\b|\bpor\s+(?:porcion|racion)\b(?:\s*\((\d+(?:[.,]\d+)?)\s*(ml|gr|g)\))?/g;
+const GRAM_OR_ML = /(\d+(?:[.,]\d+)?)\s*(ml|mililitros?|gramos?|gr|g)\b/g;
+
+function readColumnDefinitions(lines: string[]): NutritionLabelColumn[] {
+  const servingLine = lines.find(line => /^(?:t?amano(?:\s+de)?\s+)?(?:la\s+)?(?:porcion|racion)\b/.test(line));
+  const servingAmounts = [...(servingLine?.matchAll(GRAM_OR_ML) ?? [])];
+  const serving = servingAmounts.length === 1 ? reference(servingAmounts[0][1], servingAmounts[0][2]) : undefined;
+  for (let i = 0; i < lines.length; i++) {
+    const headers = [...lines[i].matchAll(COLUMN_HEADER)];
+    if (headers.length === 1 && /^por\s/.test(lines[i + 1] ?? '')) headers.push(...lines[i + 1].matchAll(COLUMN_HEADER));
+    if (headers.length !== 2) continue;
+    const columns = headers.map(([, amount, bareHundred, unit, servingAmount, servingUnit]) => {
+      if (amount || bareHundred) {
+        const values = reference(amount || bareHundred, unit);
+        return { label: `Por ${values.cantidad_base} ${unit === 'ml' ? 'ml' : 'g'}`, values };
+      }
+      const values = servingAmount ? reference(servingAmount, servingUnit) : serving;
+      return { label: values ? `Por porción (${values.cantidad_base} ${values.unidad === 'ml' ? 'ml' : 'g'})` : 'Por porción', values: values ?? {} };
+    });
+    if (columns[0].label !== columns[1].label) return columns;
+  }
+  return [];
+}
+
+function readNutrientRows(lines: string[], count: number): NutritionValues[] {
+  const columns: NutritionValues[] = Array.from({ length: count }, () => ({}));
+  for (const [key] of LABEL_NUTRIENTS) {
+    const pattern = NUTRIENT_ROWS[key];
+    const rows = lines.map((line, index) => pattern.test(line) ? index : -1).filter(index => index >= 0);
+    if (rows.length !== 1) continue;
+    const index = rows[0];
+    const suffix = lines[index].replace(pattern, '')
+      .replace(/^[^\d(]*\([^()]*\)/, '') // La unidad entre paréntesis pertenece al título de la fila.
+      .split(/\bpor\s+(?:cada\s+)?(?:\d|porcion\b|racion\b)/)[0];
+    const next = lines[index + 1];
+    // Algunas tablas imprimen la fila de calorías debajo del encabezado.
+    const text = !/\d/.test(suffix) && /^[|\s]*[<>≤≥]?\s*\d/.test(next ?? '') ? next : suffix;
+    const numbers = [...text.matchAll(/([<>≤≥]?\s*)(\d+(?:[.,]\d+)?)\s*(kcal|kj|mg|gr|g|%)?/g)]
+      .filter(([, , , unit]) => unit !== '%');
+    const units = key === 'calorias' ? ['kcal', 'kj'] : ['g', 'gr'];
+    const kcal = numbers.filter(([, , , unit]) => unit === 'kcal');
+    const cells = key === 'calorias' && kcal.length === count && numbers.every(([, , , unit]) => units.includes(unit)) ? kcal : numbers;
+    // Una celda desaparecida no permite atribuir la restante a una columna.
+    if (cells.length !== count) continue;
+    cells.forEach(([, qualifier, value, unit], column) => {
+      if (qualifier.trim() || (unit && !units.includes(unit))) return;
+      const parsed = readDecimal(value);
+      if (parsed !== null) columns[column][key] = String(unit === 'kj' ? Math.round(parsed / 4.184 * 100) / 100 : parsed);
+    });
+  }
+  return columns;
+}
+
+export function readNutritionLabel(text: string): NutritionLabelReading {
+  const lines = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\r?\n/)
+    .map(line => line.replace(/^[|│_—\s]+/, '').trim()).filter(Boolean);
+  const columns = readColumnDefinitions(lines);
+  if (columns.length) {
+    const values = readNutrientRows(lines, columns.length);
+    return { values: {}, multipleColumns: true, columns: columns.map((column, index) => ({ ...column, values: { ...column.values, ...values[index] } })) };
+  }
   const bases = new Map<string, { cantidad_base: string; unidad: LabelUnit }>();
   for (const line of lines) {
-    if (!/\b(?:porcion|por cada|por\s+\d+|serving)\b|^100\s*(?:g|ml)\b/.test(line)) continue;
-    for (const [, amount, unit] of line.matchAll(/(\d+(?:[.,]\d+)?)\s*(ml|gr|g)\b/g)) {
-      const quantity = amount.replace(',', '.');
-      const unidad = unit === 'ml' ? 'ml' : 'gr';
-      bases.set(`${quantity}:${unidad}`, { cantidad_base: quantity, unidad });
+    if (!/\b(?:porcion|por cada|por\s+\d+|serving)\b|^100\s*(?:g|ml)\b/.test(line) || /\b(?:porciones|raciones)\s+por\s+envase\b/.test(line)) continue;
+    for (const [, amount, unit] of line.matchAll(GRAM_OR_ML)) {
+      const base = reference(amount, unit);
+      bases.set(`${base.cantidad_base}:${base.unidad}`, base);
     }
   }
   const header = lines.join(' ');
@@ -84,19 +165,6 @@ export function readNutritionLabel(text: string): { values: Partial<LabelDraft>;
   if (bases.size > 1 || multipleColumns) return { values: {}, multipleColumns: true };
   if (bases.size !== 1) return { values: {}, multipleColumns: false };
 
-  const values: Partial<LabelDraft> = { ...bases.values().next().value };
-  for (const [key] of LABEL_NUTRIENTS) {
-    const rows = lines.filter(line => NUTRIENT_ROWS[key].test(line));
-    if (rows.length !== 1) continue;
-    const numbers = [...rows[0].matchAll(/(\d+(?:[.,]\d+)?)\s*(kcal|kj|g|%)?/g)].filter(([, , unit]) => unit !== '%');
-    const kcal = numbers.filter(([, , unit]) => unit === 'kcal');
-    if (key === 'calorias' && kcal.length === 1 && numbers.every(([, , unit]) => unit === 'kcal' || unit === 'kj')) {
-      values.calorias = kcal[0][1].replace(',', '.');
-    } else if (numbers.length === 1) {
-      const [, value, unit] = numbers[0];
-      const parsed = readDecimal(value);
-      if (parsed !== null) values[key] = String(key === 'calorias' && unit === 'kj' ? Math.round(parsed / 4.184 * 100) / 100 : parsed);
-    }
-  }
-  return { values, multipleColumns: false };
+  const [values] = readNutrientRows(lines, 1);
+  return { values: { ...bases.values().next().value, ...values }, multipleColumns: false };
 }

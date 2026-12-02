@@ -1,8 +1,10 @@
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 const barcode = '7701101361344';
-const labelPicture = fileURLToPath(new URL('./fixtures/nutrition-label.png', import.meta.url));
+function labelPicture(name: string) {
+  return { name, mimeType: 'image/png', buffer: readFileSync(new URL(`./fixtures/${name}`, import.meta.url)) };
+}
 
 function barcodeBars(code: string) {
   const left = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
@@ -73,7 +75,9 @@ test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por có
   }
   await expect(selector.getByRole('heading', { name: 'Registrar tabla nutricional' })).toBeVisible({ timeout: 15_000 });
   await expect(selector.getByLabel('Nombre del producto')).toHaveValue('Butifarra Zenú');
-  await selector.getByLabel('Foto de la tabla nutricional').setInputFiles(labelPicture);
+  const cameraChooser = page.waitForEvent('filechooser');
+  await selector.getByRole('button', { name: 'Tomar foto', exact: true }).click();
+  await (await cameraChooser).setFiles(labelPicture('nutrition-label.png'));
   await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue('128', { timeout: 28_000 });
   await expect(selector.getByLabel('Cantidad de referencia')).toHaveValue('100');
   await expect(selector.getByLabel('Proteína (g)')).toHaveValue('10');
@@ -127,6 +131,11 @@ test('Un código reconocido conserva sus macros al revisar o guardar y permite a
   await expect(selector.getByText('90 kcal · P 0 g · C 22 g · G 0 g', { exact: true })).toBeVisible();
   await expect(selector.getByText('Porción del envase (200 ml)', { exact: true })).toBeVisible();
   await expect(selector.getByText('180 kcal · P 0 g · C 44 g · G 0 g', { exact: true })).toBeVisible();
+  await selector.getByRole('button', { name: 'Fotografiar tabla nutricional', exact: true }).click();
+  await expect(selector.getByRole('button', { name: 'Tomar foto', exact: true })).toBeVisible();
+  await expect(selector.getByLabel('Nombre del producto')).toHaveValue(name);
+  await expect(selector.getByLabel('Código de barras del empaque')).toHaveValue(code);
+  await selector.getByRole('button', { name: 'Volver a la ficha', exact: true }).click();
   await selector.getByRole('button', { name: 'Guardar en mi biblioteca' }).click();
   await expect(selector.getByText('Alimento guardado en Mis Alimentos.', { exact: true })).toBeVisible();
   await selector.getByRole('button', { name: 'Porción del envase (200 ml)' }).click();
@@ -150,4 +159,48 @@ test('Un código reconocido conserva sus macros al revisar o guardar y permite a
   await selector.getByRole('button', { name: 'Guardar alimento en mi biblioteca' }).click();
   await expect(selector.getByRole('button', { name: 'Porción del envase (200 ml)' })).toBeVisible();
   await expect(selector.getByText(name, { exact: true })).toHaveCount(1);
+});
+
+test('La foto está disponible antes de buscar y permite elegir una columna sin completar datos ausentes', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('button', { name: 'Fotografiar tabla nutricional', exact: true }).click();
+  await expect(selector.getByRole('button', { name: 'Tomar foto', exact: true })).toBeVisible();
+  await expect(selector.getByRole('button', { name: 'Elegir imagen', exact: true })).toBeVisible();
+  await expect(selector.getByLabel('Foto de la tabla nutricional')).toHaveAttribute('capture', 'environment');
+  const galleryChooser = page.waitForEvent('filechooser');
+  await selector.getByRole('button', { name: 'Elegir imagen', exact: true }).click();
+  await (await galleryChooser).setFiles(labelPicture('nutrition-label-two-columns.png'));
+
+  const per100 = selector.getByRole('radio', { name: 'Por 100 ml', exact: true });
+  const serving = selector.getByRole('radio', { name: 'Por porción (12 g)', exact: true });
+  const calories = selector.getByLabel('Calorías (kcal)');
+  const protein = selector.getByLabel('Proteína (g)');
+  const carbs = selector.getByLabel('Carbohidratos (g)');
+  const review = selector.getByRole('checkbox', { name: /Revisé los valores/ });
+  await expect(per100).toBeVisible({ timeout: 32_000 });
+  await expect(review).toBeDisabled();
+  await expect(calories).toHaveValue('');
+  await per100.check();
+  await expect(calories).toHaveValue('4');
+  await expect(carbs).toHaveValue('1');
+  await expect(protein).toHaveValue('');
+  await expect(selector.getByLabel('Cantidad de referencia')).toHaveValue('100');
+  await expect(selector.getByLabel('Unidad', { exact: false })).toHaveValue('ml');
+  await review.check();
+  await serving.check();
+  await expect(calories).toHaveValue('8');
+  await expect(carbs).toHaveValue('2');
+  await expect(protein).toHaveValue('');
+  await expect(selector.getByLabel('Cantidad de referencia')).toHaveValue('12');
+  await expect(selector.getByLabel('Unidad', { exact: false })).toHaveValue('gr');
+  await expect(review).not.toBeChecked();
+  await expect(selector.getByRole('button', { name: 'Tomar otra foto', exact: true })).toBeVisible();
 });

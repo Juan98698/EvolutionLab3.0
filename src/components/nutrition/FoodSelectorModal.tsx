@@ -51,7 +51,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [searchingOff, setSearchingOff] = useState<boolean>(false);
   const [hasSearchedOff, setHasSearchedOff] = useState<boolean>(false);
   const [offSearchFailed, setOffSearchFailed] = useState(false);
-  const [showSharedCapture, setShowSharedCapture] = useState(false);
+  const [captureMode, setCaptureMode] = useState<'barcode' | 'label' | null>(null);
+  const showSharedCapture = captureMode !== null;
 
   // Formulario de alimento personalizado
   const [customNombre, setCustomNombre] = useState<string>('');
@@ -76,7 +77,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
-      setShowSharedCapture(false);
+      setCaptureMode(null);
       setLibraryNotice('');
       setLibraryError('');
     }
@@ -289,7 +290,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     setLibraryError('');
     setSelectedFood(null);
     if (!recognizedFood && sharedCatalog && barcodeQuery) {
-      setShowSharedCapture(true);
+      setCaptureMode('label');
       return;
     }
     resetCustomForm(recognizedFood ?? null, barcodeQuery ? '' : offQuery.trim());
@@ -305,7 +306,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     handleSelectFood(food);
     setSearchQuery(food.nombre);
     setSelectedGroup('Mis Alimentos');
-    setShowSharedCapture(false);
+    setCaptureMode(null);
     setLibraryNotice(notice);
     setActiveSourceTab('base');
   }
@@ -477,7 +478,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         >
           <button
             type="button"
-            onClick={() => { setShowSharedCapture(false); setActiveSourceTab('base'); }}
+            onClick={() => { setCaptureMode(null); setActiveSourceTab('base'); }}
             style={{
               flex: 1,
               padding: '10px 8px',
@@ -519,7 +520,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => { setShowSharedCapture(false); setActiveSourceTab('custom'); }}
+            onClick={() => { setCaptureMode(null); setActiveSourceTab('custom'); }}
             style={{
               flex: 1,
               padding: '10px 8px',
@@ -801,13 +802,15 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
           )}
 
           {/* PESTAÑA 2: OPEN FOOD FACTS */}
-          {activeSourceTab === 'openfoodfacts' && showSharedCapture && (
+          {activeSourceTab === 'openfoodfacts' && captureMode && (
             <React.Suspense fallback={<p role="status">Abriendo captura…</p>}>
               <SharedFoodCapture
-                initialBarcode={offQuery}
-                onBack={() => setShowSharedCapture(false)}
+                initialBarcode={captureMode === 'label' ? recognizedFood?.codigoBarras || offQuery : offQuery}
+                initialMode={captureMode}
+                initialFood={captureMode === 'label' ? recognizedFood : undefined}
+                onBack={() => setCaptureMode(null)}
                 onSelect={food => {
-                  setShowSharedCapture(false);
+                  setCaptureMode(null);
                   updateOffQuery(food.codigoBarras || food.nombre);
                   handleSelectFood(food);
                 }}
@@ -863,8 +866,11 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
               {sharedCatalog && <div className="food-selector-market-actions">
                 <button type="button" className="food-selector-label-entry" onClick={() => {
                   setSelectedFood(null);
-                  setShowSharedCapture(true);
+                  setCaptureMode('barcode');
                 }}>Escanear código de barras</button>
+                <button type="button" className="food-selector-label-entry" onClick={() => setCaptureMode('label')}>
+                  Fotografiar tabla nutricional
+                </button>
               </div>}
 
               {/* Estado: Buscando */}

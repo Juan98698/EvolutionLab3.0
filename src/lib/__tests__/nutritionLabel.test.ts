@@ -18,8 +18,23 @@ describe('Fichas nutricionales', () => {
     } });
   });
 
-  it('deja los valores sin sugerir cuando la foto mezcla dos cantidades de referencia', () => {
-    expect(readNutritionLabel('Tamaño de porción 50 g\nPor 100 g | Por porción\nGrasa total 8 g 4 g')).toEqual({ values: {}, multipleColumns: true });
+  it('separa la columna por 100 ml de la porción en gramos y deja vacía la proteína que no figura', () => {
+    const text = `Información nutricional\nTamaño de porción: 2 cucharadas (12 g)\nNúmero de porciones por envase: aprox. 18
+Calorías (kcal) | Por 100 mL | Por porción\n4.0 | 8.0\nGrasa total 0 g 0 g\nGrasa saturada 0 g 0 g
+Carbohidratos totales (9) 1,0 g 2,0 g\nAzúcares totales 0 g 0 g\nSodio 0 mg 0 mg`;
+    expect(readNutritionLabel(text)).toEqual({ values: {}, multipleColumns: true, columns: [
+      { label: 'Por 100 ml', values: { cantidad_base: '100', unidad: 'ml', calorias: '4', grasa: '0', carbohidratos: '1' } },
+      { label: 'Por porción (12 g)', values: { cantidad_base: '12', unidad: 'gr', calorias: '8', grasa: '0', carbohidratos: '2' } },
+    ] });
+  });
+
+  it('deja sin sugerir una celda cuya columna no puede identificar', () => {
+    const reading = readNutritionLabel('Tamaño de porción 50 g\nPor 100 g | Por porción\nGrasa total 8 g 4 g\nProteína 3 g\nCarbohidratos <1 g 2 g');
+    expect(reading.values).toEqual({});
+    expect(reading.columns?.map(column => column.values)).toEqual([
+      { cantidad_base: '100', unidad: 'gr', grasa: '8' },
+      { cantidad_base: '50', unidad: 'gr', grasa: '4', carbohidratos: '2' },
+    ]);
     expect(readNutritionLabel('Grasa total 8 g').values).toEqual({});
     expect(readNutritionLabel('Por 100 g\nGrasa total 8 g 4 g').values).not.toHaveProperty('grasa');
   });
