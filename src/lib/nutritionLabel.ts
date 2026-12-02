@@ -64,8 +64,8 @@ export function validateSharedLabel(barcode: string, draft: LabelDraft): SharedF
 const NUTRIENT_ROWS: Record<LabelNutrient, RegExp> = {
   calorias: /^(?:(?:valor|contenido|aporte)\s+)?(?:energetico|energia|calorias|energy)\b/,
   proteina: /^(?:proteinas?|protein)\b/,
-  carbohidratos: /^(?:carbohidratos?|hidratos de carbono|total carbohydrate)\b/,
-  grasa: /^(?:grasas?|lipidos?|total fat)\b(?!\s+(?:saturada|trans|monoinsaturada|poliinsaturada|insaturada))/,
+  carbohidratos: /^(?:carbohidratos?|hidratos de carbono|total carbohydrate)\b(?!\s+netos?\b)/,
+  grasa: /^(?:(?:grasas?|lipidos?)(?:\s+total(?:es)?)?|total fat)\b(?=\s*(?:$|[|(:<>≤≥\d]))/,
 };
 
 export function labelNutrient(text: string): LabelNutrient | undefined {
@@ -91,24 +91,39 @@ function reference(amount: string, unit: string): Reference {
   return { cantidad_base: amount.replace(',', '.'), unidad: /^(?:ml|mililitro)/.test(unit) ? 'ml' : 'gr' };
 }
 
-const COLUMN_HEADER = /\b(?:por\s+(?:cada\s+)?(\d+(?:[.,]\d+)?)|(100))\s*(ml|gr|g)\b|\bpor\s+(?:porcion|racion)\b(?:\s*\((\d+(?:[.,]\d+)?)\s*(ml|gr|g)\))?/g;
+const COLUMN_HEADER = /\b(?:por\s+(?:cada\s+)?(\d+(?:[.,]\d+)?)|(100))\s*(ml|gr|g)\b(\s+preparad[oa]s?)?|\bpor\s+(?:porcion|racion)\b(\s+preparad[oa]s?)?(?:\s*\((\d+(?:[.,]\d+)?)\s*(ml|gr|g)\))?/g;
 const GRAM_OR_ML = /(\d+(?:[.,]\d+)?)\s*(ml|mililitros?|gramos?|gr|g)\b/g;
 
 function readColumnDefinitions(lines: string[]): NutritionLabelColumn[] {
   const servingLine = lines.find(line => /^(?:t?amano(?:\s+de)?\s+)?(?:la\s+)?(?:porcion|racion)\b/.test(line));
   const servingAmounts = [...(servingLine?.matchAll(GRAM_OR_ML) ?? [])];
   const serving = servingAmounts.length === 1 ? reference(servingAmounts[0][1], servingAmounts[0][2]) : undefined;
+  const waterMix = servingLine?.match(/\b(\d+(?:[.,]\d+)?)\s*(?:gramos?|gr|g)\b[) ]*\s+en\s+(\d+(?:[.,]\d+)?)\s*(?:ml|mililitros?)\s+de\s+agua\b/);
+  const scoop = servingLine?.match(/\b\d+(?:[.,]\d+)?\s+cucharas?\s+medidoras?(?=\s*\()/)?.[0];
   for (let i = 0; i < lines.length; i++) {
     const headers = [...lines[i].matchAll(COLUMN_HEADER)];
-    if (headers.length === 1 && /^por\s/.test(lines[i + 1] ?? '')) headers.push(...lines[i + 1].matchAll(COLUMN_HEADER));
+    if (headers.length === 1) {
+      const next = i + (/^preparad[oa]s?\b/.test(lines[i + 1] ?? '') ? 2 : 1);
+      if (/^por\s/.test(lines[next] ?? '')) headers.push(...lines[next].matchAll(COLUMN_HEADER));
+    }
     if (headers.length !== 2) continue;
-    const columns = headers.map(([, amount, bareHundred, unit, servingAmount, servingUnit]) => {
+    const preparedLabel = headers.some(header => header[4] || header[5]) || Boolean(waterMix);
+    const columns = headers.map(([, amount, bareHundred, unit, , , servingAmount, servingUnit]) => {
       if (amount || bareHundred) {
         const values = reference(amount || bareHundred, unit);
-        return { label: `Por ${values.cantidad_base} ${unit === 'ml' ? 'ml' : 'g'}`, values };
+        const suffix = preparedLabel ? ' preparados' : '';
+        return { label: `Por ${values.cantidad_base} ${unit === 'ml' ? 'ml' : 'g'}${suffix}`, values };
       }
+      if (preparedLabel && waterMix) {
+        const values = reference(waterMix[1], 'g');
+        const measure = scoop ? `${scoop} (${waterMix[1]} g)` : `${waterMix[1]} g de polvo`;
+        return { label: `Por porción preparada · ${measure} en ${waterMix[2]} ml de agua`, values };
+      }
+      const prefix = preparedLabel ? 'Por porción preparada' : 'Por porción';
+      // The amount of water is an ingredient. It does not state the finished volume.
+      if (preparedLabel && !servingAmount && /\b(?:de\s+agua|(?:en|con)\s+\d)/.test(servingLine ?? '')) return { label: prefix, values: {} };
       const values = servingAmount ? reference(servingAmount, servingUnit) : serving;
-      return { label: values ? `Por porción (${values.cantidad_base} ${values.unidad === 'ml' ? 'ml' : 'g'})` : 'Por porción', values: values ?? {} };
+      return { label: values ? `${prefix} (${values.cantidad_base} ${values.unidad === 'ml' ? 'ml' : 'g'})` : prefix, values: values ?? {} };
     });
     if (columns[0].label !== columns[1].label) return columns;
   }
@@ -146,7 +161,7 @@ function readNutrientRows(lines: string[], count: number): NutritionValues[] {
 
 export function readNutritionLabel(text: string): NutritionLabelReading {
   const lines = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\r?\n/)
-    .map(line => line.replace(/^[|│_—\s]+/, '').trim()).filter(Boolean);
+    .map(line => line.replace(/^[|│_—\s-]+/, '').trim()).filter(Boolean);
   const columns = readColumnDefinitions(lines);
   if (columns.length) {
     const values = readNutrientRows(lines, columns.length);

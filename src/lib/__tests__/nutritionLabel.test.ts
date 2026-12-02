@@ -39,6 +39,28 @@ Carbohidratos totales (9) 1,0 g 2,0 g\nAzúcares totales 0 g 0 g\nSodio 0 mg 0 m
     expect(readNutritionLabel('Por 100 g\nGrasa total 8 g 4 g').values).not.toHaveProperty('grasa');
   });
 
+  it('diferencia la medida de polvo del agua y las dos columnas del producto preparado', () => {
+    const text = `Tamaño de porción: 1 cuchara medidora (33g) en 200 mL de agua
+Por 100 mL preparados | Por porción preparada
+Calorías (kcal) 61 122
+Grasa total 0.6 g 1.2 g
+Carbohidratos totales 0.9 g 1.8 g
+Proteína 13 g 26 g`;
+    expect(readNutritionLabel(text).columns).toEqual([
+      { label: 'Por 100 ml preparados', values: { cantidad_base: '100', unidad: 'ml', calorias: '61', grasa: '0.6', carbohidratos: '0.9', proteina: '13' } },
+      { label: 'Por porción preparada · 1 cuchara medidora (33 g) en 200 ml de agua', values: { cantidad_base: '33', unidad: 'gr', calorias: '122', grasa: '1.2', carbohidratos: '1.8', proteina: '26' } },
+    ]);
+    for (const line of ['1 cuchara medidora en 200 mL de agua', '1 cuchara medidora (339) en 200 mL de aqua']) {
+      const unclearServing = text.replace('1 cuchara medidora (33g) en 200 mL de agua', line);
+      expect(readNutritionLabel(unclearServing).columns?.[1].values).not.toHaveProperty('cantidad_base');
+    }
+  });
+
+  it('no toma grasas específicas ni carbohidratos netos como el valor total', () => {
+    const text = 'Por 100 g\nGrasa polinsaturada 7 g\nGrasa monoinsaturada 2 g\nCarbohidratos netos 10 g';
+    expect(readNutritionLabel(text).values).toEqual({ cantidad_base: '100', unidad: 'gr' });
+  });
+
   it('requiere los cuatro números y la misma cantidad de referencia antes de compartir', () => {
     const draft = { ...EMPTY_LABEL, nombre: 'Butifarra', cantidad_base: '50', calorias: '80', grasa: '5', proteina: '3,5', carbohidratos: '0' };
     expect(validateSharedLabel('7701101361344', draft)).toMatchObject({ codigo_barras: '07701101361344', cantidad_base: 50, proteina: 3.5, carbohidratos: 0 });

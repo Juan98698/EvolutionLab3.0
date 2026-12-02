@@ -148,6 +148,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     photoRef.current?.abort();
     const controller = new AbortController();
     photoRef.current = controller;
+    if (photo) applyValues({});
     setPhoto(file);
     setReviewed(false);
     setError('');
@@ -160,7 +161,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       controller.abort();
       setReading(false);
       setPhotoStatus('La lectura tardó demasiado. Puedes copiar los valores de la foto.');
-    }, 30_000);
+    }, 45_000);
     try {
       const { recognizeFoodLabel } = await import('../../lib/foodLabelOcr');
       if (controller.signal.aborted) return;
@@ -171,12 +172,12 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       if (result.multipleColumns && choices.length) {
         setColumns(choices);
         applyValues({});
-        setPhotoStatus('Elige la columna que quieres usar. Después compara sus valores con la foto.');
+        setPhotoStatus('Elige la columna que quieres usar. Los datos que no se pudieron leer quedan en blanco.');
       } else if (foundValues) {
         applyValues(result.values);
         setPhotoStatus('Revisa las cifras sugeridas y completa los campos que falten.');
       } else {
-        setPhotoStatus(result.multipleColumns ? 'Veo varias columnas, pero no pude separar sus cifras. Acerca la cámara a la tabla o copia una sola columna.'
+        setPhotoStatus(result.multipleColumns ? 'No pude asignar las cifras a sus columnas. Puedes copiar una columna completa de la foto en el formulario.'
           : 'No pude leer los valores. Acerca la cámara hasta que la tabla llene el encuadre o copia los valores de la foto.');
       }
     } catch {
@@ -188,9 +189,16 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   }
 
   function applyValues(values: NutritionLabelColumn['values']) {
-    setDraft(previous => ({ ...previous, cantidad_base: '', calorias: '', proteina: '', carbohidratos: '', grasa: '', ...values }));
+    setDraft(previous => ({ ...previous, cantidad_base: '', unidad: initialFood?.unidad === 'ml' ? 'ml' : 'gr',
+      calorias: '', proteina: '', carbohidratos: '', grasa: '', ...values }));
     setReviewed(false);
     setError('');
+  }
+
+  function enterManually() {
+    photoRef.current?.abort();
+    setReading(false);
+    setPhotoStatus('Copia los valores de una sola columna en el formulario.');
   }
 
   function changeCode(value: string) {
@@ -250,7 +258,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
 
     {step.name === 'label' && <>
       <h3 ref={labelHeading} tabIndex={-1}>Registrar tabla nutricional</h3>
-      <p>{code ? `Código ${code}. ` : ''}Encuadra solo la tabla, con buena luz y sin reflejos.</p>
+      <p>{code ? `Código ${code}. ` : ''}Encuadra la tabla completa, incluidos los encabezados y el tamaño de la porción. Usa buena luz y evita reflejos.</p>
       {step.lookupFailed && <p role="status">Una fuente del catálogo no respondió. Puedes continuar con la etiqueta del empaque.</p>}
       <div className="shared-food-actions">
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => { closeCamera(); photoInput.current?.click(); }}>{photo ? 'Tomar otra foto' : 'Tomar foto'}</button>
@@ -260,6 +268,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       </div>
       {photoUrl && <img className="shared-food-preview" src={photoUrl} alt="Tabla nutricional fotografiada" />}
       {photoStatus && <p role="status">{photoStatus}</p>}
+      {reading && <button type="button" className="btn btn-ghost" onClick={enterManually}>Ingresar valores manualmente</button>}
       {columns.length > 0 && (
         <fieldset className="shared-food-columns" disabled={saving}>
           <legend>Columna de la etiqueta</legend>

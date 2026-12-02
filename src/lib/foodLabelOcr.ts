@@ -75,13 +75,14 @@ export async function recognizeFoodLabel(photo: File, signal: AbortSignal): Prom
   });
   try {
     const worker = await Promise.race([creatingWorker, interrupted]);
-    await Promise.race([worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, preserve_interword_spaces: '1' }), interrupted]);
-    const { data } = await Promise.race([worker.recognize(canvas), interrupted]);
-    const primary = readNutritionLabel(data.text);
-    if (!primary.multipleColumns && detectedNutrients(primary) >= 3) return primary;
-
+    await Promise.race([worker.setParameters({ preserve_interword_spaces: '1' }), interrupted]);
+    // Once physical columns are identified, a flat reading cannot safely fill their gaps.
     const grid = await Promise.race([readRuledFoodLabel(canvas, worker, signal), interrupted]);
     if (grid && detectedNutrients(grid) > 0) return grid;
+
+    await Promise.race([worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, tessedit_char_whitelist: '' }), interrupted]);
+    const { data } = await Promise.race([worker.recognize(canvas), interrupted]);
+    const primary = readNutritionLabel(data.text);
     if (detectedNutrients(primary) >= 3) return primary;
 
     // Las líneas y columnas impresas pueden quedar como bloques separados.

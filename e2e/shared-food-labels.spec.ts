@@ -116,6 +116,9 @@ test('Un código reconocido conserva sus macros al revisar o guardar y permite a
     nutriments: { 'energy-kcal_100g': 90, proteins_100g: 0, carbohydrates_100g: 22, fat_100g: 0 },
   } } }));
   await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => route.fulfill({ json: [] }));
+  await page.route('https://test.supabase.co/rest/v1/alimentos_personalizados*', route => route.fulfill({
+    json: route.request().method() === 'POST' ? route.request().postDataJSON() : [],
+  }));
   await page.goto('/trainer?preview=trainer');
   const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
   await athlete.getByText('Seguimiento y herramientas').click();
@@ -185,7 +188,7 @@ test('La foto está disponible antes de buscar y permite elegir una columna sin 
   const protein = selector.getByLabel('Proteína (g)');
   const carbs = selector.getByLabel('Carbohidratos (g)');
   const review = selector.getByRole('checkbox', { name: /Revisé los valores/ });
-  await expect(per100).toBeVisible({ timeout: 32_000 });
+  await expect(per100).toBeVisible({ timeout: 47_000 });
   await expect(review).toBeDisabled();
   await expect(calories).toHaveValue('');
   await per100.check();
@@ -203,4 +206,40 @@ test('La foto está disponible antes de buscar y permite elegir una columna sin 
   await expect(selector.getByLabel('Unidad', { exact: false })).toHaveValue('gr');
   await expect(review).not.toBeChecked();
   await expect(selector.getByRole('button', { name: 'Tomar otra foto', exact: true })).toBeVisible();
+});
+
+test('Lee los encabezados partidos y distingue los macros del preparado del agua de la mezcla', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('button', { name: 'Fotografiar tabla nutricional', exact: true }).click();
+
+  const chooser = page.waitForEvent('filechooser');
+  await selector.getByRole('button', { name: 'Elegir imagen' }).click();
+  await (await chooser).setFiles(labelPicture('nutrition-label-prepared.png'));
+
+  const per100 = selector.getByRole('radio', { name: 'Por 100 ml preparados' });
+  const serving = selector.getByRole('radio', { name: 'Por porción preparada', exact: true });
+  await expect(per100).toBeVisible({ timeout: 47_000 });
+  await expect(serving).toBeVisible();
+  const expected = [
+    [per100, '100', 'ml', '61', '13', '0.9', '0.6'],
+    [serving, '', 'gr', '122', '26', '1.8', '1.2'],
+  ] as const;
+  for (const [column, quantity, unit, calories, protein, carbs, fat] of expected) {
+    await column.check();
+    await expect(selector.getByLabel('Cantidad de referencia')).toHaveValue(quantity);
+    await expect(selector.getByLabel('Unidad')).toHaveValue(unit);
+    await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue(calories);
+    await expect(selector.getByLabel('Proteína (g)')).toHaveValue(protein);
+    await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue(carbs);
+    await expect(selector.getByLabel('Grasa total (g)')).toHaveValue(fat);
+  }
+  await expect(selector.getByRole('button', { name: 'Guardar ficha compartida' })).toBeDisabled();
 });
