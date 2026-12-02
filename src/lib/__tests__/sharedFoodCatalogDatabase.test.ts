@@ -45,6 +45,23 @@ describe('Catálogo compartido de nutrición', () => {
       expect((await asRole('authenticated', athlete, 'SELECT nombre FROM public.alimentos_compartidos')).rows).toHaveLength(0);
       await expect(asRole('authenticated', athlete, insert, ['07701101270158', 5])).rejects.toThrow(/row-level security/);
       await expect(asRole('anon', '', 'SELECT nombre FROM public.alimentos_compartidos')).rejects.toThrow(/permission denied/);
+
+      await db.exec(`CREATE TABLE public.alimentos_personalizados (creador_id uuid, nombre text, unidad text);
+        ALTER TABLE public.alimentos_personalizados ENABLE ROW LEVEL SECURITY;
+        GRANT SELECT, INSERT ON public.alimentos_personalizados TO authenticated;
+        CREATE POLICY own_foods ON public.alimentos_personalizados USING (creador_id = auth.uid());
+        INSERT INTO public.alimentos_personalizados VALUES ('${firstCoach}', 'Alimento existente', 'u');`);
+      await db.exec(readFileSync('supabase/migrations/20261201091000_personal_food_label_metadata.sql', 'utf8'));
+      const savePersonalFood = `INSERT INTO public.alimentos_personalizados
+        (creador_id,nombre,unidad,marca,codigo_barras,cantidad_porcion) VALUES ($1, 'Butifarra','gr','Zenú',$2,$3)`;
+      await asRole('authenticated', firstCoach, savePersonalFood, [firstCoach, code, 50]);
+      await expect(asRole('authenticated', firstCoach, savePersonalFood, [firstCoach, code, 0])).rejects.toMatchObject({ code: '23514' });
+      const readPersonalFoods = 'SELECT nombre, cantidad_porcion FROM public.alimentos_personalizados ORDER BY nombre';
+      expect((await asRole('authenticated', firstCoach, readPersonalFoods)).rows).toEqual([
+        { nombre: 'Alimento existente', cantidad_porcion: null },
+        { nombre: 'Butifarra', cantidad_porcion: '50' },
+      ]);
+      expect((await asRole('authenticated', secondCoach, readPersonalFoods)).rows).toHaveLength(0);
     } finally { await db.close(); }
   }, 30_000);
 });

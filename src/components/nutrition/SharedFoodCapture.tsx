@@ -3,18 +3,21 @@ import { FOOD_CATEGORIES, type FoodGroup, type FoodItem } from '../../types/nutr
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, publishSharedFood } from '../../lib/sharedFoodCatalog';
 import { EMPTY_LABEL, LABEL_NUTRIENTS, readNutritionLabel, validateSharedLabel, type LabelDraft } from '../../lib/nutritionLabel';
+import { calculatePortionMacros } from '../../lib/nutritionEngine';
 import './SharedFoodCapture.css';
 
 interface SharedFoodCaptureProps {
   initialBarcode: string;
   onBack: () => void;
   onSelect: (food: FoodItem) => void;
+  onSave: (food: FoodItem) => Promise<void>;
+  savingToLibrary: boolean;
 }
 
 type Step = { name: 'barcode' } | { name: 'label'; code: string; lookupFailed: boolean }
   | { name: 'product'; food: FoodItem; published?: boolean; alreadyShared?: boolean };
 
-export default function SharedFoodCapture({ initialBarcode, onBack, onSelect }: SharedFoodCaptureProps) {
+export default function SharedFoodCapture({ initialBarcode, onBack, onSelect, onSave, savingToLibrary }: SharedFoodCaptureProps) {
   const [step, setStep] = useState<Step>({ name: 'barcode' });
   const [code, setCode] = useState(normalizeFoodBarcode(initialBarcode) ? initialBarcode : '');
   const [draft, setDraft] = useState<LabelDraft>(EMPTY_LABEL);
@@ -158,6 +161,11 @@ export default function SharedFoodCapture({ initialBarcode, onBack, onSelect }: 
     setError('');
   }
 
+  const product = step.name === 'product' ? step.food : null;
+  const serving = product?.cantidadPorcion && product.cantidadPorcion !== product.cantidadBase
+    ? calculatePortionMacros(product, product.cantidadPorcion) : null;
+  const unit = product?.unidad === 'gr' ? 'g' : product?.unidad;
+
   return <section className="shared-food-capture" aria-label="Ficha de supermercado">
     <button className="food-selector-label-entry shared-food-back" type="button" onClick={onBack}>Volver a Supermercado</button>
     {step.name === 'barcode' && <>
@@ -211,9 +219,18 @@ export default function SharedFoodCapture({ initialBarcode, onBack, onSelect }: 
       <h3>{step.food.nombre}</h3>
       <p role="status">{step.published ? 'Ficha guardada. Otros entrenadores ya pueden encontrarla.'
         : step.alreadyShared ? 'Ya existe una ficha compartida para este código.' : step.food.fuente}</p>
-      <p>Por {step.food.cantidadBase} {step.food.unidad === 'gr' ? 'g' : step.food.unidad}</p>
+      <p>Por {step.food.cantidadBase} {unit}{step.food.cantidadPorcion === step.food.cantidadBase ? ' · 1 porción' : ''}</p>
       <p>{step.food.caloriasBase} kcal · P {step.food.proteinaBase} g · C {step.food.carbohidratosBase} g · G {step.food.grasaBase} g</p>
-      <button className="btn btn-primary" type="button" onClick={() => onSelect(step.food)}>Usar producto</button>
+      {serving && <div className="shared-food-serving">
+        <p>Porción del envase ({step.food.cantidadPorcion} {unit})</p>
+        <p>{serving.calorias} kcal · P {serving.proteina} g · C {serving.carbohidratos} g · G {serving.grasa} g</p>
+      </div>}
+      <div className="shared-food-actions shared-food-result-actions">
+        <button className="btn btn-primary" type="button" disabled={savingToLibrary} onClick={() => onSelect(step.food)}>Usar producto</button>
+        <button className="btn btn-ghost" type="button" disabled={savingToLibrary} onClick={() => void onSave(step.food)}>
+          {savingToLibrary ? 'Guardando…' : 'Guardar en mi biblioteca'}
+        </button>
+      </div>
     </div>}
     {error && <p className="shared-food-error" role="alert">{error}</p>}
   </section>;

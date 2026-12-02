@@ -65,13 +65,21 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [customWarning, setCustomWarning] = useState<string | null>(null);
   const [customError, setCustomError] = useState<string | null>(null);
   const [savingCustom, setSavingCustom] = useState(false);
+  const [customSourceFood, setCustomSourceFood] = useState<FoodItem | null>(null);
+  const [libraryNotice, setLibraryNotice] = useState('');
+  const [libraryError, setLibraryError] = useState('');
 
   // Alimento seleccionado para agregar con su porción
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(null);
   const [portionAmount, setPortionAmount] = useState<number>(100);
+  const suggestedPortion = selectedFood?.cantidadPorcion;
 
   useEffect(() => {
-    if (!isOpen) setShowSharedCapture(false);
+    if (!isOpen) {
+      setShowSharedCapture(false);
+      setLibraryNotice('');
+      setLibraryError('');
+    }
   }, [isOpen]);
 
   // Carga diferida (Dynamic import) del catálogo base para no inflar el bundle inicial
@@ -189,6 +197,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   const updateOffQuery = (query: string) => {
     activeSearchIdRef.current++;
+    setLibraryError('');
     setOffQuery(query);
     setSearchingOff(false);
     setHasSearchedOff(false);
@@ -258,24 +267,72 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     };
   }, [offQuery, activeSourceTab, handleSearchOff, isOpen, showSharedCapture]);
 
-  const resetCustomForm = (name = '') => {
-    setCustomNombre(name);
-    setCustomGrupo('Mis Alimentos');
-    setCustomCalorias('');
-    setCustomProteina('');
-    setCustomCarbos('');
-    setCustomGrasa('');
-    setCustomCantidadBase(100);
-    setCustomUnidad('gr');
+  const resetCustomForm = (food: FoodItem | null = null, name = '') => {
+    setCustomSourceFood(food);
+    setCustomNombre(food?.nombre ?? name);
+    setCustomGrupo(food?.grupo ?? 'Mis Alimentos');
+    setCustomCalorias(food?.caloriasBase ?? '');
+    setCustomProteina(food?.proteinaBase ?? '');
+    setCustomCarbos(food?.carbohidratosBase ?? '');
+    setCustomGrasa(food?.grasaBase ?? '');
+    setCustomCantidadBase(food?.cantidadBase ?? 100);
+    setCustomUnidad(food?.unidad ?? 'gr');
     setCustomWarning(null);
     setCustomError(null);
   };
 
+  const barcodeQuery = normalizeFoodBarcode(offQuery);
+  const recognizedFood = offResults.find(food => food.id === selectedFood?.id)
+    ?? (barcodeQuery ? offResults.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === barcodeQuery) : undefined);
+
   const registerFromLabel = () => {
-    resetCustomForm(offQuery.trim());
+    setLibraryError('');
     setSelectedFood(null);
+    if (!recognizedFood && sharedCatalog && barcodeQuery) {
+      setShowSharedCapture(true);
+      return;
+    }
+    resetCustomForm(recognizedFood ?? null, barcodeQuery ? '' : offQuery.trim());
     setActiveSourceTab('custom');
   };
+
+  function findInLibrary(food: FoodItem) {
+    const barcode = normalizeFoodBarcode(food.codigoBarras ?? '');
+    return barcode ? customCatalog.find(item => normalizeFoodBarcode(item.codigoBarras ?? '') === barcode) : undefined;
+  }
+
+  function openLibraryFood(food: FoodItem, notice: string) {
+    handleSelectFood(food);
+    setSearchQuery(food.nombre);
+    setSelectedGroup('Mis Alimentos');
+    setShowSharedCapture(false);
+    setLibraryNotice(notice);
+    setActiveSourceTab('base');
+  }
+
+  async function saveToLibrary(food: FoodItem) {
+    const saved = await saveCustomFood(food);
+    setCustomCatalog(prev => [saved, ...prev.filter(item => item.id !== saved.id)]);
+    openLibraryFood(saved, 'Alimento guardado en Mis Alimentos.');
+  }
+
+  async function saveRecognizedFood(food: FoodItem) {
+    if (savingCustom) return;
+    setLibraryError('');
+    const existing = findInLibrary(food);
+    if (existing) {
+      openLibraryFood(existing, 'Este alimento ya está en Mis Alimentos.');
+      return;
+    }
+    setSavingCustom(true);
+    try {
+      await saveToLibrary({ ...food, id: crypto.randomUUID(), esPersonalizado: true });
+    } catch {
+      setLibraryError('No se pudo guardar el alimento. Inténtalo de nuevo.');
+    } finally {
+      setSavingCustom(false);
+    }
+  }
 
   // Guardar alimento personalizado
   const handleSaveCustomFood = async (e: React.FormEvent) => {
@@ -287,17 +344,20 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       return;
     }
     const { valid, food, warning, error } = validateAndSanitizeFood({
-      id: crypto.randomUUID(),
+      id: (customSourceFood && findInLibrary(customSourceFood)?.id) || crypto.randomUUID(),
       nombre: customNombre,
       grupo: customGrupo,
       cantidadBase: customCantidadBase,
       unidad: customUnidad,
-      caloriasBase: Number(customCalorias) || 0,
+      caloriasBase: customCalorias === '' ? undefined : customCalorias,
       proteinaBase: Number(customProteina) || 0,
       carbohidratosBase: Number(customCarbos) || 0,
       grasaBase: Number(customGrasa) || 0,
       esPersonalizado: true,
       fuente: 'Personalizado',
+      marca: customSourceFood?.marca,
+      codigoBarras: customSourceFood?.codigoBarras,
+      cantidadPorcion: customSourceFood?.unidad === customUnidad ? customSourceFood.cantidadPorcion : undefined,
     });
 
     if (!valid || !food) {
@@ -312,12 +372,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
     setSavingCustom(true);
     try {
-      const savedFood = await saveCustomFood(food);
-      setCustomCatalog((prev) => [savedFood, ...prev.filter((f) => f.id !== savedFood.id)]);
-      handleSelectFood(savedFood);
-      setSearchQuery('');
-      setSelectedGroup('Mis Alimentos');
-      setActiveSourceTab('base');
+      await saveToLibrary(food);
       resetCustomForm();
     } catch {
       setCustomError('No se pudo guardar el alimento. Inténtalo de nuevo.');
@@ -486,7 +541,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         </div>
 
         {/* CUERPO PRINCIPAL */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', minHeight: '300px' }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', minHeight: 0 }}>
+          {activeSourceTab === 'base' && libraryNotice && <p className="food-selector-library-status" role="status">{libraryNotice}</p>}
+          {activeSourceTab === 'openfoodfacts' && libraryError && <p className="food-selector-library-status food-selector-form-error" role="alert">{libraryError}</p>}
           {/* PESTAÑA 1: CATÁLOGO BASE */}
           {activeSourceTab === 'base' && (
             <div>
@@ -746,11 +803,17 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
           {/* PESTAÑA 2: OPEN FOOD FACTS */}
           {activeSourceTab === 'openfoodfacts' && showSharedCapture && (
             <React.Suspense fallback={<p role="status">Abriendo captura…</p>}>
-              <SharedFoodCapture initialBarcode={offQuery} onBack={() => setShowSharedCapture(false)} onSelect={food => {
-                setShowSharedCapture(false);
-                updateOffQuery(food.codigoBarras || food.nombre);
-                handleSelectFood(food);
-              }} />
+              <SharedFoodCapture
+                initialBarcode={offQuery}
+                onBack={() => setShowSharedCapture(false)}
+                onSelect={food => {
+                  setShowSharedCapture(false);
+                  updateOffQuery(food.codigoBarras || food.nombre);
+                  handleSelectFood(food);
+                }}
+                onSave={saveRecognizedFood}
+                savingToLibrary={savingCustom}
+              />
             </React.Suspense>
           )}
           {activeSourceTab === 'openfoodfacts' && !showSharedCapture && (
@@ -867,6 +930,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                         <div className="food-selector-card-bottom">
                           <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
                             Por {f.cantidadBase} {f.unidad === 'gr' ? 'g' : f.unidad}
+                            {f.cantidadPorcion && f.cantidadPorcion !== f.cantidadBase && (
+                              <div>Porción del envase: {f.cantidadPorcion} {f.unidad === 'gr' ? 'g' : f.unidad}</div>
+                            )}
                             {f.fuente && <div>{f.fuente}</div>}
                           </div>
                           <div style={{ textAlign: 'right' }}>
@@ -886,9 +952,16 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 </div>
               )}
               {!searchingOff && hasSearchedOff && (
-                <button type="button" className="food-selector-label-entry" onClick={registerFromLabel}>
-                  Registrar desde la etiqueta
-                </button>
+                <div className="food-selector-market-actions">
+                  {recognizedFood && (
+                    <button type="button" className="food-selector-label-entry" disabled={savingCustom} onClick={() => void saveRecognizedFood(recognizedFood)}>
+                      {savingCustom ? 'Guardando…' : 'Guardar en mi biblioteca'}
+                    </button>
+                  )}
+                  <button type="button" className="food-selector-label-entry" disabled={savingCustom} onClick={registerFromLabel}>
+                    Registrar desde la etiqueta
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -939,7 +1012,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   <input
                     type="number"
                     required
-                    min="1"
+                    aria-label="Cantidad base"
+                    min="0.001"
+                    step="any"
                     value={customCantidadBase}
                     onChange={(e) => setCustomCantidadBase(Number(e.target.value) || 100)}
                     style={{
@@ -1140,12 +1215,13 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         {/* FOOTER: AJUSTE DE PORCIÓN Y BOTÓN AGREGAR */}
         {selectedFood && !showSharedCapture && activeSourceTab !== 'custom' && (
           <div className="food-selector-bottom-bar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="food-selector-portion-controls">
               <span style={{ fontSize: '12px', fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>
                 Porción:
               </span>
               <input
                 type="number"
+                aria-label="Cantidad a agregar"
                 min="1"
                 step="any"
                 value={portionAmount}
@@ -1165,6 +1241,12 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
               <span style={{ fontSize: '12px', color: '#a4b0a8' }}>
                 {selectedFood.unidad}
               </span>
+              {suggestedPortion && suggestedPortion !== selectedFood.cantidadBase && (
+                <button type="button" className="food-selector-portion-preset" aria-pressed={portionAmount === suggestedPortion}
+                  onClick={() => setPortionAmount(suggestedPortion)}>
+                  Porción del envase ({suggestedPortion} {selectedFood.unidad === 'gr' ? 'g' : selectedFood.unidad})
+                </button>
+              )}
             </div>
 
             {/* Preview de macros calculados para esa porción */}

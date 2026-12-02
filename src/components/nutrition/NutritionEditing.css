@@ -66,7 +66,8 @@
 }
 
 .nutrition-planner-quick-actions button,
-.food-selector-label-entry {
+.food-selector-label-entry,
+.food-selector-portion-preset {
   min-height: 44px;
   padding: 6px 10px;
   border: 1px solid var(--studio-border, rgba(145, 182, 161, 0.3));
@@ -114,6 +115,9 @@
 .food-selector-label-entry { margin-top: 12px; }
 .food-selector-market-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .food-selector-market-actions .food-selector-label-entry { margin-top: 0; }
+.food-selector-library-status { margin: 0 0 12px; font-size: .8125rem; }
+.food-selector-portion-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.food-selector-portion-preset[aria-pressed="true"] { border-color: var(--theme-primary, #91b6a1); }
 
 .food-selector-custom-form { display: grid; gap: 12px; }
 .food-selector-custom-form :is(input, select) { min-width: 0; min-height: 44px; }

@@ -1,7 +1,10 @@
 import type { FoodItem } from '../types/nutrition.types';
 import { normalizeFoodBarcode } from './foodBarcode.js';
 
-const PRODUCT_FIELDS = 'code,product_name,product_name_es,product_name_en,brands,nutriments,quantity,product_quantity_unit,nutrition_data_per';
+const PRODUCT_FIELDS = [
+  'code', 'product_name', 'product_name_es', 'product_name_en', 'brands', 'nutriments', 'quantity',
+  'product_quantity_unit', 'nutrition_data_per', 'serving_quantity', 'serving_quantity_unit', 'serving_size',
+].join(',');
 
 interface OpenFoodFactsProduct {
   code?: string;
@@ -13,6 +16,9 @@ interface OpenFoodFactsProduct {
   quantity?: string;
   product_quantity_unit?: string;
   nutrition_data_per?: string;
+  serving_quantity?: string | number;
+  serving_quantity_unit?: string;
+  serving_size?: string;
 }
 
 interface ProductResponse {
@@ -52,6 +58,21 @@ function productIdentity(product: OpenFoodFactsProduct) {
   return { nombre: name, marca: brand, unidad: liquid ? 'ml' as const : 'gr' as const };
 }
 
+function readServingQuantity(product: OpenFoodFactsProduct, unit: 'gr' | 'ml'): number | undefined {
+  const matchesUnit = (value: string) => unit === 'gr' ? /^gr?$/i.test(value) : /^ml$/i.test(value);
+  const reportedUnit = typeof product.serving_quantity_unit === 'string' ? product.serving_quantity_unit.trim() : '';
+  if (reportedUnit && !matchesUnit(reportedUnit)) return;
+  const normalized = nutrient(product.serving_quantity);
+  if (reportedUnit && normalized !== undefined) return normalized > 0 && normalized <= 10_000 ? normalized : undefined;
+
+  const label = product.serving_size;
+  if (typeof label !== 'string' || /\d\s*[x×]\s*\d/i.test(label)) return;
+  const sizes = [...label.matchAll(/(?:^|[\s(])(\d+(?:[.,]\d+)?)\s*(ml|gr|g)\b/gi)];
+  if (sizes.length !== 1 || !matchesUnit(sizes[0][2])) return;
+  const quantity = Number(sizes[0][1].replace(',', '.'));
+  return quantity > 0 && quantity <= 10_000 && (!normalized || quantity === normalized) ? quantity : undefined;
+}
+
 function readProduct(product: OpenFoodFactsProduct): FoodItem | undefined {
   const identity = productIdentity(product);
   if (!identity) return;
@@ -70,10 +91,12 @@ function readProduct(product: OpenFoodFactsProduct): FoodItem | undefined {
   const { nombre: name, marca: brand, unidad } = identity;
   const code = typeof product.code === 'string' ? product.code.trim() : '';
   const label = brand && !normalizeFoodSearchText(name).includes(normalizeFoodSearchText(brand)) ? `${name} (${brand})` : name;
+  const cantidadPorcion = readServingQuantity(product, unidad);
 
   return {
     id: `off_${code || normalizeFoodSearchText(label)}`,
     nombre: label, grupo: 'Mis Alimentos', cantidadBase: 100, unidad,
+    ...(cantidadPorcion === undefined ? {} : { cantidadPorcion }),
     caloriasBase: Math.round(energy),
     proteinaBase: Math.round(protein * 10) / 10,
     carbohidratosBase: Math.round(carbs * 10) / 10,

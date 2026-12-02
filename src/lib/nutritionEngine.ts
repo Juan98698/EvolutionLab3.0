@@ -19,6 +19,7 @@ import { idbGet, idbSet } from './indexedDbStore';
 import { supabase } from './supabaseClient';
 import { BASE_FOOD_CATALOG } from '../data/foodCatalog';
 import { normalizeFoodSearchText } from './openFoodFacts';
+import { normalizeFoodBarcode } from './foodBarcode';
 
 export { normalizeFoodSearchText, searchOpenFoodFacts } from './openFoodFacts';
 
@@ -903,7 +904,7 @@ export function validateAndSanitizeFood(food: Partial<FoodItem>): {
   let calorias = Number(food.caloriasBase);
 
   // Si no viene caloría, autocalcular con Atwater
-  if (isNaN(calorias) || calorias === 0) {
+  if (!Number.isFinite(calorias)) {
     calorias = atwaterCal;
   }
 
@@ -926,6 +927,7 @@ export function validateAndSanitizeFood(food: Partial<FoodItem>): {
     grupo: (food.grupo as FoodGroup) || 'Mis Alimentos',
     cantidadBase,
     unidad,
+    cantidadPorcion: food.cantidadPorcion,
     caloriasBase: Math.round(calorias),
     proteinaBase: round1(proteina),
     carbohidratosBase: round1(carbohidratos),
@@ -981,7 +983,7 @@ export async function saveCustomFood(food: FoodItem): Promise<FoodItem> {
         typeof food.id === 'string' &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(food.id);
 
-      const payload: any = {
+      const payload = {
         creador_id: user.id,
         nombre: food.nombre.trim(),
         grupo: food.grupo || 'Mis Alimentos',
@@ -992,17 +994,21 @@ export async function saveCustomFood(food: FoodItem): Promise<FoodItem> {
         carbohidratos: food.carbohidratosBase,
         grasa: food.grasaBase,
         fuente: food.fuente || 'personalizado',
+        ...(isUuid ? { id: food.id } : {}),
       };
-
-      if (isUuid) {
-        payload.id = food.id;
+      const metadata = {
+        marca: food.marca || null,
+        codigo_barras: normalizeFoodBarcode(food.codigoBarras ?? ''),
+        cantidad_porcion: food.cantidadPorcion ?? null,
+      };
+      const hasMetadata = Object.values(metadata).some(value => value !== null);
+      const table = supabase.from('alimentos_personalizados');
+      let result = await table.upsert(hasMetadata ? { ...payload, ...metadata } : payload).select().maybeSingle();
+      if (hasMetadata && result.error?.code === 'PGRST204') {
+        // Permite guardar la ficha base en entornos que aún usan el esquema anterior.
+        result = await table.upsert(payload).select().maybeSingle();
       }
-
-      const { data, error } = await supabase
-        .from('alimentos_personalizados')
-        .upsert(payload)
-        .select()
-        .maybeSingle();
+      const { data, error } = result;
 
       if (data && !error) {
         const syncedFood: FoodItem = {
@@ -1033,19 +1039,27 @@ export async function getCustomFoods(): Promise<FoodItem[]> {
       .order('created_at', { ascending: false });
 
     if (remoteRows && !error && remoteRows.length > 0) {
-      const remoteFoods: FoodItem[] = remoteRows.map((r: any) => ({
-        id: r.id,
-        nombre: r.nombre,
-        grupo: (r.grupo as FoodGroup) || 'Mis Alimentos',
-        cantidadBase: Number(r.cantidad_base) || 100,
-        unidad: r.unidad || 'gr',
-        caloriasBase: Number(r.calorias) || 0,
-        proteinaBase: Number(r.proteina) || 0,
-        carbohidratosBase: Number(r.carbohidratos) || 0,
-        grasaBase: Number(r.grasa) || 0,
-        esPersonalizado: true,
-        fuente: r.fuente || 'personalizado',
-      }));
+      const localById = new Map(localFoods.map(food => [String(food.id), food]));
+      const remoteFoods: FoodItem[] = remoteRows.map((r: any) => {
+        const local = localById.get(String(r.id));
+        const unidad = r.unidad || 'gr';
+        return {
+          id: r.id,
+          nombre: r.nombre,
+          grupo: (r.grupo as FoodGroup) || 'Mis Alimentos',
+          cantidadBase: Number(r.cantidad_base) || 100,
+          unidad,
+          caloriasBase: Number(r.calorias) || 0,
+          proteinaBase: Number(r.proteina) || 0,
+          carbohidratosBase: Number(r.carbohidratos) || 0,
+          grasaBase: Number(r.grasa) || 0,
+          esPersonalizado: true,
+          fuente: r.fuente || 'personalizado',
+          marca: r.marca ?? local?.marca,
+          codigoBarras: r.codigo_barras ?? local?.codigoBarras,
+          cantidadPorcion: Number(r.cantidad_porcion ?? (local?.unidad === unidad ? local?.cantidadPorcion : undefined)) || undefined,
+        };
+      });
 
       // Fusionar remotos con locales evitando duplicados
       const byKey = new Map<string, FoodItem>();

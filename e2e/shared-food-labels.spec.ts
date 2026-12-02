@@ -102,3 +102,52 @@ test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por có
   await expect(selector.getByRole('button', { name: 'Usar producto' })).toBeVisible();
   await expect(selector.getByLabel('Foto de la tabla nutricional')).toHaveCount(0);
 });
+
+test('Un código reconocido conserva sus macros al revisar o guardar y permite añadir la porción del envase', async ({ page }) => {
+  const code = '0070847038764';
+  const name = 'Monster Energy Mango Loco';
+  await page.route('**/api/food-search?*', route => route.fulfill({ json: { product: {
+    code, product_name: name, brands: 'Monster', nutrition_data_per: '100ml',
+    serving_quantity: 200, serving_quantity_unit: 'ml',
+    nutriments: { 'energy-kcal_100g': 90, proteins_100g: 0, carbohydrates_100g: 22, fat_100g: 0 },
+  } } }));
+  await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => route.fulfill({ json: [] }));
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  const add = planner.getByRole('button', { name: /Agregar alimento/i }).first();
+  await add.click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
+  await selector.getByLabel('Código de barras del empaque').fill(code);
+  await selector.getByRole('button', { name: 'Consultar producto' }).click();
+  await expect(selector.getByText('90 kcal · P 0 g · C 22 g · G 0 g', { exact: true })).toBeVisible();
+  await expect(selector.getByText('Porción del envase (200 ml)', { exact: true })).toBeVisible();
+  await expect(selector.getByText('180 kcal · P 0 g · C 44 g · G 0 g', { exact: true })).toBeVisible();
+  await selector.getByRole('button', { name: 'Guardar en mi biblioteca' }).click();
+  await expect(selector.getByText('Alimento guardado en Mis Alimentos.', { exact: true })).toBeVisible();
+  await selector.getByRole('button', { name: 'Porción del envase (200 ml)' }).click();
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('200');
+  await selector.getByRole('button', { name: /Agregar a/i }).click();
+  await expect(planner.locator('.nutrition-editor-body').getByText(name, { exact: true })).toBeVisible();
+
+  await add.click();
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('textbox', { name: 'Buscar producto en supermercado' }).fill(code);
+  await selector.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await expect(selector.getByText(name, { exact: true })).toBeVisible();
+  await selector.getByRole('button', { name: 'Registrar desde la etiqueta' }).click();
+  await expect(selector.getByLabel('Nombre del alimento o receta')).toHaveValue(name);
+  await expect(selector.getByLabel('Unidad de medida')).toHaveValue('ml');
+  await expect(selector.getByLabel('Cantidad base')).toHaveValue('100');
+  await expect(selector.getByLabel('Calorías')).toHaveValue('90');
+  await expect(selector.getByLabel('Proteína (g)')).toHaveValue('0');
+  await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue('22');
+  await expect(selector.getByLabel('Grasa (g)')).toHaveValue('0');
+  await selector.getByRole('button', { name: 'Guardar alimento en mi biblioteca' }).click();
+  await expect(selector.getByRole('button', { name: 'Porción del envase (200 ml)' })).toBeVisible();
+  await expect(selector.getByText(name, { exact: true })).toHaveCount(1);
+});

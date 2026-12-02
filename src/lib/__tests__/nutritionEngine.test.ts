@@ -510,6 +510,30 @@ describe('Nutrition Engine — Cálculos, Integridad y Flujo de Principio a Fin'
       const listAfter = await getCustomFoods();
       expect(listAfter.some((f) => f.id === saved.id)).toBe(false);
     });
+
+    it('conserva los macros reconocidos, la marca, el código y la porción al guardar y volver a leer', async () => {
+      const beverage = {
+        id: '77777777-7777-4777-8777-777777777777', nombre: 'Monster Energy Mango Loco',
+        grupo: 'Bebidas y Varios' as const, unidad: 'ml', cantidadBase: 100, cantidadPorcion: 200,
+        caloriasBase: 90, proteinaBase: 0, carbohidratosBase: 22, grasaBase: 0,
+        fuente: 'Open Food Facts', marca: 'Monster', codigoBarras: '0070847038764', esPersonalizado: true,
+      };
+      await saveCustomFood(beverage);
+      try {
+        const remoteRow = mockCustomFoodsDb.find(row => row.id === beverage.id);
+        expect(remoteRow).toMatchObject({
+          marca: 'Monster', codigo_barras: '00070847038764', cantidad_porcion: 200, calorias: 90, proteina: 0, grasa: 0,
+        });
+        expect((await getCustomFoodsOffline()).find(food => food.id === beverage.id)).toMatchObject(beverage);
+        expect((await getCustomFoods()).find(food => food.id === beverage.id)).toMatchObject({ ...beverage, codigoBarras: '00070847038764' });
+        // Una fila sincronizada antes de la migración puede tener una porción solo en la caché local.
+        remoteRow.cantidad_porcion = null;
+        expect((await getCustomFoods()).find(food => food.id === beverage.id)?.cantidadPorcion).toBe(200);
+        expect(calculatePortionMacros(beverage, beverage.cantidadPorcion)).toEqual({ calorias: 180, proteina: 0, carbohidratos: 44, grasa: 0 });
+      } finally {
+        await deleteCustomFood(beverage.id);
+      }
+    });
   });
 
   describe('8. Control de Calidad del Catálogo de Alimentos Base', () => {

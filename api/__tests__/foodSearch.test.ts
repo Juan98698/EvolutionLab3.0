@@ -42,6 +42,21 @@ describe('Búsqueda de supermercado', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('solo ofrece una porción cuando el catálogo da una cantidad compatible con la tabla', async () => {
+    const product = { code: '0070847038764', product_name: 'Monster Energy Mango Loco', nutrition_data_per: '100ml',
+      quantity: '500 ml', nutriments: { 'energy-kcal_100g': 90, proteins_100g: 0, carbohydrates_100g: 22, fat_100g: 0 } };
+    const lookup = async (fields: Record<string, unknown>) => {
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ product: { ...product, ...fields } })));
+      return (await lookupOpenFoodFactsBarcode(product.code))?.food;
+    };
+    const serving = await lookup({ serving_quantity: '200', serving_quantity_unit: 'ml', serving_size: '1 portion (200 ml)' });
+    expect(serving).toMatchObject({ unidad: 'ml', cantidadBase: 100, cantidadPorcion: 200, caloriasBase: 90, proteinaBase: 0 });
+    expect((await lookup({ serving_size: '1 vaso (125,5 ml)' }))?.cantidadPorcion).toBe(125.5);
+    expect((await lookup({ serving_quantity: 200, serving_quantity_unit: 'g' }))?.cantidadPorcion).toBeUndefined();
+    expect((await lookup({ serving_size: '2 x 100 ml' }))?.cantidadPorcion).toBeUndefined();
+    expect((await lookup({}))?.cantidadPorcion).toBeUndefined();
+  });
+
   it('recupera coincidencias sin tilde y descarta fichas parciales de la misma marca', async () => {
     const base = { code: '7701101359433', product_name: 'Lasaña Mixta', brands: ['Zenú'] };
     const complete = { ...base, nutriments: { 'energy-kcal_100g': 150, proteins_100g: 9.06, carbohydrates_100g: 15.3, fat_100g: 5.94 } };
