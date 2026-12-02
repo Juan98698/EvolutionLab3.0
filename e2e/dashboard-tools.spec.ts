@@ -84,8 +84,11 @@ test('Las alertas muestran títulos largos y mensajes completos en el mismo anch
   const message = dialog.getByText(/^Registraste tu primera sesión de Extensión de codo/);
   await expect(message).toBeVisible();
   await expect(message).toHaveText(/basadas en tu rendimiento real\./);
-  const titleBox = (await title.boundingBox())!;
-  const messageBox = (await message.boundingBox())!;
+  const messageElement = await message.elementHandle();
+  const { titleBox, messageBox } = await title.evaluate((element, messageElement) => ({
+    titleBox: element.getBoundingClientRect().toJSON(),
+    messageBox: messageElement.getBoundingClientRect().toJSON(),
+  }), messageElement);
   expect(messageBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
   expect(Math.abs(messageBox.x - titleBox.x)).toBeLessThanOrEqual(1);
   expect(messageBox.width).toBeGreaterThanOrEqual(titleBox.width - 1);

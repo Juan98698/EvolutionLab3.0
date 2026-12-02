@@ -1,6 +1,8 @@
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 const barcode = '7701101361344';
+const labelPicture = fileURLToPath(new URL('./fixtures/nutrition-label.png', import.meta.url));
 
 function barcodeBars(code: string) {
   const left = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
@@ -71,19 +73,7 @@ test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por có
   }
   await expect(selector.getByRole('heading', { name: 'Registrar tabla nutricional' })).toBeVisible({ timeout: 15_000 });
   await expect(selector.getByLabel('Nombre del producto')).toHaveValue('Butifarra Zenú');
-  const image = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 920;
-    canvas.height = 490;
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = 'white';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = 'black';
-    context.font = 'bold 42px Arial';
-    ['Por 100 g', 'Energía 128 kcal', 'Proteína 10 g', 'Carbohidratos 6 g', 'Grasa total 7 g'].forEach((line, i) => context.fillText(line, 30, 70 + i * 78));
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  await selector.getByLabel('Foto de la tabla nutricional').setInputFiles({ name: 'tabla.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') });
+  await selector.getByLabel('Foto de la tabla nutricional').setInputFiles(labelPicture);
   await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue('128', { timeout: 28_000 });
   await expect(selector.getByLabel('Cantidad de referencia')).toHaveValue('100');
   await expect(selector.getByLabel('Proteína (g)')).toHaveValue('10');
