@@ -37,6 +37,7 @@ export interface FoodItem {
   cantidadBase: number;
   unidad: FoodPortionUnit | string;
   cantidadPorcion?: number; // En la misma unidad que cantidadBase.
+  cucharasPorcion?: number;
   caloriasBase: number;
   proteinaBase: number;
   carbohidratosBase: number;

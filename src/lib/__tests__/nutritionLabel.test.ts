@@ -48,12 +48,25 @@ Carbohidratos totales 0.9 g 1.8 g
 Proteína 13 g 26 g`;
     expect(readNutritionLabel(text).columns).toEqual([
       { label: 'Por 100 ml preparados', values: { cantidad_base: '100', unidad: 'ml', calorias: '61', grasa: '0.6', carbohidratos: '0.9', proteina: '13' } },
-      { label: 'Por porción preparada · 1 cuchara medidora (33 g) en 200 ml de agua', values: { cantidad_base: '33', unidad: 'gr', calorias: '122', grasa: '1.2', carbohidratos: '1.8', proteina: '26' } },
+      { label: '1 cuchara medidora (33 g)', values: { cantidad_base: '33', unidad: 'gr', calorias: '122', grasa: '1.2', carbohidratos: '1.8', proteina: '26', cucharasPorcion: 1 } },
     ]);
     for (const line of ['1 cuchara medidora en 200 mL de agua', '1 cuchara medidora (339) en 200 mL de aqua']) {
       const unclearServing = text.replace('1 cuchara medidora (33g) en 200 mL de agua', line);
       expect(readNutritionLabel(unclearServing).columns?.[1].values).not.toHaveProperty('cantidad_base');
     }
+    const values = readNutritionLabel(text).columns![1].values;
+    const draft = { ...EMPTY_LABEL, nombre: 'Suplemento', ...values };
+    expect(validateSharedLabel('7701101361344', draft)).toEqual({ codigo_barras: '07701101361344', nombre: 'Suplemento', marca: '', grupo: 'Mis Alimentos',
+      unidad: 'gr', cantidad_base: 33, porcion_cucharas: 1, calorias: 122, proteina: 26, carbohidratos: 1.8, grasa: 1.2 });
+    expect(() => validateSharedLabel('7701101361344', { ...draft, unidad: 'ml' })).toThrow(/peso de la porción/);
+  });
+
+  it('detecta el tamaño propio de la cuchara en etiquetas de una o varias columnas', () => {
+    const single = 'Tamaño de porción: 1 cuchara medidora (28 g)\nCalorías 105\nProteína 19 g';
+    expect(readNutritionLabel(single).values).toEqual({ cantidad_base: '28', unidad: 'gr', cucharasPorcion: 1, calorias: '105', proteina: '19' });
+    const columns = 'Tamaño de porción: 2 cucharas medidoras (42,5 g)\nPor 100 g | Por porción\nCalorías 320 136';
+    expect(readNutritionLabel(columns).columns?.[1]).toEqual({ label: '2 cucharas medidoras (42,5 g)',
+      values: { cantidad_base: '42.5', unidad: 'gr', cucharasPorcion: 2, calorias: '136' } });
   });
 
   it('no toma grasas específicas ni carbohidratos netos como el valor total', () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { FOOD_CATEGORIES, type FoodGroup, type FoodItem } from '../../types/nutrition.types';
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, publishSharedFood } from '../../lib/sharedFoodCatalog';
+import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
 import { EMPTY_LABEL, LABEL_NUTRIENTS, validateSharedLabel, type LabelDraft, type NutritionLabelColumn } from '../../lib/nutritionLabel';
 import { calculatePortionMacros } from '../../lib/nutritionEngine';
 import './SharedFoodCapture.css';
@@ -190,7 +191,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
 
   function applyValues(values: NutritionLabelColumn['values']) {
     setDraft(previous => ({ ...previous, cantidad_base: '', unidad: initialFood?.unidad === 'ml' ? 'ml' : 'gr',
-      calorias: '', proteina: '', carbohidratos: '', grasa: '', ...values }));
+      calorias: '', proteina: '', carbohidratos: '', grasa: '', cucharasPorcion: undefined, ...values }));
     setReviewed(false);
     setError('');
   }
@@ -232,6 +233,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const serving = product?.cantidadPorcion && product.cantidadPorcion !== product.cantidadBase
     ? calculatePortionMacros(product, product.cantidadPorcion) : null;
   const unit = product?.unidad === 'gr' ? 'g' : product?.unidad;
+  const reviewedGrams = Number(draft.cantidad_base.replace(',', '.'));
   const cameraButton = cameraOpen ? <button type="button" className="btn btn-ghost" onClick={closeCamera}>Cerrar cámara</button>
     : <button type="button" className="btn btn-ghost" disabled={checking || saving} onClick={() => void openCamera()}>
       {step.name === 'label' ? 'Escanear código de barras' : 'Activar cámara'}
@@ -299,6 +301,9 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
             </select></label>
             {LABEL_NUTRIENTS.map(([key, label]) => <label key={key}>{label}<input value={draft[key]} inputMode="decimal" required onChange={event => changeDraft(key, event.target.value)} /></label>)}
           </div>
+          {!columns.length && draft.cucharasPorcion && draft.unidad === 'gr' && reviewedGrams > 0 && (
+            <p>{formatFoodScoopPortion(reviewedGrams, draft.cucharasPorcion)}</p>
+          )}
           <label className="shared-food-confirm"><input type="checkbox" required checked={reviewed} disabled={!photo || (columns.length > 0 && selectedColumn === null)}
             onChange={event => setReviewed(event.target.checked)} />Revisé los valores y la porción de la etiqueta. La ficha podrá usarse por otros entrenadores.</label>
         </fieldset>
@@ -310,10 +315,14 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       <h3>{step.food.nombre}</h3>
       <p role="status">{step.published ? 'Ficha guardada. Otros entrenadores ya pueden encontrarla.'
         : step.alreadyShared ? 'Ya existe una ficha compartida para este código.' : step.food.fuente}</p>
-      <p>Por {step.food.cantidadBase} {unit}{step.food.cantidadPorcion === step.food.cantidadBase ? ' · 1 porción' : ''}</p>
+      {step.food.cucharasPorcion && step.food.cantidadPorcion === step.food.cantidadBase
+        ? <p>{formatFoodScoopPortion(step.food.cantidadBase, step.food.cucharasPorcion)}</p>
+        : <p>Por {step.food.cantidadBase} {unit}{step.food.cantidadPorcion === step.food.cantidadBase ? ' · 1 porción' : ''}</p>}
       <p>{step.food.caloriasBase} kcal · P {step.food.proteinaBase} g · C {step.food.carbohidratosBase} g · G {step.food.grasaBase} g</p>
       {serving && <div className="shared-food-serving">
-        <p>Porción del envase ({step.food.cantidadPorcion} {unit})</p>
+        <p>{step.food.cucharasPorcion
+          ? formatFoodScoopPortion(step.food.cantidadPorcion!, step.food.cucharasPorcion)
+          : `Porción del envase (${step.food.cantidadPorcion} ${unit})`}</p>
         <p>{serving.calorias} kcal · P {serving.proteina} g · C {serving.carbohidratos} g · G {serving.grasa} g</p>
       </div>}
       <div className="shared-food-actions shared-food-result-actions">

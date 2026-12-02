@@ -3,6 +3,7 @@ import { FOOD_CATEGORIES, type FoodItem, type FoodGroup, type MealFoodItem } fro
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, mergeSupermarketFoods, searchSharedFoods } from '../../lib/sharedFoodCatalog';
+import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
 import './NutritionEditing.css';
 import {
   calculatePortionMacros,
@@ -74,6 +75,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(null);
   const [portionAmount, setPortionAmount] = useState<number>(100);
   const suggestedPortion = selectedFood?.cantidadPorcion;
+  const scoopLabel = selectedFood?.cucharasPorcion && suggestedPortion
+    ? formatFoodScoopPortion(suggestedPortion, selectedFood.cucharasPorcion) : undefined;
 
   useEffect(() => {
     if (!isOpen) {
@@ -108,7 +111,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   // Al seleccionar un alimento, inicializar la cantidad con su porción base
   const handleSelectFood = (food: FoodItem) => {
     setSelectedFood(food);
-    setPortionAmount(food.cantidadBase || 100);
+    setPortionAmount((food.cucharasPorcion && food.cantidadPorcion) || food.cantidadBase || 100);
   };
 
   // Preview de macros en tiempo real según la porción ingresada
@@ -359,6 +362,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       marca: customSourceFood?.marca,
       codigoBarras: customSourceFood?.codigoBarras,
       cantidadPorcion: customSourceFood?.unidad === customUnidad ? customSourceFood.cantidadPorcion : undefined,
+      cucharasPorcion: customSourceFood?.unidad === customUnidad ? customSourceFood.cucharasPorcion : undefined,
     });
 
     if (!valid || !food) {
@@ -935,8 +939,10 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                         </div>
                         <div className="food-selector-card-bottom">
                           <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
-                            Por {f.cantidadBase} {f.unidad === 'gr' ? 'g' : f.unidad}
-                            {f.cantidadPorcion && f.cantidadPorcion !== f.cantidadBase && (
+                            {f.cucharasPorcion && f.cantidadPorcion
+                              ? formatFoodScoopPortion(f.cantidadPorcion, f.cucharasPorcion)
+                              : `Por ${f.cantidadBase} ${f.unidad === 'gr' ? 'g' : f.unidad}`}
+                            {!f.cucharasPorcion && f.cantidadPorcion && f.cantidadPorcion !== f.cantidadBase && (
                               <div>Porción del envase: {f.cantidadPorcion} {f.unidad === 'gr' ? 'g' : f.unidad}</div>
                             )}
                             {f.fuente && <div>{f.fuente}</div>}
@@ -1247,10 +1253,10 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
               <span style={{ fontSize: '12px', color: '#a4b0a8' }}>
                 {selectedFood.unidad}
               </span>
-              {suggestedPortion && suggestedPortion !== selectedFood.cantidadBase && (
+              {suggestedPortion && (scoopLabel || suggestedPortion !== selectedFood.cantidadBase) && (
                 <button type="button" className="food-selector-portion-preset" aria-pressed={portionAmount === suggestedPortion}
                   onClick={() => setPortionAmount(suggestedPortion)}>
-                  Porción del envase ({suggestedPortion} {selectedFood.unidad === 'gr' ? 'g' : selectedFood.unidad})
+                  {scoopLabel ?? `Porción del envase (${suggestedPortion} ${selectedFood.unidad === 'gr' ? 'g' : selectedFood.unidad})`}
                 </button>
               )}
             </div>

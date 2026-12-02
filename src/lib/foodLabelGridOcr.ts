@@ -55,7 +55,7 @@ function inkBands(data: Uint8ClampedArray, width: number, box: LabelBox, thresho
 }
 
 function recoverScoopGrams(text: string, blocks: Block[] | null, canvas: HTMLCanvasElement): string {
-  const measure = /\b\d+\s+cucharas?\s+medidoras?\s*(\((\d{1,4})9\))\s+en\s+\d+(?:[.,]\d+)?\s*ml\s+de\s+agua\b/i;
+  const measure = /\b\d+\s+cucharas?\s+medidoras?\s*(\((\d{1,4})9\))(?=\s|[.,;]|$)/i;
   const match = text.match(measure);
   if (!match) return text;
   const [, token, amount] = match;

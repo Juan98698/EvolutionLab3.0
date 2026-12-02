@@ -1,5 +1,6 @@
 import { normalizeFoodBarcode } from './foodBarcode';
 import { FOOD_CATEGORIES, type FoodGroup } from '../types/nutrition.types';
+import { formatFoodScoopPortion, readFoodScoopCount } from './foodScoopPortion';
 
 export const LABEL_NUTRIENTS = [
   ['calorias', 'Calorías (kcal)'],
@@ -17,6 +18,7 @@ export interface LabelDraft extends Record<LabelNutrient, string> {
   grupo: FoodGroup;
   unidad: LabelUnit;
   cantidad_base: string;
+  cucharasPorcion?: number;
 }
 
 export interface SharedFoodLabel extends Record<LabelNutrient, number> {
@@ -26,6 +28,7 @@ export interface SharedFoodLabel extends Record<LabelNutrient, number> {
   grupo: FoodGroup;
   unidad: LabelUnit;
   cantidad_base: number;
+  porcion_cucharas?: number | null;
 }
 
 export const EMPTY_LABEL: LabelDraft = {
@@ -57,8 +60,12 @@ export function validateSharedLabel(barcode: string, draft: LabelDraft): SharedF
   if (calorias > amount * 10 || proteina + carbohidratos + grasa > amount * (draft.unidad === 'gr' ? 1.05 : 1.6)) {
     throw new Error('Los valores no corresponden a la cantidad indicada. Revisa que vengan de la misma columna.');
   }
+  const scoops = draft.cucharasPorcion;
+  if (scoops !== undefined && (draft.unidad !== 'gr' || !readFoodScoopCount(scoops))) {
+    throw new Error('Indica en gramos el peso de la porción de cuchara medidora.');
+  }
   return { codigo_barras: code, nombre, marca, grupo: draft.grupo, unidad: draft.unidad, cantidad_base: amount,
-    calorias, proteina, carbohidratos, grasa };
+    calorias, proteina, carbohidratos, grasa, ...(scoops === undefined ? {} : { porcion_cucharas: scoops }) };
 }
 
 const NUTRIENT_ROWS: Record<LabelNutrient, RegExp> = {
@@ -74,7 +81,7 @@ export function labelNutrient(text: string): LabelNutrient | undefined {
 }
 
 type Reference = Pick<LabelDraft, 'cantidad_base' | 'unidad'>;
-type NutritionValues = Partial<Pick<LabelDraft, LabelNutrient | keyof Reference>>;
+type NutritionValues = Partial<Pick<LabelDraft, LabelNutrient | keyof Reference | 'cucharasPorcion'>>;
 
 export interface NutritionLabelColumn {
   label: string;
@@ -94,12 +101,22 @@ function reference(amount: string, unit: string): Reference {
 const COLUMN_HEADER = /\b(?:por\s+(?:cada\s+)?(\d+(?:[.,]\d+)?)|(100))\s*(ml|gr|g)\b(\s+preparad[oa]s?)?|\bpor\s+(?:porcion|racion)\b(\s+preparad[oa]s?)?(?:\s*\((\d+(?:[.,]\d+)?)\s*(ml|gr|g)\))?/g;
 const GRAM_OR_ML = /(\d+(?:[.,]\d+)?)\s*(ml|mililitros?|gramos?|gr|g)\b/g;
 
-function readColumnDefinitions(lines: string[]): NutritionLabelColumn[] {
-  const servingLine = lines.find(line => /^(?:t?amano(?:\s+de)?\s+)?(?:la\s+)?(?:porcion|racion)\b/.test(line));
-  const servingAmounts = [...(servingLine?.matchAll(GRAM_OR_ML) ?? [])];
-  const serving = servingAmounts.length === 1 ? reference(servingAmounts[0][1], servingAmounts[0][2]) : undefined;
-  const waterMix = servingLine?.match(/\b(\d+(?:[.,]\d+)?)\s*(?:gramos?|gr|g)\b[) ]*\s+en\s+(\d+(?:[.,]\d+)?)\s*(?:ml|mililitros?)\s+de\s+agua\b/);
-  const scoop = servingLine?.match(/\b\d+(?:[.,]\d+)?\s+cucharas?\s+medidoras?(?=\s*\()/)?.[0];
+function readPrintedServing(lines: string[]) {
+  const line = lines.find(line => /^(?:t?amano(?:\s+de)?\s+)?(?:la\s+)?(?:porcion|racion)\b/.test(line));
+  // The amount following the mixing instructions is an ingredient, never the powder's reference weight.
+  const mix = line?.match(/\b(?:en|con)\s+\d+(?:[.,]\d+)?\s*(?:ml|mililitros?)\b/);
+  const referenceText = line?.slice(0, mix?.index);
+  const amounts = [...(referenceText?.matchAll(GRAM_OR_ML) ?? [])];
+  const scoop = referenceText?.match(/\b(\d+(?:[.,]\d+)?)\s+cucharas?\s+medidoras?\s*\(\s*(\d+(?:[.,]\d+)?)\s*(?:gramos?|gr|g)\s*\)/);
+  const cucharasPorcion = scoop ? readFoodScoopCount(readDecimal(scoop[1])) : undefined;
+  const scoopGrams = scoop ? readDecimal(scoop[2]) : null;
+  const values: (Reference & Pick<LabelDraft, 'cucharasPorcion'>) | undefined = cucharasPorcion && scoopGrams && scoopGrams <= 10_000
+    ? { ...reference(String(scoopGrams), 'g'), cucharasPorcion }
+    : amounts.length === 1 ? reference(amounts[0][1], amounts[0][2]) : undefined;
+  return { line, referenceText, values, mixedWithWater: Boolean(mix && /\bde\s+agua\b/.test(line ?? '')) };
+}
+
+function readColumnDefinitions(lines: string[], serving: ReturnType<typeof readPrintedServing>): NutritionLabelColumn[] {
   for (let i = 0; i < lines.length; i++) {
     const headers = [...lines[i].matchAll(COLUMN_HEADER)];
     if (headers.length === 1) {
@@ -107,22 +124,20 @@ function readColumnDefinitions(lines: string[]): NutritionLabelColumn[] {
       if (/^por\s/.test(lines[next] ?? '')) headers.push(...lines[next].matchAll(COLUMN_HEADER));
     }
     if (headers.length !== 2) continue;
-    const preparedLabel = headers.some(header => header[4] || header[5]) || Boolean(waterMix);
+    const preparedLabel = headers.some(header => header[4] || header[5]) || serving.mixedWithWater;
     const columns = headers.map(([, amount, bareHundred, unit, , , servingAmount, servingUnit]) => {
       if (amount || bareHundred) {
         const values = reference(amount || bareHundred, unit);
         const suffix = preparedLabel ? ' preparados' : '';
         return { label: `Por ${values.cantidad_base} ${unit === 'ml' ? 'ml' : 'g'}${suffix}`, values };
       }
-      if (preparedLabel && waterMix) {
-        const values = reference(waterMix[1], 'g');
-        const measure = scoop ? `${scoop} (${waterMix[1]} g)` : `${waterMix[1]} g de polvo`;
-        return { label: `Por porción preparada · ${measure} en ${waterMix[2]} ml de agua`, values };
-      }
       const prefix = preparedLabel ? 'Por porción preparada' : 'Por porción';
-      // The amount of water is an ingredient. It does not state the finished volume.
-      if (preparedLabel && !servingAmount && /\b(?:de\s+agua|(?:en|con)\s+\d)/.test(servingLine ?? '')) return { label: prefix, values: {} };
-      const values = servingAmount ? reference(servingAmount, servingUnit) : serving;
+      const explicit = servingAmount ? reference(servingAmount, servingUnit) : undefined;
+      const printed = serving.values;
+      if (printed?.cucharasPorcion && (!explicit || (explicit.unidad === printed.unidad && Number(explicit.cantidad_base) === Number(printed.cantidad_base)))) {
+        return { label: formatFoodScoopPortion(Number(printed.cantidad_base), printed.cucharasPorcion), values: printed };
+      }
+      const values = explicit ?? printed;
       return { label: values ? `${prefix} (${values.cantidad_base} ${values.unidad === 'ml' ? 'ml' : 'g'})` : prefix, values: values ?? {} };
     });
     if (columns[0].label !== columns[1].label) return columns;
@@ -162,7 +177,8 @@ function readNutrientRows(lines: string[], count: number): NutritionValues[] {
 export function readNutritionLabel(text: string): NutritionLabelReading {
   const lines = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\r?\n/)
     .map(line => line.replace(/^[|│_—\s-]+/, '').trim()).filter(Boolean);
-  const columns = readColumnDefinitions(lines);
+  const serving = readPrintedServing(lines);
+  const columns = readColumnDefinitions(lines, serving);
   if (columns.length) {
     const values = readNutrientRows(lines, columns.length);
     return { values: {}, multipleColumns: true, columns: columns.map((column, index) => ({ ...column, values: { ...column.values, ...values[index] } })) };
@@ -170,7 +186,8 @@ export function readNutritionLabel(text: string): NutritionLabelReading {
   const bases = new Map<string, { cantidad_base: string; unidad: LabelUnit }>();
   for (const line of lines) {
     if (!/\b(?:porcion|por cada|por\s+\d+|serving)\b|^100\s*(?:g|ml)\b/.test(line) || /\b(?:porciones|raciones)\s+por\s+envase\b/.test(line)) continue;
-    for (const [, amount, unit] of line.matchAll(GRAM_OR_ML)) {
+    const text = line === serving.line ? serving.referenceText ?? line : line;
+    for (const [, amount, unit] of text.matchAll(GRAM_OR_ML)) {
       const base = reference(amount, unit);
       bases.set(`${base.cantidad_base}:${base.unidad}`, base);
     }
@@ -181,5 +198,7 @@ export function readNutritionLabel(text: string): NutritionLabelReading {
   if (bases.size !== 1) return { values: {}, multipleColumns: false };
 
   const [values] = readNutrientRows(lines, 1);
-  return { values: { ...bases.values().next().value, ...values }, multipleColumns: false };
+  const base = bases.values().next().value;
+  const scoops = serving.values?.cucharasPorcion;
+  return { values: { ...base, ...values, ...(scoops ? { cucharasPorcion: scoops } : {}) }, multipleColumns: false };
 }

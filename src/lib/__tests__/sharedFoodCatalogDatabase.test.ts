@@ -52,6 +52,25 @@ describe('Catálogo compartido de nutrición', () => {
         CREATE POLICY own_foods ON public.alimentos_personalizados USING (creador_id = auth.uid());
         INSERT INTO public.alimentos_personalizados VALUES ('${firstCoach}', 'Alimento existente', 'u');`);
       await db.exec(readFileSync('supabase/migrations/20261201091000_personal_food_label_metadata.sql', 'utf8'));
+      await db.exec(readFileSync('supabase/migrations/20261202180000_persist_prepared_food_portions.sql', 'utf8'));
+      const prepared = `INSERT INTO public.alimentos_compartidos
+        (codigo_barras,nombre,grupo,unidad,cantidad_base,calorias,proteina,carbohidratos,grasa,porcion_cucharas)
+        VALUES ('00070847038764','Suplemento','Suplementación',$1,33,122,26,1.8,1.2,$2)`;
+      await expect(asRole('authenticated', firstCoach, prepared, ['ml', 1])).rejects.toMatchObject({ code: '23514' });
+      await expect(asRole('authenticated', firstCoach, prepared, ['gr', 0])).rejects.toMatchObject({ code: '23514' });
+      await asRole('authenticated', firstCoach, prepared, ['gr', 1]);
+      const preparedRead = 'SELECT unidad,cantidad_base,calorias,proteina,carbohidratos,grasa,porcion_cucharas FROM public.alimentos_compartidos WHERE nombre = $1';
+      expect((await asRole('authenticated', secondCoach, preparedRead, ['Suplemento'])).rows).toEqual([{
+        unidad: 'gr', cantidad_base: '33.000', calorias: '122.000', proteina: '26.000', carbohidratos: '1.800', grasa: '1.200',
+        porcion_cucharas: '1.000',
+      }]);
+      const complete = `UPDATE public.alimentos_compartidos SET porcion_cucharas = 1
+        WHERE codigo_barras = $1 RETURNING porcion_cucharas`;
+      expect((await asRole('authenticated', secondCoach, complete, [code])).rows).toHaveLength(0);
+      expect((await asRole('authenticated', firstCoach, complete, [code])).rows).toEqual([{ porcion_cucharas: '1.000' }]);
+      expect((await asRole('authenticated', firstCoach, complete, [code])).rows).toHaveLength(0);
+      await expect(asRole('authenticated', firstCoach, 'UPDATE public.alimentos_compartidos SET calorias=500')).rejects.toThrow(/permission denied/);
+
       const savePersonalFood = `INSERT INTO public.alimentos_personalizados
         (creador_id,nombre,unidad,marca,codigo_barras,cantidad_porcion) VALUES ($1, 'Butifarra','gr','Zenú',$2,$3)`;
       await asRole('authenticated', firstCoach, savePersonalFood, [firstCoach, code, 50]);

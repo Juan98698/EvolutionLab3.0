@@ -534,6 +534,22 @@ describe('Nutrition Engine — Cálculos, Integridad y Flujo de Principio a Fin'
         await deleteCustomFood(beverage.id);
       }
     });
+
+    it('recupera la medida de cuchara desde la biblioteca remota', async () => {
+      const supplement = {
+        id: '88888888-8888-4888-8888-888888888888', nombre: 'Suplemento preparado', grupo: 'Suplementación' as const,
+        unidad: 'gr', cantidadBase: 33, cantidadPorcion: 33, caloriasBase: 122, proteinaBase: 26,
+        carbohidratosBase: 1.8, grasaBase: 1.2, cucharasPorcion: 1,
+      };
+      await saveCustomFood(supplement);
+      try {
+        expect(mockCustomFoodsDb.find(row => row.id === supplement.id)).toMatchObject({
+          unidad: 'gr', cantidad_porcion: 33, porcion_cucharas: 1,
+        });
+        await saveCustomFoodOffline({ ...supplement, cucharasPorcion: undefined });
+        expect((await getCustomFoods()).find(food => food.id === supplement.id)).toMatchObject(supplement);
+      } finally { await deleteCustomFood(supplement.id); }
+    });
   });
 
   describe('8. Control de Calidad del Catálogo de Alimentos Base', () => {

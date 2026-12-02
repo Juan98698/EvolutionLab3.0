@@ -20,6 +20,7 @@ import { supabase } from './supabaseClient';
 import { BASE_FOOD_CATALOG } from '../data/foodCatalog';
 import { normalizeFoodSearchText } from './openFoodFacts';
 import { normalizeFoodBarcode } from './foodBarcode';
+import { readFoodScoopCount } from './foodScoopPortion';
 
 export { normalizeFoodSearchText, searchOpenFoodFacts } from './openFoodFacts';
 
@@ -928,6 +929,7 @@ export function validateAndSanitizeFood(food: Partial<FoodItem>): {
     cantidadBase,
     unidad,
     cantidadPorcion: food.cantidadPorcion,
+    ...(food.cucharasPorcion && unidad === 'gr' && food.cantidadPorcion ? { cucharasPorcion: food.cucharasPorcion } : {}),
     caloriasBase: Math.round(calorias),
     proteinaBase: round1(proteina),
     carbohidratosBase: round1(carbohidratos),
@@ -1003,7 +1005,11 @@ export async function saveCustomFood(food: FoodItem): Promise<FoodItem> {
       };
       const hasMetadata = Object.values(metadata).some(value => value !== null);
       const table = supabase.from('alimentos_personalizados');
-      let result = await table.upsert(hasMetadata ? { ...payload, ...metadata } : payload).select().maybeSingle();
+      const withMetadata = hasMetadata ? { ...payload, ...metadata } : payload;
+      const scoops = food.cucharasPorcion;
+      const toSave = scoops ? { ...withMetadata, porcion_cucharas: scoops } : withMetadata;
+      let result = await table.upsert(toSave).select().maybeSingle();
+      if (scoops && result.error?.code === 'PGRST204') result = await table.upsert(withMetadata).select().maybeSingle();
       if (hasMetadata && result.error?.code === 'PGRST204') {
         // Permite guardar la ficha base en entornos que aún usan el esquema anterior.
         result = await table.upsert(payload).select().maybeSingle();
@@ -1043,6 +1049,12 @@ export async function getCustomFoods(): Promise<FoodItem[]> {
       const remoteFoods: FoodItem[] = remoteRows.map((r: any) => {
         const local = localById.get(String(r.id));
         const unidad = r.unidad || 'gr';
+        const cantidadPorcion = Number(r.cantidad_porcion ?? (local?.unidad === unidad ? local?.cantidadPorcion : undefined)) || undefined;
+        const scoops = unidad === 'gr' && cantidadPorcion
+          ? r.porcion_cucharas === undefined && local && local.unidad === unidad && local.cantidadPorcion === cantidadPorcion
+            ? local.cucharasPorcion
+            : readFoodScoopCount(r.porcion_cucharas)
+          : undefined;
         return {
           id: r.id,
           nombre: r.nombre,
@@ -1057,7 +1069,8 @@ export async function getCustomFoods(): Promise<FoodItem[]> {
           fuente: r.fuente || 'personalizado',
           marca: r.marca ?? local?.marca,
           codigoBarras: r.codigo_barras ?? local?.codigoBarras,
-          cantidadPorcion: Number(r.cantidad_porcion ?? (local?.unidad === unidad ? local?.cantidadPorcion : undefined)) || undefined,
+          cantidadPorcion,
+          ...(scoops && { cucharasPorcion: scoops }),
         };
       });
 
