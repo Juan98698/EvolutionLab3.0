@@ -257,12 +257,18 @@ describe('Nutrition Planner & Food Selector Mobile Responsiveness Test Suite', (
       // Responsive header components
       expect(container.querySelector('.nutrition-header-top')).toBeInTheDocument();
       expect(container.querySelector('.nutrition-header-top-row1')).toBeInTheDocument();
+      const tools = screen.getByRole('button', { name: 'Herramientas' });
+      expect(tools).toHaveAttribute('aria-expanded', 'false');
+      expect(container.querySelector('.nutrition-header-actions')).not.toBeInTheDocument();
+      fireEvent.click(tools);
       expect(container.querySelector('.nutrition-header-actions')).toBeInTheDocument();
       expect(container.querySelectorAll('.nutrition-header-action-btn').length).toBeGreaterThan(0);
 
       // Macro monitor responsive grid & calories top-level column
+      fireEvent.click(screen.getByRole('button', { name: /^Metas/ }));
       expect(container.querySelector('.nutrition-macro-grid')).toBeInTheDocument();
       expect(container.querySelector('.nutrition-macro-calorias-col')).toBeInTheDocument();
+      expect(container.querySelector('.nutrition-header-actions')).not.toBeInTheDocument();
 
       // Days horizontal scroll bar
       expect(container.querySelector('.nutrition-days-bar')).toBeInTheDocument();
@@ -292,27 +298,15 @@ describe('Nutrition Planner & Food Selector Mobile Responsiveness Test Suite', (
         />
       );
 
-      // Initially expanded
+      expect(container.querySelector('.nutrition-macro-grid')).not.toBeInTheDocument();
+      const metas = screen.getByRole('button', { name: /^Metas/ });
+      expect(metas).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(metas);
+
       expect(container.querySelector('.nutrition-macro-grid')).toBeInTheDocument();
-      expect(container.querySelector('.nutrition-macro-grid-collapsed')).not.toBeInTheDocument();
-
-      // Find and click the collapse button (▲)
-      const collapseBtn = screen.getByRole('button', { name: /Plegar resumen de macros/i });
-      expect(collapseBtn).toBeInTheDocument();
-      fireEvent.click(collapseBtn);
-
-      // Should now be collapsed into slim single-line bar
-      expect(container.querySelector('.nutrition-macro-grid-collapsed')).toBeInTheDocument();
-      expect(container.querySelector('.nutrition-macro-calorias-col')).toBeInTheDocument();
-
-      // Find and click the expand button (▼ Metas)
-      const expandBtn = screen.getByRole('button', { name: /Desplegar barras de macros/i });
-      expect(expandBtn).toBeInTheDocument();
-      fireEvent.click(expandBtn);
-
-      // Should now be expanded back
-      expect(container.querySelector('.nutrition-macro-grid')).toBeInTheDocument();
-      expect(container.querySelector('.nutrition-macro-grid-collapsed')).not.toBeInTheDocument();
+      expect(metas).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(metas);
+      expect(container.querySelector('.nutrition-macro-grid')).not.toBeInTheDocument();
     });
 
     it('renders responsive desktop and mobile label utilities for header action buttons and copy day', () => {

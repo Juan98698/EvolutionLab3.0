@@ -18,6 +18,9 @@ import { calculateWaterRequirement } from './anthropometryEngine';
 import { idbGet, idbSet } from './indexedDbStore';
 import { supabase } from './supabaseClient';
 import { BASE_FOOD_CATALOG } from '../data/foodCatalog';
+import { normalizeFoodSearchText } from './openFoodFacts';
+
+export { normalizeFoodSearchText, searchOpenFoodFacts } from './openFoodFacts';
 
 export const DAYS_OF_WEEK: { key: DayOfWeek; label: string }[] = [
   { key: 'lunes', label: 'Lunes' },
@@ -36,19 +39,6 @@ export const DEFAULT_MEALS: { nombre: string; horario: string }[] = [
   { nombre: '⚡ Merienda / Pre-Entreno', horario: '16:30' },
   { nombre: '🥗 Cena', horario: '20:00' },
 ];
-
-/**
- * Normaliza una cadena para búsquedas insensibles a mayúsculas, minúsculas, espacios y acentos/diacríticos.
- * Por ejemplo: "Plátano" -> "platano", "Atún" -> "atun", "Café" -> "cafe", "Mañana" -> "manana".
- */
-export function normalizeFoodSearchText(str: string): string {
-  if (!str) return '';
-  return str
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim();
-}
 
 /**
  * Ordena las comidas de un día en riguroso orden cronológico según su horario (HH:MM).
@@ -949,185 +939,7 @@ export function validateAndSanitizeFood(food: Partial<FoodItem>): {
   return { valid: true, food: sanitized, warning };
 }
 
-/**
- * Consulta a la API de Open Food Facts con sanitización de datos comunales
- */
-export async function searchOpenFoodFacts(query: string): Promise<FoodItem[]> {
-  const term = query.trim();
-  if (term.length < 2) return [];
-
-  const normalizedTerm = term.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  let rawProducts: any[] = [];
-
-  try {
-    // 1. Intentar primero a través del proxy serverless/dev (/api/food-search)
-    try {
-      const proxyRes = await fetch(`/api/food-search?q=${encodeURIComponent(term)}`);
-      if (proxyRes.ok) {
-        const contentType = proxyRes.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          const proxyData = await proxyRes.json();
-          if (Array.isArray(proxyData?.products) && proxyData.products.length > 0) {
-            rawProducts = proxyData.products;
-          }
-        }
-      }
-    } catch {
-      // Ignorar error de red del proxy y continuar al fallback directo
-    }
-
-    // 2. Si el proxy no devolvió productos (ej. en preview offline o llamadas directas),
-    // consultar directamente el nuevo servicio Search-a-licious de Open Food Facts
-    if (rawProducts.length === 0) {
-      const fetchOffSearch = async (q: string): Promise<any[]> => {
-        try {
-          const searchUrl = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=25`;
-          const directRes = await fetch(searchUrl, {
-            headers: {
-              'User-Agent': 'EvolutionLab/3.0 - Web - (soporte@evolutionlab.app)',
-              Accept: 'application/json',
-            },
-          });
-          if (directRes.ok) {
-            const ct = directRes.headers.get('content-type') || '';
-            if (ct.includes('application/json')) {
-              const data = await directRes.json();
-              if (Array.isArray(data?.hits)) {
-                return data.hits.map((h: any) => ({
-                  code: h.code || '',
-                  product_name: h.product_name || h.product_name_es || h.product_name_en || '',
-                  product_name_es: h.product_name_es || h.product_name || '',
-                  brands: Array.isArray(h.brands) ? h.brands.join(', ') : (h.brands || ''),
-                  nutriments: h.nutriments || {},
-                  image_front_small_url: h.image_front_small_url || h.image_url || '',
-                }));
-              }
-            }
-          }
-        } catch {
-          // Ignorar y continuar
-        }
-        return [];
-      };
-
-      const hits1 = await fetchOffSearch(term);
-      rawProducts.push(...hits1);
-
-      if (term !== normalizedTerm && rawProducts.length < 15) {
-        const hits2 = await fetchOffSearch(normalizedTerm);
-        for (const h of hits2) {
-          if (!rawProducts.some((p) => (p.code && p.code === h.code) || (p.product_name && p.product_name === h.product_name))) {
-            rawProducts.push(h);
-          }
-        }
-      }
-
-      // 3. Fallback adicional a world.openfoodfacts.org si Search-a-licious no dio resultados
-      if (rawProducts.length === 0) {
-        try {
-          const fallbackUrl = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
-            normalizedTerm
-          )}&search_simple=1&action=process&json=1&page_size=25&fields=code,product_name,product_name_es,brands,nutriments,image_front_small_url`;
-          const directRes = await fetch(fallbackUrl, {
-            headers: {
-              'User-Agent': 'EvolutionLab/3.0 - Web - (soporte@evolutionlab.app)',
-              Accept: 'application/json',
-            },
-          });
-          if (directRes.ok) {
-            const ct = directRes.headers.get('content-type') || '';
-            if (ct.includes('application/json')) {
-              const directData = await directRes.json();
-              if (Array.isArray(directData?.products)) {
-                rawProducts = directData.products;
-              }
-            }
-          }
-        } catch {
-          // Continuar
-        }
-      }
-    }
-
-    if (!Array.isArray(rawProducts) || rawProducts.length === 0) {
-      return [];
-    }
-
-    const results: FoodItem[] = [];
-
-    for (const p of rawProducts) {
-      const nombre = (p.product_name || p.product_name_es || p.product_name_en || '').trim();
-      if (!nombre) continue;
-
-      const lowerName = nombre.toLowerCase();
-
-      // Descartar cosméticos y artículos no comestibles que a veces se cuelan en Open Food Facts
-      const isNonFood = /\b(micellar|shampoo|champú|crema corporal|lotion|jabón|soap|cleanser|serum|mascarilla|conditioner|detergente|cleaner)\b/i.test(
-        lowerName
-      );
-      if (isNonFood) continue;
-
-      const nutriments = p.nutriments || {};
-      const cal = nutriments['energy-kcal_100g'] ?? nutriments['energy-kcal'] ?? nutriments['energy_100g'];
-      const prot = nutriments['proteins_100g'] ?? nutriments['proteins'];
-      const carbs = nutriments['carbohydrates_100g'] ?? nutriments['carbohydrates'];
-      const fat = nutriments['fat_100g'] ?? nutriments['fat'];
-
-      const hasMacros = cal !== undefined || prot !== undefined || carbs !== undefined || fat !== undefined;
-
-      const brandStr = Array.isArray(p.brands) ? p.brands.join(', ') : (p.brands || '').trim();
-      const displayName = brandStr && !nombre.toLowerCase().includes(brandStr.toLowerCase())
-        ? `${nombre} (${brandStr})`
-        : nombre;
-
-      // Detectar si es líquido o bebida para asignar unidad 'ml' en lugar de 'gr'
-      const isLiquid =
-        /\b(leche|yogur|yagur|yogurt|bebida|jugo|néctar|nectar|drink|agua|water|aceite|oil|kumis|soda|gaseosa|refresco|vinagre|té|tea|café|coffee|smoothie|shake|extracto)\b/i.test(
-          lowerName
-        ) ||
-        (typeof p.quantity === 'string' && /\b(ml|cl|l|litro|litros)\b/i.test(p.quantity));
-
-      const unidad = isLiquid ? 'ml' : 'gr';
-
-      const { valid, food } = validateAndSanitizeFood({
-        id: 'off_' + (p.code || Math.random().toString(36).substring(2, 9)),
-        nombre: displayName,
-        grupo: 'Mis Alimentos',
-        cantidadBase: 100,
-        unidad,
-        caloriasBase: Math.round(Number(cal) || 0),
-        proteinaBase: Math.round((Number(prot) || 0) * 10) / 10,
-        carbohidratosBase: Math.round((Number(carbs) || 0) * 10) / 10,
-        grasaBase: Math.round((Number(fat) || 0) * 10) / 10,
-        esPersonalizado: true,
-        fuente: 'Open Food Facts',
-        marca: brandStr || undefined,
-        codigoBarras: p.code || undefined,
-      });
-
-      if (valid && food) {
-        (food as any)._hasNutrition = hasMacros;
-        results.push(food);
-      }
-    }
-
-    // Filtrar: Si hay alimentos con información nutricional completa, priorizarlos
-    // para no saturar con tarjetas vacías de productos sin macros
-    const itemsWithMacros = results.filter((f) => (f as any)._hasNutrition);
-    if (itemsWithMacros.length > 0) {
-      return itemsWithMacros;
-    }
-
-    return results;
-  } catch (err) {
-    console.error('Error al consultar Open Food Facts:', err);
-    return [];
-  }
-}
-
-// ----------------------------------------------------------------------------
 // PERSISTENCIA OFFLINE EN INDEXEDDB
-// ----------------------------------------------------------------------------
 
 export async function savePlanOffline(plan: NutritionPlan): Promise<void> {
   if (!plan.cliente_id) return;

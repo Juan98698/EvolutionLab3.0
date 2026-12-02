@@ -1,0 +1,81 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import handler from '../food-search';
+import type { VercelRequest, VercelResponse } from '../_lib/types';
+import { lookupOpenFoodFactsBarcode, searchOpenFoodFacts } from '../../src/lib/openFoodFacts';
+
+function responseRecorder() {
+  const response: VercelResponse = {
+    setHeader: vi.fn(), status: vi.fn(() => response), json: vi.fn(() => response), end: vi.fn(() => response),
+  };
+  return response;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('Búsqueda de supermercado', () => {
+  it('conserva la identidad de una ficha incompleta al buscar por código exacto', async () => {
+    const product = { code: '7701101361344', product_name: 'Butifarra Zenú', product_quantity_unit: 'g' };
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(url).toContain('https://world.openfoodfacts.org/api/v3/product/7701101361344?');
+      return Response.json({ product });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = responseRecorder();
+    await handler({ method: 'GET', query: { barcode: product.code } } as VercelRequest, response);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(response.json).toHaveBeenCalledWith({ product });
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ product })));
+    await expect(lookupOpenFoodFactsBarcode(product.code)).resolves.toEqual({ nombre: 'Butifarra Zenú', marca: '', unidad: 'gr', food: undefined });
+  });
+
+  it('devuelve los macros del código consultado y rechaza el código mal formado', async () => {
+    const product = { code: '7701101359433', product_name: 'Lasaña Mixta', nutriments: {
+      'energy-kcal_100g': 150, proteins_100g: 9.1, carbohydrates_100g: 15.3, fat_100g: 5.9,
+    } };
+    const fetchMock = vi.fn(async () => Response.json({ product }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(lookupOpenFoodFactsBarcode(product.code)).resolves.toMatchObject({ food: { codigoBarras: product.code, caloriasBase: 150 } });
+    const response = responseRecorder();
+    await handler({ method: 'GET', query: { barcode: '07701101361345' } } as VercelRequest, response);
+    expect(response.status).toHaveBeenCalledWith(400);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('recupera coincidencias sin tilde y descarta fichas parciales de la misma marca', async () => {
+    const base = { code: '7701101359433', product_name: 'Lasaña Mixta', brands: ['Zenú'] };
+    const complete = { ...base, nutriments: { 'energy-kcal_100g': 150, proteins_100g: 9.06, carbohydrates_100g: 15.3, fat_100g: 5.94 } };
+    const partial = { code: 'other', product_name: 'Pizza', nutriments: { 'energy-kcal_100g': 228, proteins_100g: 9.7 } };
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const query = new URL(url).searchParams.get('q')!;
+      seen.push(query);
+      return Response.json({ hits: query === 'zenú' ? [base, partial] : [complete, partial, complete] });
+    }));
+
+    const response = responseRecorder();
+    await handler({ method: 'GET', query: { q: 'Zenú' } } as VercelRequest, response);
+    expect(seen).toEqual(['zenú', 'zenu']);
+    expect(response.status).toHaveBeenCalledWith(200);
+    expect(response.json).toHaveBeenCalledWith({ products: [complete] });
+  });
+
+  it('usa el catálogo alternativo cuando solo hay fichas parciales y conserva los ceros declarados', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/api/food-search')) return new Response(null, { status: 503 });
+      if (url.includes('search.openfoodfacts.org')) {
+        return Response.json({ hits: [{ product_name: 'Por porción', nutriments: { proteins: 12, fat: 4, carbohydrates: 1, 'energy-kcal': 88 } }] });
+      }
+      return Response.json({ products: [
+        { code: '001', product_name: 'Agua', nutriments: { 'energy-kcal_100g': 0, proteins_100g: 0, carbohydrates_100g: '0', fat_100g: 0 } },
+        { code: '002', product_name: 'Producto envasado', nutriments: { energy_100g: 418.4, proteins_100g: 10, carbohydrates_100g: 15, fat_100g: 0 } },
+        { code: '003', product_name: 'Registro parcial', nutriments: { energy_100g: 515, proteins_100g: null, carbohydrates_100g: '', fat_100g: 0 } },
+      ] });
+    }));
+
+    const foods = await searchOpenFoodFacts('Test');
+    expect(foods).toHaveLength(2);
+    expect(foods[0]).toMatchObject({ codigoBarras: '001', caloriasBase: 0, carbohidratosBase: 0, unidad: 'ml' });
+    expect(foods[1]).toMatchObject({ codigoBarras: '002', caloriasBase: 100, proteinaBase: 10, grasaBase: 0 });
+  });
+});

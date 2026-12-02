@@ -4,136 +4,52 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { visualizer } from 'rollup-plugin-visualizer';
 import { fileURLToPath } from 'node:url';
+import { createReadStream, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
-// Plugin dev para proxy local de Open Food Facts (/api/food-search)
-function foodSearchDevPlugin() {
+import foodSearch from './api/food-search';
+import type { Plugin } from 'vite';
+import type { VercelResponse } from './api/_lib/types';
+import { FOOD_OCR_LANGUAGE_DIRECTORY } from './src/lib/foodOcrAssets';
+
+function foodOcrModelPlugin(): Plugin {
+  const trainedFile = createRequire(import.meta.url).resolve('@tesseract.js-data/spa/4.0.0_best_int/spa.traineddata.gz');
+  const route = `${FOOD_OCR_LANGUAGE_DIRECTORY}/spa.traineddata.gz`;
+  return {
+    name: 'food-ocr-model',
+    configureServer(server) {
+      server.middlewares.use(route, (_request, response) => {
+        response.setHeader('Content-Type', 'application/gzip');
+        createReadStream(trainedFile).pipe(response);
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: route.slice(1), source: readFileSync(trainedFile) });
+    },
+  };
+}
+
+function foodSearchDevPlugin(): Plugin {
   return {
     name: 'food-search-dev-plugin',
-    configureServer(server: any) {
-      server.middlewares.use('/api/food-search', async (req: any, res: any) => {
-        // Manejo de CORS
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-        if (req.method === 'OPTIONS') {
-          res.statusCode = 204;
-          res.end();
-          return;
-        }
-
-        try {
-          const url = new URL(req.url, 'http://localhost');
-          const term = (url.searchParams.get('q') || '').trim();
-          if (!term || term.length < 2) {
-            res.statusCode = 400;
+    configureServer(server) {
+      server.middlewares.use('/api/food-search', async (req, res) => {
+        const parameters = new URL(req.url ?? '/', 'http://localhost').searchParams;
+        const query = Object.fromEntries([...new Set(parameters.keys())].map(key => {
+          const values = parameters.getAll(key);
+          return [key, values.length === 1 ? values[0] : values];
+        }));
+        const response: VercelResponse = {
+          setHeader: (name, value) => { res.setHeader(name, value); },
+          status: code => { res.statusCode = code; return response; },
+          end: () => { res.end(); return response; },
+          json: data => {
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: 'Término de búsqueda requerido', products: [] }));
-            return;
-          }
-
-          const normalizedTerm = term.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-          let products: any[] = [];
-
-          // Consulta al nuevo servicio de búsqueda oficial de Open Food Facts (Search-a-licious)
-          const fetchSearchService = async (q: string): Promise<any[]> => {
-            try {
-              const searchUrl = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=25`;
-              const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-              const upstreamRes = await fetch(searchUrl, {
-                method: 'GET',
-                headers: {
-                  'User-Agent': 'EvolutionLab/3.0 - Web - (soporte@evolutionlab.app)',
-                  Accept: 'application/json',
-                },
-                signal: controller.signal,
-              });
-
-              clearTimeout(timeoutId);
-
-              if (!upstreamRes.ok) return [];
-              const contentType = upstreamRes.headers.get('content-type') || '';
-              if (!contentType.includes('application/json')) return [];
-
-              const data = await upstreamRes.json();
-              if (Array.isArray(data?.hits)) {
-                return data.hits.map((h: any) => ({
-                  code: h.code || '',
-                  product_name: h.product_name || h.product_name_es || h.product_name_en || '',
-                  product_name_es: h.product_name_es || h.product_name || '',
-                  brands: Array.isArray(h.brands) ? h.brands.join(', ') : (h.brands || ''),
-                  nutriments: h.nutriments || {},
-                  image_front_small_url: h.image_front_small_url || h.image_url || '',
-                }));
-              }
-            } catch (err: any) {
-              console.warn(`Error en dev proxy search.openfoodfacts.org para "${q}":`, err?.message || err);
-            }
-            return [];
-          };
-
-          // 1. Consultar término original
-          const hits1 = await fetchSearchService(term);
-          products.push(...hits1);
-
-          // 2. Si tenía acentos y hay pocos resultados (< 15), complementar con versión sin acentos
-          if (term !== normalizedTerm && products.length < 15) {
-            const hits2 = await fetchSearchService(normalizedTerm);
-            for (const h of hits2) {
-              const exists = products.some(
-                (p) => (p.code && p.code === h.code) || (p.product_name && p.product_name === h.product_name)
-              );
-              if (!exists) {
-                products.push(h);
-              }
-            }
-          }
-
-          // 3. Fallback a world.openfoodfacts.org si Search-a-licious no devolvió productos
-          if (products.length === 0) {
-            try {
-              const offUrl = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
-                normalizedTerm
-              )}&search_simple=1&action=process&json=1&page_size=25&fields=code,product_name,product_name_es,brands,nutriments,image_front_small_url`;
-              const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-              const upstreamRes = await fetch(offUrl, {
-                method: 'GET',
-                headers: {
-                  'User-Agent': 'EvolutionLab/3.0 - Web - (soporte@evolutionlab.app)',
-                  Accept: 'application/json',
-                },
-                signal: controller.signal,
-              });
-
-              clearTimeout(timeoutId);
-
-              if (upstreamRes.ok) {
-                const contentType = upstreamRes.headers.get('content-type') || '';
-                if (contentType.includes('application/json')) {
-                  const data = await upstreamRes.json();
-                  if (Array.isArray(data?.products)) {
-                    products = data.products;
-                  }
-                }
-              }
-            } catch (err: any) {
-              console.warn('Fallback cgi/search.pl falló en dev:', err?.message || err);
-            }
-          }
-
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ products }));
-        } catch (err: any) {
-          console.error('Error en Vite food-search dev middleware:', err?.message || err);
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ products: [], error: err?.message }));
-        }
+            res.end(JSON.stringify(data));
+            return response;
+          },
+        };
+        await foodSearch({ method: req.method, headers: req.headers, query, body: undefined }, response);
       });
     },
   };
@@ -170,6 +86,7 @@ export default defineConfig({
       },
     },
     foodSearchDevPlugin(),
+    foodOcrModelPlugin(),
     // Solo se activa con `ANALYZE=true npm run build` -- no corre en builds normales
     // ni en CI, y no afecta el bundle final (solo genera un reporte HTML aparte).
     process.env.ANALYZE && visualizer({
@@ -227,7 +144,8 @@ export default defineConfig({
         // cacheando bajo demanda vía runtimeCaching más abajo, así que la
         // experiencia offline no cambia — solo dejan de descargarse para TODOS
         // los usuarios apenas instalan la PWA.
-        globIgnores: ['**/jspdf*.js', '**/html2canvas*.js', '**/AdminDashboard*.js', '**/nutritionPdf*.js', '**/NutritionReportPDF*.js', 'stats.html'],
+        globIgnores: ['**/jspdf*.js', '**/html2canvas*.js', '**/AdminDashboard*.js', '**/nutritionPdf*.js', '**/NutritionReportPDF*.js',
+          '**/foodBarcodeCamera*.js', '**/foodLabelOcr*.js', '**/tesseract-core*.js', '**/worker.min*.js', 'stats.html'],
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
@@ -239,6 +157,11 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api/, /supabase\.co/i],
 
         runtimeCaching: [
+          {
+            urlPattern: /\/assets\/(?:foodBarcodeCamera[^/]*\.js|foodLabelOcr[^/]*\.js|tesseract-core[^/]*\.js|worker\.min[^/]*\.js|ocr\/[^/]+\/spa\.traineddata\.gz)$/i,
+            handler: 'CacheFirst',
+            options: { cacheName: 'food-label-reader-cache', expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 30 } },
+          },
           {
             // CRÍTICO: Forzar que TODA solicitud a la API REST y Auth de Supabase
             // vaya SIEMPRE directo a la red, sin que el SW la toque jamás.

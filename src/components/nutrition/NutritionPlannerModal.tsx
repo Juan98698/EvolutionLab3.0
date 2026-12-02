@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import {
   NutritionPlan,
   NutritionDay,
@@ -29,6 +29,7 @@ import {
 import { supabase } from '../../lib/supabaseClient';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import FoodSelectorModal from './FoodSelectorModal';
+import './NutritionEditing.css';
 import CopyDayModal from './CopyDayModal';
 import NutritionReportPDF from './NutritionReportPDF';
 import { generateNutritionPDF } from '../../lib/nutritionPdf';
@@ -102,7 +103,10 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
   const [loadDietModalOpen, setLoadDietModalOpen] = useState<boolean>(false);
   const [mealToSaveAsTemplate, setMealToSaveAsTemplate] = useState<Meal | null>(null);
   const [mealIdxToLoadRecipe, setMealIdxToLoadRecipe] = useState<number | null>(null);
-  const [showMacrosSummary, setShowMacrosSummary] = useState<boolean>(true);
+  const [openPanel, setOpenPanel] = useState<'macros' | 'tools' | null>(null);
+  const controlsId = useId();
+  const showMacrosSummary = openPanel === 'macros';
+  const showPlannerTools = openPanel === 'tools';
 
   // Zoom y gestos táctiles para la vista previa de PDF en móvil y escritorio
   const [pdfZoom, setPdfZoom] = useState<number>(() => {
@@ -869,36 +873,135 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="nutrition-modal-window" ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Plan nutricional de ${atleta.nombre}`} tabIndex={-1}>
-        {/* BARRA SUPERIOR: DATOS Y METAS NUTRICIONALES */}
-        <div
-          className="nutrition-header-container"
-          style={{
-            padding: '14px 16px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-            background: 'linear-gradient(180deg, rgba(145, 182, 161, 0.08) 0%, rgba(18, 23, 22, 0.6) 100%)',
-          }}
-        >
-          <div className="nutrition-header-top" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-            <div className="nutrition-header-top-row1">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span
-                  style={{
-                    fontSize: '12px',
-                    fontFamily: "'Inter', sans-serif",
-                    fontWeight: 800,
-                    background: 'var(--theme-primary, #91b6a1)',
-                    color: '#000000',
-                    padding: '3px 8px',
-                    borderRadius: '4px',
-                    letterSpacing: '0',
-                  }}
-                >
-                  🥗 NUTRICIÓN & DIETAS
-                </span>
-                <span style={{ fontSize: '13px', color: 'rgba(255,255,255,0.7)' }}>
-                  Atleta: <strong style={{ color: '#fff' }}>{atleta.nombre}</strong>
-                  {loading && <span style={{ marginLeft: '6px', fontSize: '12px', color: '#91b6a1' }}>(Cargando...)</span>}
-                </span>
+        <header className="nutrition-header-container">
+          <div className="nutrition-header-top-row1">
+            <div className="nutrition-planner-heading">
+              <h2>NUTRICIÓN &amp; DIETAS</h2>
+              <p>Atleta: <strong>{atleta.nombre}</strong>{loading && <span role="status"> · Cargando…</span>}</p>
+            </div>
+            <button type="button" onClick={onClose} className="nutrition-planner-close" aria-label="Cerrar plan nutricional">✕</button>
+          </div>
+        </header>
+
+        <div className="nutrition-modal-content-area">
+          <div className="nutrition-header-top">
+            <div className="nutrition-planner-quick-actions">
+              <button
+                type="button"
+                onClick={() => setOpenPanel(showMacrosSummary ? null : "macros")}
+                aria-expanded={showMacrosSummary}
+                aria-controls={showMacrosSummary ? controlsId + "-macros" : undefined}
+              >
+                Metas <strong>{currentDayTotals.calorias} / {plan.target_calorias} kcal</strong>
+                <span aria-hidden="true"> {showMacrosSummary ? '▴' : '▾'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenPanel(showPlannerTools ? null : "tools")}
+                aria-expanded={showPlannerTools}
+                aria-controls={showPlannerTools ? controlsId + "-tools" : undefined}
+              >
+                Herramientas <span aria-hidden="true">{showPlannerTools ? '▴' : '▾'}</span>
+              </button>
+            </div>
+
+            {showMacrosSummary && (
+            <div className="nutrition-macro-grid" id={controlsId + "-macros"}>
+              {/* CALORÍAS */}
+              <div className="nutrition-macro-calorias-col">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ color: 'rgba(255,255,255,0.7)', fontWeight: 700 }}>🔥 CALORÍAS</span>
+                    <span style={{ fontSize: '12px', color: '#a4b0a8' }}>
+                      ({compliance.caloriasDiff > 0 ? `+${compliance.caloriasDiff}` : compliance.caloriasDiff} kcal)
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontWeight: 800, color: compliance.status === 'optimo' ? '#10b981' : compliance.status === 'deficit' ? '#91b6a1' : '#f59e0b' }}>
+                      {currentDayTotals.calorias} / {plan.target_calorias} kcal ({compliance.caloriasPct}%)
+                    </span>
+                  </div>
+                </div>
+                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, compliance.caloriasPct)}%`,
+                      height: '100%',
+                      background: compliance.status === 'optimo' ? '#10b981' : compliance.status === 'deficit' ? '#91b6a1' : '#f59e0b',
+                      borderRadius: '2px',
+                      transition: 'width 0.3s ease',
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* PROTEÍNAS */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                  <span style={{ color: '#3b82f6', fontWeight: 700 }}>🥩 PROT</span>
+                  <span style={{ fontWeight: 800, color: '#3b82f6' }}>
+                    {currentDayTotals.proteina} / {plan.target_proteina_g}g ({compliance.proteinaPct}%)
+                  </span>
+                </div>
+                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, compliance.proteinaPct)}%`,
+                      height: '100%',
+                      background: '#3b82f6',
+                      borderRadius: '2px',
+                      transition: 'width 0.3s ease',
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* CARBOHIDRATOS */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                  <span style={{ color: '#10b981', fontWeight: 700 }}>🍚 CARB</span>
+                  <span style={{ fontWeight: 800, color: '#10b981' }}>
+                    {currentDayTotals.carbohidratos} / {plan.target_carbohidratos_g}g ({compliance.carbohidratosPct}%)
+                  </span>
+                </div>
+                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, compliance.carbohidratosPct)}%`,
+                      height: '100%',
+                      background: '#10b981',
+                      borderRadius: '2px',
+                      transition: 'width 0.3s ease',
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* GRASAS */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                  <span style={{ color: '#f59e0b', fontWeight: 700 }}>🥑 GRAS</span>
+                  <span style={{ fontWeight: 800, color: '#f59e0b' }}>
+                    {currentDayTotals.grasa} / {plan.target_grasa_g}g ({compliance.grasaPct}%)
+                  </span>
+                </div>
+                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, compliance.grasaPct)}%`,
+                      height: '100%',
+                      background: '#f59e0b',
+                      borderRadius: '2px',
+                      transition: 'width 0.3s ease',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+            )}
+
+            {showPlannerTools && (
+              <div className="nutrition-planner-tools" id={controlsId + "-tools"}>
                 {syncedValuationDate && (
                   <span
                     style={{
@@ -928,24 +1031,6 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
                     📐 Antropometría ({plan.objetivo})
                   </span>
                 )}
-              </div>
-              <button
-                onClick={onClose}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#a4b0a8',
-                  fontSize: '22px',
-                  cursor: 'pointer',
-                  lineHeight: 1,
-                  padding: '4px',
-                }}
-                title="Cerrar modal"
-              >
-                ✕
-              </button>
-            </div>
-
             <div className="nutrition-header-actions">
               <button
                 type="button"
@@ -1052,195 +1137,9 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
                 <span className="nutrition-btn-label-mobile">{showPdfView ? '✏️ Editor' : '👁️ PDF'}</span>
               </button>
             </div>
+              </div>
+            )}
           </div>
-
-          {/* MONITOR EN TIEMPO REAL: CALORÍAS Y BARRAS DE MACROS */}
-          {showMacrosSummary ? (
-            <div className="nutrition-macro-grid">
-              {/* CALORÍAS */}
-              <div className="nutrition-macro-calorias-col">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ color: 'rgba(255,255,255,0.7)', fontWeight: 700 }}>🔥 CALORÍAS</span>
-                    <span style={{ fontSize: '12px', color: '#a4b0a8' }}>
-                      ({compliance.caloriasDiff > 0 ? `+${compliance.caloriasDiff}` : compliance.caloriasDiff} kcal)
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 800, color: compliance.status === 'optimo' ? '#10b981' : compliance.status === 'deficit' ? '#91b6a1' : '#f59e0b' }}>
-                      {currentDayTotals.calorias} / {plan.target_calorias} kcal ({compliance.caloriasPct}%)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowMacrosSummary(false)}
-                      title="Plegar resumen de macros para ganar espacio"
-                      aria-label="Plegar resumen de macros"
-                      style={{
-                        background: 'rgba(255, 255, 255, 0.08)',
-                        border: '1px solid rgba(255, 255, 255, 0.15)',
-                        color: 'rgba(255, 255, 255, 0.7)',
-                        borderRadius: '4px',
-                        padding: '1px 6px',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        lineHeight: 1.2,
-                      }}
-                    >
-                      ▲
-                    </button>
-                  </div>
-                </div>
-                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      width: `${Math.min(100, compliance.caloriasPct)}%`,
-                      height: '100%',
-                      background: compliance.status === 'optimo' ? '#10b981' : compliance.status === 'deficit' ? '#91b6a1' : '#f59e0b',
-                      borderRadius: '2px',
-                      transition: 'width 0.3s ease',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* PROTEÍNAS */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                  <span style={{ color: '#3b82f6', fontWeight: 700 }}>🥩 PROT</span>
-                  <span style={{ fontWeight: 800, color: '#3b82f6' }}>
-                    {currentDayTotals.proteina} / {plan.target_proteina_g}g ({compliance.proteinaPct}%)
-                  </span>
-                </div>
-                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      width: `${Math.min(100, compliance.proteinaPct)}%`,
-                      height: '100%',
-                      background: '#3b82f6',
-                      borderRadius: '2px',
-                      transition: 'width 0.3s ease',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* CARBOHIDRATOS */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                  <span style={{ color: '#10b981', fontWeight: 700 }}>🍚 CARB</span>
-                  <span style={{ fontWeight: 800, color: '#10b981' }}>
-                    {currentDayTotals.carbohidratos} / {plan.target_carbohidratos_g}g ({compliance.carbohidratosPct}%)
-                  </span>
-                </div>
-                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      width: `${Math.min(100, compliance.carbohidratosPct)}%`,
-                      height: '100%',
-                      background: '#10b981',
-                      borderRadius: '2px',
-                      transition: 'width 0.3s ease',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* GRASAS */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                  <span style={{ color: '#f59e0b', fontWeight: 700 }}>🥑 GRAS</span>
-                  <span style={{ fontWeight: 800, color: '#f59e0b' }}>
-                    {currentDayTotals.grasa} / {plan.target_grasa_g}g ({compliance.grasaPct}%)
-                  </span>
-                </div>
-                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      width: `${Math.min(100, compliance.grasaPct)}%`,
-                      height: '100%',
-                      background: '#f59e0b',
-                      borderRadius: '2px',
-                      transition: 'width 0.3s ease',
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              className="nutrition-macro-grid nutrition-macro-grid-collapsed"
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setShowMacrosSummary(true);
-                }
-              }}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '6px 12px',
-                cursor: 'pointer',
-                borderRadius: '8px',
-                background: 'rgba(0, 0, 0, 0.3)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-              }}
-              onClick={() => setShowMacrosSummary(true)}
-              title="Toca para desplegar las metas y barras de macros"
-            >
-              <div
-                className="nutrition-macro-calorias-col"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '12px',
-                  flexWrap: 'wrap',
-                  border: 'none',
-                  padding: 0,
-                  margin: 0,
-                }}
-              >
-                <span style={{ fontWeight: 700, color: compliance.status === 'optimo' ? '#10b981' : compliance.status === 'deficit' ? '#91b6a1' : '#f59e0b' }}>
-                  🔥 {currentDayTotals.calorias}/{plan.target_calorias} kcal ({compliance.caloriasPct}%)
-                </span>
-                <span style={{ color: 'rgba(255,255,255,0.2)' }}>•</span>
-                <span style={{ color: '#3b82f6', fontWeight: 600 }}>🥩 {currentDayTotals.proteina}g</span>
-                <span style={{ color: 'rgba(255,255,255,0.2)' }}>•</span>
-                <span style={{ color: '#10b981', fontWeight: 600 }}>🍚 {currentDayTotals.carbohidratos}g</span>
-                <span style={{ color: 'rgba(255,255,255,0.2)' }}>•</span>
-                <span style={{ color: '#f59e0b', fontWeight: 600 }}>🥑 {currentDayTotals.grasa}g</span>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowMacrosSummary(true);
-                }}
-                title="Desplegar barras de macros"
-                aria-label="Desplegar barras de macros"
-                style={{
-                  background: 'rgba(145, 182, 161, 0.1)',
-                  border: '1px solid rgba(145, 182, 161, 0.3)',
-                  color: '#91b6a1',
-                  borderRadius: '4px',
-                  padding: '2px 8px',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <span>▼ Metas</span>
-              </button>
-            </div>
-          )}
-        </div>
 
         {/* PESTAÑAS DE DÍAS Y BOTÓN COPIAR DÍA */}
         <div
@@ -1317,7 +1216,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
         </div>
 
         {/* CONTENIDO SCROLLEABLE: LISTADO DE COMIDAS O VISTA PREVIA PDF */}
-        <div className="nutrition-modal-content-area" style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
+        <div className="nutrition-editor-body">
           {showPdfView ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
               {/* SELECTOR DE ALCANCE DEL PDF: SEMANA COMPLETA VS DÍA ACTUAL */}
@@ -1919,6 +1818,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
             </div>
           )}
         </div>
+        </div>
 
         {/* Plantilla PDF montada en segundo plano para garantizar que la descarga de PDF funcione siempre con id="nutrition-pdf-content" */}
         <div
@@ -2005,6 +1905,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
       <FoodSelectorModal
         isOpen={foodModalOpen}
         onClose={() => setFoodModalOpen(false)}
+        sharedCatalog={trainerProfile?.rol === 'entrenador' || trainerProfile?.rol === 'admin'}
         mealName={currentDay?.meals[activeMealIndex]?.nombre || 'Comida'}
         onAddFood={handleAddFoodToMeal}
       />

@@ -499,10 +499,11 @@ describe('Nutrition Engine — Cálculos, Integridad y Flujo de Principio a Fin'
       // 1. Guardar híbrido
       const saved = await saveCustomFood(foodA);
       expect(saved.nombre).toBe('Batido Hipercalórico Casero');
+      expect(saved.grupo).toBe('Suplementación');
 
       // 2. Obtener lista
       const list = await getCustomFoods();
-      expect(list.some((f) => f.nombre === 'Batido Hipercalórico Casero')).toBe(true);
+      expect(list.find((f) => f.id === saved.id)?.grupo).toBe('Suplementación');
 
       // 3. Eliminar
       await deleteCustomFood(saved.id);
@@ -579,15 +580,14 @@ describe('Nutrition Engine — Cálculos, Integridad y Flujo de Principio a Fin'
       }
     });
 
-    it('debe manejar errores de red o respuestas no JSON sin lanzar excepciones no controladas', async () => {
+    it('distingue una caída del proveedor de una búsqueda sin productos completos', async () => {
       const originalFetch = global.fetch;
       global.fetch = vi.fn().mockImplementation(() => {
         return Promise.reject(new Error('Network error simulado'));
       });
 
       try {
-        const results = await searchOpenFoodFacts('atun');
-        expect(results).toEqual([]);
+        await expect(searchOpenFoodFacts('atun')).rejects.toThrow('Network error simulado');
       } finally {
         global.fetch = originalFetch;
       }

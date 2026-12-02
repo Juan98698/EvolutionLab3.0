@@ -1,0 +1,151 @@
+.nutrition-modal-window {
+  height: 92dvh;
+}
+
+.nutrition-header-container {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--studio-border);
+}
+
+.nutrition-header-top-row1 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.nutrition-planner-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nutrition-planner-heading h2 {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.nutrition-planner-heading p {
+  margin: 2px 0 0;
+  color: var(--studio-muted, #a4b0a8);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.nutrition-planner-heading strong { color: var(--studio-text, white); }
+
+.nutrition-planner-close {
+  flex: 0 0 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--studio-muted, #a4b0a8);
+  cursor: pointer;
+}
+
+.nutrition-modal-content-area {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.nutrition-editor-body { padding: 20px; }
+
+.nutrition-header-top {
+  display: grid;
+  gap: 8px;
+  padding: 8px 16px;
+}
+
+.nutrition-planner-quick-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nutrition-planner-quick-actions button,
+.food-selector-label-entry {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--studio-border, rgba(145, 182, 161, 0.3));
+  border-radius: 8px;
+  background: var(--studio-surface, rgba(145, 182, 161, 0.08));
+  color: var(--studio-text, white);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.nutrition-planner-quick-actions button[aria-expanded="true"] {
+  border-color: var(--theme-primary, #91b6a1);
+}
+
+.nutrition-planner-quick-actions strong {
+  color: var(--theme-primary, #91b6a1);
+  white-space: nowrap;
+}
+
+.nutrition-planner-tools {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.nutrition-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nutrition-header-action-btn { min-height: 44px; }
+
+.food-selector-search-notice,
+.food-selector-form-hint,
+.food-selector-form-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.food-selector-search-notice, .food-selector-form-hint { color: #bcc8c0; }
+.food-selector-form-error, .food-selector-search-notice[role="alert"] { color: #fca5a5; }
+.food-selector-label-entry { margin-top: 12px; }
+.food-selector-market-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.food-selector-market-actions .food-selector-label-entry { margin-top: 0; }
+
+.food-selector-custom-form { display: grid; gap: 12px; }
+.food-selector-custom-form :is(input, select) { min-width: 0; min-height: 44px; }
+
+.food-selector-custom-category {
+  display: grid;
+  gap: 4px;
+  color: var(--studio-muted, #a4b0a8);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.food-selector-custom-category select {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.15));
+  border-radius: 6px;
+  background: var(--studio-surface, #121829);
+  color: var(--studio-text, white);
+}
+
+.food-selector-custom-portion, .food-selector-custom-macros {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 481px) {
+  .food-selector-custom-macros { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 768px) {
+  .nutrition-header-top { padding: 8px 10px; }
+  .nutrition-editor-body { padding: 10px 12px; }
+}

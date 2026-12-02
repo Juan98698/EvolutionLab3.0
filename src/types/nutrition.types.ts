@@ -1,16 +1,18 @@
-export type FoodGroup =
-  | 'Carnes y Aves'
-  | 'Pescados y Mariscos'
-  | 'Huevos'
-  | 'Lácteos y Quesos'
-  | 'Cereales y Tubérculos'
-  | 'Legumbres'
-  | 'Grasas y Frutos Secos'
-  | 'Frutas'
-  | 'Verduras'
-  | 'Suplementación'
-  | 'Bebidas y Varios'
-  | 'Mis Alimentos';
+export const FOOD_CATEGORIES = [
+  'Carnes y Aves',
+  'Pescados y Mariscos',
+  'Huevos',
+  'Lácteos y Quesos',
+  'Cereales y Tubérculos',
+  'Legumbres',
+  'Grasas y Frutos Secos',
+  'Frutas',
+  'Verduras',
+  'Suplementación',
+  'Bebidas y Varios',
+] as const;
+
+export type FoodGroup = (typeof FOOD_CATEGORIES)[number] | 'Mis Alimentos';
 
 export type FoodPortionUnit =
   | 'gr'

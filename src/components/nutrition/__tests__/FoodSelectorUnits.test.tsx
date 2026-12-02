@@ -50,7 +50,7 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     const createTabBtn = screen.getByRole('button', { name: /Crear/i });
     fireEvent.click(createTabBtn);
 
-    const unitSelect = screen.getByRole('combobox');
+    const unitSelect = screen.getByRole('combobox', { name: 'Unidad de medida' });
     const baseAmountInput = screen.getByDisplayValue('100');
 
     return { unitSelect, baseAmountInput };
@@ -120,7 +120,7 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     expect(screen.getByDisplayValue('100')).toBeInTheDocument();
   });
 
-  it('permite crear y guardar un suplemento en cápsula con su unidad correspondiente', async () => {
+  it('conserva la categoría y unidad al crear un suplemento y permite encontrarlo en ambos filtros', async () => {
     const { unitSelect } = renderModalInCreateTab();
 
     // Llenar formulario
@@ -134,14 +134,15 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     const calInput = screen.getByPlaceholderText('Auto');
     fireEvent.change(calInput, { target: { value: '9' } });
 
-    const macroInputs = screen.getAllByPlaceholderText('0');
-    // macroInputs[0] = proteina, [1] = carbos, [2] = grasa
-    fireEvent.change(macroInputs[2], { target: { value: '1.0' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Categoría' }), { target: { value: 'Suplementación' } });
+    fireEvent.change(screen.getByLabelText('Proteína (g)'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Carbohidratos (g)'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Grasa (g)'), { target: { value: '1.0' } });
 
     const mockSavedFood = {
       id: 'custom_omega3',
       nombre: 'Omega 3 Ultra Puro',
-      grupo: 'Mis Alimentos',
+      grupo: 'Suplementación',
       cantidadBase: 1,
       unidad: 'capsula',
       caloriasBase: 9,
@@ -162,10 +163,15 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     expect(mockSaveCustomFood).toHaveBeenCalledWith(
       expect.objectContaining({
         nombre: 'Omega 3 Ultra Puro',
+        grupo: 'Suplementación',
         unidad: 'capsula',
         cantidadBase: 1,
         caloriasBase: 9,
       })
     );
+    const filter = screen.getByTitle('Filtrar por categoría o grupo de alimentos');
+    expect(filter).toHaveValue('Mis Alimentos');
+    fireEvent.change(filter, { target: { value: 'Suplementación' } });
+    expect(screen.getByRole('button', { name: /Omega 3 Ultra Puro/i })).toBeInTheDocument();
   });
 });

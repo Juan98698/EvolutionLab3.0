@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { FoodItem, FoodGroup, MealFoodItem } from '../../types/nutrition.types';
+import { FOOD_CATEGORIES, type FoodItem, type FoodGroup, type MealFoodItem } from '../../types/nutrition.types';
+import { useModalA11y } from '../../hooks/useModalA11y';
+import { normalizeFoodBarcode } from '../../lib/foodBarcode';
+import { findFoodByBarcode, mergeSupermarketFoods, searchSharedFoods } from '../../lib/sharedFoodCatalog';
+import './NutritionEditing.css';
 import {
   calculatePortionMacros,
   searchOpenFoodFacts,
@@ -15,6 +19,13 @@ interface FoodSelectorModalProps {
   onClose: () => void;
   mealName: string;
   onAddFood: (foodItem: MealFoodItem) => void;
+  sharedCatalog?: boolean;
+}
+
+const SharedFoodCapture = React.lazy(() => import('./SharedFoodCapture'));
+
+function isPersonalFood(food: FoodItem) {
+  return food.esPersonalizado || food.grupo === 'Mis Alimentos' || food.subgrupo?.startsWith('Personalizados');
 }
 
 export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
@@ -22,7 +33,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   onClose,
   mealName,
   onAddFood,
+  sharedCatalog = false,
 }) => {
+  const dialogRef = useModalA11y({ isOpen, onClose, preventScroll: true });
   const [activeSourceTab, setActiveSourceTab] = useState<'base' | 'openfoodfacts' | 'custom'>('base');
   const [baseCatalog, setBaseCatalog] = useState<FoodItem[]>([]);
   const [customCatalog, setCustomCatalog] = useState<FoodItem[]>([]);
@@ -37,10 +50,12 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [offResults, setOffResults] = useState<FoodItem[]>([]);
   const [searchingOff, setSearchingOff] = useState<boolean>(false);
   const [hasSearchedOff, setHasSearchedOff] = useState<boolean>(false);
+  const [offSearchFailed, setOffSearchFailed] = useState(false);
+  const [showSharedCapture, setShowSharedCapture] = useState(false);
 
   // Formulario de alimento personalizado
   const [customNombre, setCustomNombre] = useState<string>('');
-  const customGrupo: FoodGroup = 'Mis Alimentos';
+  const [customGrupo, setCustomGrupo] = useState<FoodGroup>('Mis Alimentos');
   const [customCantidadBase, setCustomCantidadBase] = useState<number>(100);
   const [customUnidad, setCustomUnidad] = useState<string>('gr');
   const [customCalorias, setCustomCalorias] = useState<number | ''>('');
@@ -48,10 +63,16 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [customCarbos, setCustomCarbos] = useState<number | ''>('');
   const [customGrasa, setCustomGrasa] = useState<number | ''>('');
   const [customWarning, setCustomWarning] = useState<string | null>(null);
+  const [customError, setCustomError] = useState<string | null>(null);
+  const [savingCustom, setSavingCustom] = useState(false);
 
   // Alimento seleccionado para agregar con su porción
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(null);
   const [portionAmount, setPortionAmount] = useState<number>(100);
+
+  useEffect(() => {
+    if (!isOpen) setShowSharedCapture(false);
+  }, [isOpen]);
 
   // Carga diferida (Dynamic import) del catálogo base para no inflar el bundle inicial
   useEffect(() => {
@@ -98,11 +119,10 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     let customCount = 0;
 
     combinedCatalog.forEach((f) => {
-      if (f.esPersonalizado || f.grupo === 'Mis Alimentos' || f.subgrupo?.startsWith('Personalizados')) {
-        customCount++;
-      } else {
-        const key = f.subgrupo || f.grupo || 'Otros';
-        counts[key] = (counts[key] || 0) + 1;
+      if (isPersonalFood(f)) customCount++;
+      const categories = new Set([f.grupo, f.subgrupo]);
+      for (const key of categories) {
+        if (key && key !== 'Mis Alimentos' && !key.startsWith('Personalizados')) counts[key] = (counts[key] || 0) + 1;
       }
     });
 
@@ -134,9 +154,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
     if (selectedGroup !== 'Todos') {
       if (selectedGroup === 'Mis Alimentos' || selectedGroup === 'Personalizados') {
-        result = result.filter(
-          (f) => f.esPersonalizado || f.grupo === 'Mis Alimentos' || f.subgrupo?.startsWith('Personalizados')
-        );
+        result = result.filter(isPersonalFood);
       } else {
         result = result.filter(
           (f) => f.subgrupo === selectedGroup || f.grupo === selectedGroup
@@ -169,6 +187,16 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const offDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSearchIdRef = useRef<number>(0);
 
+  const updateOffQuery = (query: string) => {
+    activeSearchIdRef.current++;
+    setOffQuery(query);
+    setSearchingOff(false);
+    setHasSearchedOff(false);
+    setOffSearchFailed(false);
+    setOffResults([]);
+    setSelectedFood(null);
+  };
+
   const handleSearchOff = useCallback(async (queryOverride?: string) => {
     const term = (queryOverride !== undefined ? queryOverride : offQuery).trim();
     if (term.length < 2) return;
@@ -181,30 +209,43 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     const currentSearchId = ++activeSearchIdRef.current;
     setSearchingOff(true);
     setHasSearchedOff(true);
+    setOffSearchFailed(false);
     try {
-      const items = await searchOpenFoodFacts(term);
+      let items: FoodItem[];
+      let failed = false;
+      if (sharedCatalog && normalizeFoodBarcode(term)) {
+        const match = await findFoodByBarcode(term);
+        items = match.food ? [match.food] : [];
+        failed = match.lookupFailed;
+      } else if (sharedCatalog) {
+        const [official, shared] = await Promise.allSettled([searchOpenFoodFacts(term), searchSharedFoods(term)]);
+        items = mergeSupermarketFoods(official.status === 'fulfilled' ? official.value : [], shared.status === 'fulfilled' ? shared.value : []);
+        failed = official.status === 'rejected';
+      } else {
+        items = await searchOpenFoodFacts(term);
+      }
       // Evitar condiciones de carrera: si mientras se esperaba respuesta se lanzó otra búsqueda, descartar
       if (currentSearchId === activeSearchIdRef.current) {
         setOffResults(items);
+        setOffSearchFailed(failed && !items.length);
+      }
+    } catch {
+      if (currentSearchId === activeSearchIdRef.current) {
+        setOffResults([]);
+        setOffSearchFailed(true);
       }
     } finally {
       if (currentSearchId === activeSearchIdRef.current) {
         setSearchingOff(false);
       }
     }
-  }, [offQuery]);
+  }, [offQuery, sharedCatalog]);
 
   // Debounce automático al escribir (requiere mínimo 3 caracteres para no disparar búsquedas de 2 letras como "To")
   useEffect(() => {
-    if (activeSourceTab !== 'openfoodfacts') return;
+    if (!isOpen || activeSourceTab !== 'openfoodfacts' || showSharedCapture) return;
     const term = offQuery.trim();
-    if (term.length < 3) {
-      if (term.length === 0) {
-        setOffResults([]);
-        setHasSearchedOff(false);
-      }
-      return;
-    }
+    if (term.length < 3) return;
 
     offDebounceRef.current = setTimeout(() => {
       handleSearchOff(term);
@@ -215,12 +256,38 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         clearTimeout(offDebounceRef.current);
       }
     };
-  }, [offQuery, activeSourceTab, handleSearchOff]);
+  }, [offQuery, activeSourceTab, handleSearchOff, isOpen, showSharedCapture]);
+
+  const resetCustomForm = (name = '') => {
+    setCustomNombre(name);
+    setCustomGrupo('Mis Alimentos');
+    setCustomCalorias('');
+    setCustomProteina('');
+    setCustomCarbos('');
+    setCustomGrasa('');
+    setCustomCantidadBase(100);
+    setCustomUnidad('gr');
+    setCustomWarning(null);
+    setCustomError(null);
+  };
+
+  const registerFromLabel = () => {
+    resetCustomForm(offQuery.trim());
+    setSelectedFood(null);
+    setActiveSourceTab('custom');
+  };
 
   // Guardar alimento personalizado
   const handleSaveCustomFood = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingCustom) return;
+    if ([customProteina, customCarbos, customGrasa].some(value => value === '' || !Number.isFinite(value) || value < 0)
+      || (customCalorias !== '' && (!Number.isFinite(customCalorias) || customCalorias < 0))) {
+      setCustomError('Ingresa la proteína, los carbohidratos y la grasa de la etiqueta. Usa 0 cuando la etiqueta indique cero.');
+      return;
+    }
     const { valid, food, warning, error } = validateAndSanitizeFood({
+      id: crypto.randomUUID(),
       nombre: customNombre,
       grupo: customGrupo,
       cantidadBase: customCantidadBase,
@@ -234,7 +301,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     });
 
     if (!valid || !food) {
-      alert(error || 'Por favor completa los campos del alimento.');
+      setCustomError(error || 'Completa los campos del alimento.');
       return;
     }
 
@@ -243,21 +310,20 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       return;
     }
 
-    const savedFood = await saveCustomFood(food);
-    setCustomCatalog((prev) => [savedFood, ...prev.filter((f) => f.id !== savedFood.id)]);
-    setSelectedFood(savedFood);
-    setPortionAmount(savedFood.cantidadBase);
-    setActiveSourceTab('base');
-    setCustomWarning(null);
-
-    // Reset form
-    setCustomNombre('');
-    setCustomCalorias('');
-    setCustomProteina('');
-    setCustomCarbos('');
-    setCustomGrasa('');
-    setCustomCantidadBase(100);
-    setCustomUnidad('gr');
+    setSavingCustom(true);
+    try {
+      const savedFood = await saveCustomFood(food);
+      setCustomCatalog((prev) => [savedFood, ...prev.filter((f) => f.id !== savedFood.id)]);
+      handleSelectFood(savedFood);
+      setSearchQuery('');
+      setSelectedGroup('Mis Alimentos');
+      setActiveSourceTab('base');
+      resetCustomForm();
+    } catch {
+      setCustomError('No se pudo guardar el alimento. Inténtalo de nuevo.');
+    } finally {
+      setSavingCustom(false);
+    }
   };
 
   // Eliminar alimento personalizado
@@ -308,7 +374,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       className="nutrition-modal-backdrop"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="food-selector-modal-window">
+      <div className="food-selector-modal-window" ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Agregar alimento a ${mealName}`} tabIndex={-1}>
         {/* CABECERA */}
         <div
           style={{
@@ -329,6 +395,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
             </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
             style={{
               background: 'transparent',
@@ -355,7 +422,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         >
           <button
             type="button"
-            onClick={() => setActiveSourceTab('base')}
+            onClick={() => { setShowSharedCapture(false); setActiveSourceTab('base'); }}
             style={{
               flex: 1,
               padding: '10px 8px',
@@ -397,7 +464,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveSourceTab('custom')}
+            onClick={() => { setShowSharedCapture(false); setActiveSourceTab('custom'); }}
             style={{
               flex: 1,
               padding: '10px 8px',
@@ -677,10 +744,19 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
           )}
 
           {/* PESTAÑA 2: OPEN FOOD FACTS */}
-          {activeSourceTab === 'openfoodfacts' && (
+          {activeSourceTab === 'openfoodfacts' && showSharedCapture && (
+            <React.Suspense fallback={<p role="status">Abriendo captura…</p>}>
+              <SharedFoodCapture initialBarcode={offQuery} onBack={() => setShowSharedCapture(false)} onSelect={food => {
+                setShowSharedCapture(false);
+                updateOffQuery(food.codigoBarras || food.nombre);
+                handleSelectFood(food);
+              }} />
+            </React.Suspense>
+          )}
+          {activeSourceTab === 'openfoodfacts' && !showSharedCapture && (
             <div>
               <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)', margin: '0 0 12px' }}>
-                Busca productos de supermercado en vivo de marcas de Colombia y LatAm (Colanta, Bimbo, Alpina, Tosh, Zenú, etc.):
+                {sharedCatalog ? 'Busca por producto, marca o código de barras.' : 'Busca por producto o marca. Se muestran fichas de Open Food Facts con calorías y los tres macros.'}
               </p>
               <div className="food-selector-supermarket-search-row">
                 <div className="food-selector-supermarket-input-wrapper">
@@ -688,7 +764,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                     type="text"
                     placeholder="Escribe el nombre de la marca o producto..."
                     value={offQuery}
-                    onChange={(e) => setOffQuery(e.target.value)}
+                    maxLength={120}
+                    onChange={(e) => updateOffQuery(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -701,11 +778,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   {offQuery.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setOffQuery('');
-                        setOffResults([]);
-                        setHasSearchedOff(false);
-                      }}
+                      onClick={() => updateOffQuery('')}
                       className="food-selector-supermarket-clear-btn"
                       title="Borrar búsqueda"
                       aria-label="Borrar búsqueda"
@@ -724,6 +797,13 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 </button>
               </div>
 
+              {sharedCatalog && <div className="food-selector-market-actions">
+                <button type="button" className="food-selector-label-entry" onClick={() => {
+                  setSelectedFood(null);
+                  setShowSharedCapture(true);
+                }}>Escanear código de barras</button>
+              </div>}
+
               {/* Estado: Buscando */}
               {searchingOff && (
                 <div style={{ textAlign: 'center', padding: '28px 16px', color: 'rgba(255,255,255,0.7)', fontSize: '13px' }}>
@@ -732,53 +812,12 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 </div>
               )}
 
-              {/* Estado: Sin resultados tras buscar */}
               {!searchingOff && hasSearchedOff && offResults.length === 0 && (
-                <div
-                  style={{
-                    textAlign: 'center',
-                    padding: '28px 16px',
-                    background: 'rgba(255, 255, 255, 0.02)',
-                    border: '1px dashed rgba(255, 255, 255, 0.12)',
-                    borderRadius: '10px',
-                    margin: '8px 0',
-                  }}
-                >
-                  <div style={{ fontSize: '26px', marginBottom: '8px' }}>🥫</div>
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#ffffff', marginBottom: '6px' }}>
-                    No se encontraron alimentos para «{offQuery}»
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      color: '#a4b0a8',
-                      maxWidth: '400px',
-                      margin: '0 auto 14px',
-                      lineHeight: '1.4',
-                    }}
-                  >
-                    Intenta con otra palabra clave (ej. «huevo», «leche», «atún», «avena») o crea tu propio alimento personalizado con su tabla nutricional.
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomNombre(offQuery);
-                      setActiveSourceTab('custom');
-                    }}
-                    style={{
-                      background: 'rgba(145, 182, 161, 0.12)',
-                      border: '1px solid #91b6a1',
-                      color: '#91b6a1',
-                      borderRadius: '6px',
-                      padding: '8px 16px',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    + Crear «{offQuery}» como Personalizado
-                  </button>
-                </div>
+                <p className="food-selector-search-notice" role={offSearchFailed ? 'alert' : 'status'}>
+                  {offSearchFailed
+                    ? 'No pudimos consultar el supermercado. Vuelve a buscar o registra el producto desde su etiqueta.'
+                    : 'No encontramos productos con macros completos para «' + offQuery + '».'}
+                </p>
               )}
 
               {/* Lista de resultados encontrados */}
@@ -786,10 +825,6 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {offResults.map((f) => {
                     const isSelected = selectedFood?.id === f.id;
-                    const isSinMacros =
-                      (f as any).sinMacros ||
-                      f.fuente?.includes('Sin macros') ||
-                      (f.caloriasBase === 0 && f.proteinaBase === 0 && f.carbohidratosBase === 0 && f.grasaBase === 0);
 
                     return (
                       <div
@@ -831,42 +866,18 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                         </div>
                         <div className="food-selector-card-bottom">
                           <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
-                            Por 100{f.unidad} • {f.marca || 'Comercial'}
+                            Por {f.cantidadBase} {f.unidad === 'gr' ? 'g' : f.unidad}
+                            {f.fuente && <div>{f.fuente}</div>}
                           </div>
                           <div style={{ textAlign: 'right' }}>
-                            {isSinMacros ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setCustomNombre(f.nombre);
-                                  setActiveSourceTab('custom');
-                                }}
-                                style={{
-                                  background: 'rgba(245, 158, 11, 0.12)',
-                                  border: '1px solid #f59e0b',
-                                  color: '#f59e0b',
-                                  fontSize: '12px',
-                                  fontWeight: 600,
-                                  borderRadius: '4px',
-                                  padding: '2px 8px',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                Completar macros
-                              </button>
-                            ) : (
-                              <>
-                                <span style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
-                                  {f.caloriasBase} kcal
-                                </span>
-                                <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '2px' }}>
-                                  <span style={{ color: '#3b82f6' }}>P: {f.proteinaBase}g</span> •{' '}
-                                  <span style={{ color: '#10b981' }}>C: {f.carbohidratosBase}g</span> •{' '}
-                                  <span style={{ color: '#f59e0b' }}>G: {f.grasaBase}g</span>
-                                </div>
-                              </>
-                            )}
+                            <span style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
+                              {f.caloriasBase} kcal
+                            </span>
+                            <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '2px' }}>
+                              <span style={{ color: '#3b82f6' }}>P: {f.proteinaBase}g</span> •{' '}
+                              <span style={{ color: '#10b981' }}>C: {f.carbohidratosBase}g</span> •{' '}
+                              <span style={{ color: '#f59e0b' }}>G: {f.grasaBase}g</span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -874,30 +885,19 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   })}
                 </div>
               )}
+              {!searchingOff && hasSearchedOff && (
+                <button type="button" className="food-selector-label-entry" onClick={registerFromLabel}>
+                  Registrar desde la etiqueta
+                </button>
+              )}
             </div>
           )}
 
           {/* PESTAÑA 3: CREAR PERSONALIZADO */}
           {activeSourceTab === 'custom' && (
-            <form onSubmit={handleSaveCustomFood} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div
-                style={{
-                  background: 'rgba(145, 182, 161, 0.08)',
-                  border: '1px solid rgba(145, 182, 161, 0.25)',
-                  borderRadius: '8px',
-                  padding: '8px 12px',
-                  fontSize: '12px',
-                  color: 'rgba(255, 255, 255, 0.85)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <span style={{ fontSize: '14px' }}>☁️</span>
-                <span>
-                  Este alimento se sincronizará con tu cuenta en la nube (PostgreSQL) y estará disponible en todos tus dispositivos.
-                </span>
-              </div>
+            <form className="food-selector-custom-form" onSubmit={handleSaveCustomFood}
+              onChange={() => { setCustomWarning(null); setCustomError(null); }}>
+              <p className="food-selector-form-hint">Ingresa los macros para la misma cantidad que indica la etiqueta o tu receta.</p>
 
               <div>
                 <label style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)', fontWeight: 600 }}>
@@ -906,6 +906,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 <input
                   type="text"
                   required
+                  aria-label="Nombre del alimento o receta"
                   placeholder="Ej. Tostadas francesas proteicas"
                   value={customNombre}
                   onChange={(e) => setCustomNombre(e.target.value)}
@@ -922,7 +923,15 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <label className="food-selector-custom-category">
+                Categoría
+                <select value={customGrupo} onChange={(e) => setCustomGrupo(e.target.value as FoodGroup)}>
+                  <option value="Mis Alimentos">Sin clasificar</option>
+                  {FOOD_CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}
+                </select>
+              </label>
+
+              <div className="food-selector-custom-portion">
                 <div>
                   <label style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)', fontWeight: 600 }}>
                     CANTIDAD BASE *
@@ -950,6 +959,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                     UNIDAD DE MEDIDA *
                   </label>
                   <select
+                    aria-label="Unidad de medida"
                     value={customUnidad === 'cápsula' ? 'capsula' : customUnidad}
                     onChange={(e) => {
                       const newUnidad = e.target.value;
@@ -988,7 +998,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+              <div className="food-selector-custom-macros">
                 <div>
                   <label style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)', fontWeight: 700 }}>
                     CALORÍAS
@@ -996,6 +1006,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   <input
                     type="number"
                     placeholder="Auto"
+                    min="0"
+                    aria-label="Calorías"
                     value={customCalorias}
                     onChange={(e) => setCustomCalorias(e.target.value === '' ? '' : Number(e.target.value))}
                     style={{
@@ -1018,6 +1030,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                     type="number"
                     step="0.1"
                     placeholder="0"
+                    min="0"
+                    required
+                    aria-label="Proteína (g)"
                     value={customProteina}
                     onChange={(e) => setCustomProteina(e.target.value === '' ? '' : Number(e.target.value))}
                     style={{
@@ -1040,6 +1055,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                     type="number"
                     step="0.1"
                     placeholder="0"
+                    min="0"
+                    required
+                    aria-label="Carbohidratos (g)"
                     value={customCarbos}
                     onChange={(e) => setCustomCarbos(e.target.value === '' ? '' : Number(e.target.value))}
                     style={{
@@ -1062,6 +1080,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                     type="number"
                     step="0.1"
                     placeholder="0"
+                    min="0"
+                    required
+                    aria-label="Grasa (g)"
                     value={customGrasa}
                     onChange={(e) => setCustomGrasa(e.target.value === '' ? '' : Number(e.target.value))}
                     style={{
@@ -1078,6 +1099,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 </div>
               </div>
 
+              {customError && <p className="food-selector-form-error" role="alert">{customError}</p>}
               {customWarning && (
                 <div
                   style={{
@@ -1095,6 +1117,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
               <button
                 type="submit"
+                disabled={savingCustom}
                 style={{
                   marginTop: '8px',
                   background: 'var(--theme-primary, #91b6a1)',
@@ -1115,7 +1138,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         </div>
 
         {/* FOOTER: AJUSTE DE PORCIÓN Y BOTÓN AGREGAR */}
-        {selectedFood && (
+        {selectedFood && !showSharedCapture && activeSourceTab !== 'custom' && (
           <div className="food-selector-bottom-bar">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontSize: '12px', fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>

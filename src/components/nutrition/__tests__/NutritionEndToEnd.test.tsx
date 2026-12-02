@@ -186,6 +186,7 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
       expect(screen.getAllByText(/80/i).length).toBeGreaterThan(0);
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Herramientas' }));
     expect(screen.getByText(/Valoración Antropométrica \(2026-09-20\)/i)).toBeInTheDocument();
   });
 

@@ -28,6 +28,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   const soloCatalog = soloFixtureState ? JSON.parse(localStorage.getItem('e2e:solo-planner-catalog') || '[]') : [];
   const soloCatalogDelay = soloFixtureState ? Number(localStorage.getItem('e2e:solo-planner-catalog-delay') || 0) : 0;
   const trainerAlertsLayout = localStorage.getItem('e2e:trainer-alerts-layout') === '1';
+  const sharedFoodLabels = localStorage.getItem('e2e:shared-food-labels') === '1';
   const alertSessionDate = '2026-11-20';
   const authListeners = new Set<(...args: any[]) => void>();
   supabase.rpc = ((_name: string) => Promise.resolve({ data: [], error: null })) as any;
@@ -168,7 +169,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
 
   const originalFrom = supabase.from.bind(supabase);
   supabase.from = (table: string) => {
-    if (!isE2E) {
+    if (!isE2E || (sharedFoodLabels && table === 'alimentos_compartidos')) {
       return originalFrom(table);
     }
 
@@ -188,6 +189,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
       abortSignal: (_signal: AbortSignal) => builder,
       range: (_from: number, _to: number) => builder,
       in: (_col: string, _vals: any[]) => builder,
+      ilike: (_col: string, _val: string) => builder,
       not: (_col: string, _op: string, _val: any) => builder,
       is: (_col: string, _val: any) => builder,
       gt: (_col: string, _val: any) => builder,

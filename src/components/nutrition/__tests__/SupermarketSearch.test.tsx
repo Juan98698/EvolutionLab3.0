@@ -254,11 +254,11 @@ describe('Supermarket Search (FoodSelectorModal)', () => {
     });
 
     // Mensaje de sin resultados
-    expect(screen.getByText(/No se encontraron alimentos para «ProductoInexistente99»/i)).toBeInTheDocument();
+    expect(screen.getByText(/No encontramos productos con macros completos para «ProductoInexistente99»/i)).toBeInTheDocument();
 
     // Botón para crear personalizado
     const createCustomBtn = screen.getByRole('button', {
-      name: /\+ Crear «ProductoInexistente99» como Personalizado/i,
+      name: 'Registrar desde la etiqueta',
     });
     expect(createCustomBtn).toBeInTheDocument();
 
@@ -266,6 +266,9 @@ describe('Supermarket Search (FoodSelectorModal)', () => {
     fireEvent.click(createCustomBtn);
     const nombreInput = screen.getByPlaceholderText(/Tostadas francesas/i);
     expect(nombreInput).toHaveValue('ProductoInexistente99');
+    await act(async () => fireEvent.submit(nombreInput.closest('form')!));
+    expect(mockSaveCustomFood).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Usa 0 cuando la etiqueta indique cero/);
   });
 
   it('debe descartar respuestas desordenadas de búsquedas anteriores (prevención de race conditions)', async () => {

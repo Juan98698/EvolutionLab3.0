@@ -5062,54 +5062,6 @@ option {
     padding: 8px 10px !important;
   }
 
-  .nutrition-header-top {
-    flex-direction: column !important;
-    align-items: flex-start !important;
-    gap: 6px !important;
-    margin-bottom: 6px !important;
-  }
-
-  .nutrition-header-top-row1 {
-    width: 100% !important;
-    display: flex !important;
-    justify-content: space-between !important;
-    align-items: center !important;
-  }
-
-  .nutrition-header-actions {
-    width: 100% !important;
-    display: flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-    overflow-x: auto !important;
-    -webkit-overflow-scrolling: touch !important;
-    scrollbar-width: none !important;
-  }
-  .nutrition-header-actions::-webkit-scrollbar {
-    display: none !important;
-  }
-
-  .nutrition-header-action-btn {
-    flex: 1 1 0% !important;
-    min-width: 0 !important;
-    justify-content: center !important;
-    align-items: center !important;
-    text-align: center !important;
-    padding: 5px 3px !important;
-    font-size: 10px !important;
-    white-space: nowrap !important;
-    line-height: 1.2 !important;
-    gap: 3px !important;
-    overflow: hidden !important;
-  }
-
-  .nutrition-equiv-badge {
-    padding: 1px 4px !important;
-    font-size: 9px !important;
-    line-height: 1 !important;
-    flex-shrink: 0 !important;
-  }
-
   /* Monitor de macros en móvil: diseño compacto y estilizado */
   .nutrition-macro-grid {
     grid-template-columns: repeat(3, 1fr) !important;
@@ -5122,23 +5074,6 @@ option {
     border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
     padding-bottom: 4px !important;
     margin-bottom: 0px !important;
-  }
-
-  .nutrition-macro-grid-collapsed {
-    display: flex !important;
-    justify-content: space-between !important;
-    align-items: center !important;
-    padding: 6px 10px !important;
-    gap: 6px !important;
-  }
-
-  .nutrition-macro-grid-collapsed .nutrition-macro-calorias-col {
-    grid-column: auto !important;
-    border-bottom: none !important;
-    padding-bottom: 0 !important;
-    margin-bottom: 0 !important;
-    flex: 1 1 auto !important;
-    min-width: 0 !important;
   }
 
   /* Barra de días en móvil: tabs y botón copiar en una sola fila compacta */
@@ -5175,11 +5110,6 @@ option {
     padding: 6px 8px !important;
     font-size: 10px !important;
     white-space: nowrap !important;
-  }
-
-  /* Área scrolleable de contenido en móvil */
-  .nutrition-modal-content-area {
-    padding: 10px 12px !important;
   }
 
   /* Cabecera de comida */

@@ -59,14 +59,11 @@
   .studio-setup-dialog { padding:24px!important; }
   .studio-plan-section { padding:18px; }
   html[data-design="studio"] .studio-main [role="dialog"] :is(button,input:not([type="checkbox"]):not([type="radio"]),select) { min-height:44px; }
-  html[data-design="studio"] .nutrition-header-actions { gap:8px!important; scrollbar-width:thin!important; padding-bottom:6px; }
-  html[data-design="studio"] .nutrition-header-action-btn { flex:0 0 auto!important; min-height:44px; padding:10px 12px!important; font-size:12px!important; }
   html[data-design="studio"] .nutrition-macro-grid { grid-template-columns:minmax(0,1fr)!important; }
   html[data-design="studio"] .nutrition-macro-calorias-col { grid-column:auto!important; }
-  html[data-design="studio"] .nutrition-footer-bar { flex-direction:column!important; align-items:stretch!important; gap:8px!important; }
-  html[data-design="studio"] .nutrition-footer-actions { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; }
-  html[data-design="studio"] .nutrition-footer-btn-save { grid-column:1/-1; grid-row:1; }
-  html[data-design="studio"] .nutrition-footer-actions button { min-height:44px; font-size:12px!important; white-space:normal!important; padding:10px 8px!important; }
+  html[data-design="studio"] .nutrition-footer-bar { flex-direction:column!important; align-items:stretch!important; gap:4px!important; }
+  html[data-design="studio"] .nutrition-footer-actions { display:grid!important; grid-template-columns:auto auto minmax(0,1fr); width:100%; }
+  html[data-design="studio"] .nutrition-footer-actions button { min-height:44px; font-size:11px!important; white-space:normal!important; padding:6px 8px!important; }
   html[data-design="studio"] :is(.nutrition-copy-day-btn,.nutrition-day-tab-btn) { min-height:44px; }
   .studio-main :is(.stats-grid,.metrics-grid,.exercise-grid) { grid-template-columns:minmax(0,1fr); }
   .studio-main .form-row { flex-wrap:wrap; }

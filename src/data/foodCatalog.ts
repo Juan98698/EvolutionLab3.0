@@ -1,20 +1,7 @@
-import { FoodItem, FoodGroup } from '../types/nutrition.types';
+import { FOOD_CATEGORIES, type FoodItem, type FoodGroup } from '../types/nutrition.types';
 import rawFoods from './masterFoodCatalog.json';
 
-export const FOOD_GROUPS: FoodGroup[] = [
-  'Carnes y Aves',
-  'Pescados y Mariscos',
-  'Huevos',
-  'Lácteos y Quesos',
-  'Cereales y Tubérculos',
-  'Legumbres',
-  'Grasas y Frutos Secos',
-  'Frutas',
-  'Verduras',
-  'Suplementación',
-  'Bebidas y Varios',
-  'Mis Alimentos',
-];
+export const FOOD_GROUPS: FoodGroup[] = [...FOOD_CATEGORIES, 'Mis Alimentos'];
 
 /**
  * Grupos taxonómicos del catálogo maestro de nutrición de Evolution Lab 3.0

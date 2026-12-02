@@ -300,6 +300,7 @@ describe('NutritionPlannerModal — Copy Day Navigation & PDF Scope Toggle', () 
     );
 
     // Toggle Vista Previa PDF
+    fireEvent.click(screen.getByRole('button', { name: 'Herramientas' }));
     const previewToggleBtn = screen.getByRole('button', { name: /Vista Previa PDF/i });
     fireEvent.click(previewToggleBtn);
 
