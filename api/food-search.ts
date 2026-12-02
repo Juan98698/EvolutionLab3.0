@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from './_lib/types';
-import { fetchOpenFoodFactsBarcode, fetchOpenFoodFactsProducts } from '../src/lib/openFoodFacts';
-import { normalizeFoodBarcode } from '../src/lib/foodBarcode';
+import { fetchOpenFoodFactsBarcode, fetchOpenFoodFactsProducts } from '../src/lib/openFoodFacts.js';
+import { normalizeFoodBarcode } from '../src/lib/foodBarcode.js';
 
 const providerHeaders = {
   'User-Agent': 'EvolutionLab/3.0 (soporte@evolutionlab.app)',

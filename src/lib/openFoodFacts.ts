@@ -1,5 +1,5 @@
 import type { FoodItem } from '../types/nutrition.types';
-import { normalizeFoodBarcode } from './foodBarcode';
+import { normalizeFoodBarcode } from './foodBarcode.js';
 
 const PRODUCT_FIELDS = 'code,product_name,product_name_es,product_name_en,brands,nutriments,quantity,product_quantity_unit,nutrition_data_per';
 
