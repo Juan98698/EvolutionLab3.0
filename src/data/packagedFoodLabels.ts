@@ -1203,8 +1203,8 @@ export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
     codigoBarras: '7702001163205', nombre: 'Avena original Alpina (botella de 280 g)', marca: 'Alpina',
     grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 200, cantidadPorcion: 200,
     caloriasBase: 138, proteinaBase: 4, carbohidratosBase: 22, grasaBase: 3.8,
-    fuente: 'Etiqueta del envase · Olímpica', labelSource: 'https://olimpica.vteximg.com.br/arquivos/ids/2476380/7702001163205-3.jpg?v=639256178475570000',
-    barcodeSource: 'https://www.olimpica.com/promocion-frutto-minions---vaso-pague-10-lleve-12/p',
+    fuente: 'Etiqueta del fabricante', labelSource: 'https://alpina.com/media/catalog/product/a/v/avena_alpina_original_en_botella_de_280gr_posterior_7702001163205_img1_4.png',
+    barcodeSource: 'https://alpina.com/avena-alpina-original-en-botella-de-280g',
   },
   {
     codigoBarras: '7702001163083', nombre: 'Avena original Alpina (caja de 1.000 g)', marca: 'Alpina',
@@ -1305,25 +1305,11 @@ export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
     barcodeSource: 'https://www.olimpica.com/yogurt-alpina-200g-fresa-7702001044115-2003648/p',
   },
   {
-    codigoBarras: '7702001047390', nombre: 'Yogur deslactosado de fresa Alpina (bolsa de 900 g)', marca: 'Alpina',
-    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 150, cantidadPorcion: 150,
-    caloriasBase: 105, proteinaBase: 4.4, carbohidratosBase: 14, grasaBase: 3.5,
-    fuente: 'Etiqueta del envase · Olímpica', labelSource: 'https://olimpica.vteximg.com.br/arquivos/ids/2476305/7702001047390-3.jpg?v=639256166141470000',
-    barcodeSource: 'https://www.olimpica.com/yogur-alpina-fresa-bolsa-900-g-7702001047390-1508269/p',
-  },
-  {
     codigoBarras: '7702001046515', nombre: 'Yogur original de melocotón Alpina (botella de 1.750 g)', marca: 'Alpina',
     grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 150, cantidadPorcion: 150,
     caloriasBase: 117, proteinaBase: 3.9, carbohidratosBase: 18, grasaBase: 3.3,
     fuente: 'Etiqueta del envase · Olímpica', labelSource: 'https://olimpica.vteximg.com.br/arquivos/ids/2476297/7702001046515-3.jpg?v=639256165549670000',
     barcodeSource: 'https://www.olimpica.com/yogur-alpina-1750-g-melocoton-7702001046515-103991/p',
-  },
-  {
-    codigoBarras: '7702001047406', nombre: 'Yogur deslactosado de melocotón Alpina (bolsa de 900 g)', marca: 'Alpina',
-    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 150, cantidadPorcion: 150,
-    caloriasBase: 105, proteinaBase: 4.4, carbohidratosBase: 14, grasaBase: 3.5,
-    fuente: 'Etiqueta del envase · Olímpica', labelSource: 'https://olimpica.vteximg.com.br/arquivos/ids/2476309/7702001047406-3.jpg?v=639256166378530000',
-    barcodeSource: 'https://www.olimpica.com/yogur-alpina-fresa-bolsa-900-g-melocoton-7702001047406-1508283/p',
   },
   {
     codigoBarras: '7702001044160', nombre: 'Yogur original de mora Alpina (vaso de 200 g)', marca: 'Alpina',
