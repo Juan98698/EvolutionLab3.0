@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { FOOD_CATEGORIES, type FoodGroup, type FoodItem } from '../../types/nutrition.types';
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
-import { findFoodByBarcode, publishSharedFood } from '../../lib/sharedFoodCatalog';
+import { findFoodByBarcode, hasBarcodeNutrition, publishSharedFood, toSharedFood } from '../../lib/sharedFoodCatalog';
+import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
-import { EMPTY_LABEL, LABEL_NUTRIENTS, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
+import { applyLabelSuggestion, EMPTY_LABEL, LABEL_NUTRIENTS, missingLabelFields, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
 import { calculatePortionMacros } from '../../lib/nutritionEngine';
 import './SharedFoodCapture.css';
 
@@ -11,24 +12,33 @@ interface SharedFoodCaptureProps {
   initialBarcode: string;
   initialMode: 'barcode' | 'label';
   initialFood?: FoodItem;
+  initialIdentity?: BarcodeFoodLookup | null;
+  library: FoodItem[];
   onBack: () => void;
   onSelect: (food: FoodItem) => void;
-  onSave: (food: FoodItem) => Promise<void>;
+  onSave: (food: FoodItem, update?: boolean) => Promise<void>;
   savingToLibrary: boolean;
 }
 
 type ProductStep = { name: 'product'; food: FoodItem; published?: boolean; alreadyShared?: boolean };
 type Step = { name: 'barcode' } | { name: 'label'; lookupFailed?: boolean; previousProduct?: ProductStep } | ProductStep;
 
-function labelDraft(food?: FoodItem): LabelDraft {
-  return { ...EMPTY_LABEL, nombre: food?.nombre ?? '', marca: food?.marca ?? '', grupo: food?.grupo ?? 'Mis Alimentos',
-    unidad: food?.unidad === 'ml' ? 'ml' : 'gr' };
+function labelDraft(food?: FoodItem, identity?: BarcodeFoodLookup | null): LabelDraft {
+  if (food && (food.unidad === 'ml' || food.unidad === 'gr')) {
+    return { ...EMPTY_LABEL, nombre: food.nombre, marca: food.marca ?? '', grupo: food.grupo, unidad: food.unidad,
+      cantidad_base: String(food.cantidadBase), cantidadPorcion: food.cantidadPorcion === undefined ? undefined : String(food.cantidadPorcion), cucharasPorcion: food.cucharasPorcion,
+      calorias: String(food.caloriasBase), proteina: String(food.proteinaBase), carbohidratos: String(food.carbohidratosBase), grasa: String(food.grasaBase) };
+  }
+  return { ...EMPTY_LABEL, nombre: identity?.nombre ?? '', marca: identity?.marca ?? '', unidad: identity?.unidad ?? '',
+    cantidadPorcion: identity?.cantidadPorcion === undefined ? undefined : String(identity.cantidadPorcion),
+    ...(identity?.unidad === 'ml' && { grupo: 'Bebidas y Varios' }), ...identity?.nutrition };
 }
 
-export default function SharedFoodCapture({ initialBarcode, initialMode, initialFood, onBack, onSelect, onSave, savingToLibrary }: SharedFoodCaptureProps) {
+export default function SharedFoodCapture({ initialBarcode, initialMode, initialFood, initialIdentity, library, onBack, onSelect, onSave, savingToLibrary }: SharedFoodCaptureProps) {
   const [step, setStep] = useState<Step>(initialMode === 'label' ? { name: 'label' } : { name: 'barcode' });
   const [code, setCode] = useState(normalizeFoodBarcode(initialBarcode) ? initialBarcode : '');
-  const [draft, setDraft] = useState<LabelDraft>(() => labelDraft(initialFood));
+  const [draft, setDraft] = useState<LabelDraft>(() => labelDraft(initialFood, initialIdentity));
+  const [catalogDraft, setCatalogDraft] = useState<LabelDraft | null>(() => initialFood || initialIdentity ? labelDraft(initialFood, initialIdentity) : null);
   const [checking, setChecking] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -95,13 +105,47 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     setChecking(true);
     setError('');
     try {
-      const match = await findFoodByBarcode(input);
+      const match = await findFoodByBarcode(input, library);
       if (!active.current) return;
-      if (match.food) setStep({ name: 'product', food: match.food });
+      if (match.food && hasBarcodeNutrition(match.food)) setStep({ name: 'product', food: match.food });
       else {
-        setDraft({ ...EMPTY_LABEL, nombre: match.identity?.nombre ?? '', marca: match.identity?.marca ?? '', unidad: match.identity?.unidad ?? 'gr' });
+        const prefill = labelDraft(match.food, match.identity);
+        setDraft(prefill);
+        setCatalogDraft(match.food || match.identity ? prefill : null);
         setStep({ name: 'label', lookupFailed: match.lookupFailed });
       }
+    } finally {
+      if (active.current) setChecking(false);
+    }
+  }
+
+  async function identifyLabel(input: string) {
+    closeCamera();
+    changeCode(input);
+    setChecking(true);
+    try {
+      const { identity, food, lookupFailed } = await findFoodByBarcode(input, library);
+      if (!active.current) return;
+      if (!identity && !food) {
+        setError(lookupFailed ? 'No se pudo consultar este código. Puedes completar la ficha con el envase.'
+          : 'El catálogo aún no tiene este código. Completa la ficha con el envase.');
+        return;
+      }
+      const prefill = labelDraft(food, identity);
+      setCatalogDraft(prefill);
+      setDraft(previous => {
+        const hasValues = previous.cantidad_base || LABEL_NUTRIENTS.some(([key]) => previous[key]) || columns.length > 0;
+        let values = { ...prefill, unidad: previous.unidad || prefill.unidad };
+        if (hasValues) {
+          const known: NutritionLabelColumn['values'] = {};
+          for (const [key] of LABEL_NUTRIENTS) if (previous[key]) known[key] = previous[key];
+          if (previous.unidad && previous.cantidad_base) Object.assign(known, { unidad: previous.unidad, cantidad_base: previous.cantidad_base });
+          values = { ...previous, ...applyLabelSuggestion(known, prefill),
+            cantidadPorcion: previous.cantidadPorcion || (previous.unidad === prefill.unidad ? prefill.cantidadPorcion : undefined) };
+        }
+        return { ...values, nombre: previous.nombre || prefill.nombre, marca: previous.marca || prefill.marca,
+          grupo: previous.grupo === 'Mis Alimentos' ? prefill.grupo : previous.grupo };
+      });
     } finally {
       if (active.current) setChecking(false);
     }
@@ -123,8 +167,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       if (controller.signal.aborted) return;
       await scanFoodBarcode(video, controller.signal, scanned => {
         if (step.name === 'label') {
-          closeCamera();
-          changeCode(scanned);
+          void identifyLabel(scanned);
         } else {
           void lookup(scanned);
         }
@@ -149,7 +192,6 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     photoRef.current?.abort();
     const controller = new AbortController();
     photoRef.current = controller;
-    if (photo) applyValues({});
     setPhoto(file);
     setReviewed(false);
     setError('');
@@ -187,10 +229,9 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     const choices = result.columns?.filter(column => LABEL_NUTRIENTS.some(([key]) => column.values[key] !== undefined)) ?? [];
     if (result.multipleColumns && choices.length) {
       setColumns(choices);
-      applyValues({});
       setPhotoStatus('Elige la columna que quieres usar. Los datos que no se pudieron leer quedan en blanco.');
     } else if (foundValues) {
-      applyValues(result.values);
+      applyValues(result.values, result.serving?.unidad === result.values.unidad ? result.serving?.cantidad_base : undefined);
       setPhotoStatus('Revisa las cifras sugeridas y completa los campos que falten.');
     } else {
       setPhotoStatus(result.multipleColumns ? 'No pude asignar las cifras a sus columnas. Puedes copiar una columna completa de la foto en el formulario.'
@@ -198,17 +239,28 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     }
   }
 
-  function applyValues(values: NutritionLabelColumn['values']) {
-    setDraft(previous => ({ ...previous, cantidad_base: '', unidad: initialFood?.unidad === 'ml' ? 'ml' : 'gr',
-      calorias: '', proteina: '', carbohidratos: '', grasa: '', cucharasPorcion: undefined, ...values }));
+  function applyValues(values: NutritionLabelColumn['values'], serving?: string) {
+    const completed = applyLabelSuggestion(values, catalogDraft);
+    setDraft(previous => ({ ...previous,
+      grupo: previous.grupo === 'Mis Alimentos' && values.unidad === 'ml' ? 'Bebidas y Varios' : previous.grupo,
+      cantidad_base: '', unidad: values.unidad ?? catalogDraft?.unidad ?? '',
+      calorias: '', proteina: '', carbohidratos: '', grasa: '', cucharasPorcion: undefined,
+      cantidadPorcion: serving ?? (values.unidad && values.unidad === catalogDraft?.unidad ? catalogDraft.cantidadPorcion : undefined),
+      ...completed }));
     setReviewed(false);
     setError('');
   }
 
   function selectColumn(column: NutritionLabelColumn, index: number) {
     setSelectedColumn(index);
-    applyValues(column.values);
-    const missing = LABEL_NUTRIENTS.filter(([key]) => column.values[key] === undefined)
+    const portion = columns.find(({ label, values }) => (label.startsWith('Por porción') || values.cucharasPorcion) && values.cantidad_base);
+    const volumeBase = columns.some(choice => choice.label === 'Por 100 ml');
+    const unit = column.values.unidad ?? (volumeBase && column.label === 'Por porción' ? 'ml' : undefined);
+    const serving = portion?.values.unidad === unit ? portion?.values.cantidad_base : undefined;
+    const values = { ...column.values, ...(unit && { unidad: unit }) };
+    applyValues(values, serving);
+    const completed = applyLabelSuggestion(values, catalogDraft);
+    const missing = LABEL_NUTRIENTS.filter(([key]) => completed[key] === undefined)
       .map(([, name]) => name.split(' (')[0].toLowerCase());
     if (missing.length) {
       const fields = [missing.slice(0, -1).join(', '), missing.at(-1)].filter(Boolean).join(' y ');
@@ -232,7 +284,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (step.name !== 'label' || !photo || !reviewed || saving || reading) return;
+    if (step.name !== 'label' || !photo || !canSave || saving) return;
     setError('');
     setSaving(true);
     try {
@@ -245,8 +297,25 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     }
   }
 
+  async function saveReviewedToLibrary() {
+    if (!canSave || saving || savingToLibrary) return;
+    setError('');
+    try {
+      const food = toSharedFood(validateSharedLabel(code, draft));
+      await onSave({ ...food, fuente: 'Etiqueta revisada' }, true);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'No se pudo guardar el alimento.');
+    }
+  }
+
   function changeDraft<K extends keyof LabelDraft>(key: K, value: LabelDraft[K]) {
-    setDraft(previous => ({ ...previous, [key]: value }));
+    const portionSelected = selectedColumn !== null && columns[selectedColumn]?.label.startsWith('Por porción');
+    setDraft(previous => ({ ...previous, [key]: value, ...(key === 'unidad' && { cantidadPorcion: undefined, cucharasPorcion: undefined }),
+      ...(key === 'cantidad_base' && (portionSelected || previous.cucharasPorcion) && {
+        cantidadPorcion: String(value),
+      }), ...(key === 'cantidadPorcion' && (portionSelected || previous.cucharasPorcion) && {
+        cantidad_base: String(value),
+      }) }));
     setReviewed(false);
     setError('');
   }
@@ -256,13 +325,22 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     ? calculatePortionMacros(product, product.cantidadPorcion) : null;
   const unit = product?.unidad === 'gr' ? 'g' : product?.unidad;
   const reviewedGrams = Number(draft.cantidad_base.replace(',', '.'));
+  const suggestedAmount = selectedColumn === null ? undefined : columns[selectedColumn]?.suggestedAmount;
+  function confirmServing(amount: number) {
+    setColumns(previous => previous.map((column, index) => index === selectedColumn
+      ? { label: `Por porción (${amount} ml)`, values: { ...column.values, unidad: 'ml', cantidad_base: String(amount) } }
+      : column));
+    changeDraft('cantidad_base', String(amount));
+  }
+  const missing = missingLabelFields(draft);
+  const canSave = reviewed && !reading && !checking && missing.length === 0 && Boolean(normalizeFoodBarcode(code)) && draft.nombre.trim().length >= 2;
   const cameraButton = cameraOpen ? <button type="button" className="btn btn-ghost" onClick={closeCamera}>Cerrar cámara</button>
     : <button type="button" className="btn btn-ghost" disabled={checking || saving} onClick={() => void openCamera()}>
       {step.name === 'label' ? 'Escanear código de barras' : 'Activar cámara'}
     </button>;
   const video = <video ref={videoRef} hidden={!cameraOpen} autoPlay muted playsInline aria-label="Vista de la cámara para escanear el código" />;
   const barcodeInput = <label>Código de barras del empaque<input value={code} inputMode="numeric" maxLength={24} autoComplete="off"
-    onChange={event => changeCode(event.target.value)} required /></label>;
+    onChange={event => changeCode(event.target.value)} required readOnly={step.name === 'label' && Boolean(catalogDraft)} /></label>;
 
   return <section className="shared-food-capture" aria-label="Ficha de supermercado">
     <button className="food-selector-label-entry shared-food-back" type="button" disabled={saving || savingToLibrary} onClick={goBack}>
@@ -282,11 +360,14 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
 
     {step.name === 'label' && <>
       <h3 ref={labelHeading} tabIndex={-1}>Registrar tabla nutricional</h3>
-      <p>{code ? `Código ${code}. ` : ''}Encuadra la tabla completa, incluidos los encabezados y el tamaño de la porción. Usa buena luz y evita reflejos.</p>
+      {catalogDraft && <p role="status">{catalogDraft.cantidad_base
+        ? 'Cargamos los datos disponibles del catálogo. Compara las cifras con el envase.'
+        : 'El catálogo identificó el producto. Fotografía la tabla para completar la porción y los nutrientes.'}</p>}
+      <p>Encuadra la tabla completa, incluidos los encabezados y el tamaño de la porción. Usa buena luz y evita reflejos.</p>
       {step.lookupFailed && <p role="status">Una fuente del catálogo no respondió. Puedes continuar con la etiqueta del empaque.</p>}
       <div className="shared-food-actions">
-        <button type="button" className="btn btn-primary" disabled={saving} onClick={() => { closeCamera(); photoInput.current?.click(); }}>{photo ? 'Tomar otra foto' : 'Tomar foto'}</button>
-        <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => { closeCamera(); imageInput.current?.click(); }}>Elegir imagen</button>
+        <button type="button" className="btn btn-primary" disabled={saving || checking} onClick={() => { closeCamera(); photoInput.current?.click(); }}>{photo ? 'Tomar otra foto' : 'Tomar foto'}</button>
+        <button type="button" className="btn btn-ghost" disabled={saving || checking} onClick={() => { closeCamera(); imageInput.current?.click(); }}>Elegir imagen</button>
         <input hidden ref={photoInput} type="file" accept="image/*" capture="environment" aria-label="Foto de la tabla nutricional" onChange={takePhoto} disabled={saving} />
         <input hidden ref={imageInput} type="file" accept="image/*" aria-label="Imagen de la tabla nutricional" onChange={takePhoto} disabled={saving} />
       </div>
@@ -302,10 +383,15 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
         </fieldset>
       )}
       <form onSubmit={save}>
-        <fieldset disabled={reading || saving}>
+        <fieldset disabled={reading || saving || checking}>
           <legend>Datos para revisar</legend>
           {barcodeInput}
           {(!normalizeFoodBarcode(code) || cameraOpen) && cameraButton}
+          {!catalogDraft && normalizeFoodBarcode(code) && (
+            <button type="button" className="btn btn-ghost" onClick={() => void identifyLabel(code)}>
+              {checking ? 'Consultando código…' : 'Consultar datos del código'}
+            </button>
+          )}
           {video}
           <label>Nombre del producto<input value={draft.nombre} maxLength={120} required onChange={event => changeDraft('nombre', event.target.value)} /></label>
           <label>Marca<input value={draft.marca} maxLength={80} onChange={event => changeDraft('marca', event.target.value)} /></label>
@@ -315,18 +401,36 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
           </select></label>
           <div className="shared-food-grid">
             <label>Cantidad de referencia<input value={draft.cantidad_base} inputMode="decimal" required onChange={event => changeDraft('cantidad_base', event.target.value)} /></label>
-            <label>Unidad<select value={draft.unidad} onChange={event => changeDraft('unidad', event.target.value as LabelDraft['unidad'])}>
+            <label>Unidad<select required value={draft.unidad} onChange={event => changeDraft('unidad', event.target.value as LabelDraft['unidad'])}>
+              <option value="" disabled>Selecciona la unidad</option>
               <option value="gr">Gramos</option><option value="ml">Mililitros</option>
             </select></label>
             {LABEL_NUTRIENTS.map(([key, label]) => <label key={key}>{label}<input value={draft[key]} inputMode="decimal" required onChange={event => changeDraft(key, event.target.value)} /></label>)}
           </div>
+          <label>Tamaño de porción<input value={draft.cantidadPorcion ?? ''} inputMode="decimal" required aria-describedby="shared-food-serving-help"
+            onChange={event => changeDraft('cantidadPorcion', event.target.value)} /></label>
+          <p id="shared-food-serving-help">Indica la porción del envase en la unidad seleccionada. Las calorías y los macros corresponden a la cantidad de referencia.</p>
+          {suggestedAmount && !draft.cantidad_base && draft.unidad === 'ml' && (
+            <div className="shared-food-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => confirmServing(suggestedAmount)}>
+                Confirmar {suggestedAmount} ml de la etiqueta
+              </button>
+              <p>Porción estimada por las cifras de ambas columnas. Confírmala en el envase.</p>
+            </div>
+          )}
           {!columns.length && draft.cucharasPorcion && draft.unidad === 'gr' && reviewedGrams > 0 && (
             <p>{formatFoodScoopPortion(reviewedGrams, draft.cucharasPorcion)}</p>
           )}
-          <label className="shared-food-confirm"><input type="checkbox" required checked={reviewed} disabled={!photo || (columns.length > 0 && selectedColumn === null)}
-            onChange={event => setReviewed(event.target.checked)} />Revisé los valores y la porción de la etiqueta. La ficha podrá usarse por otros entrenadores.</label>
+          {missing.length > 0 && <p role="status">Por completar: {missing.join(', ')}.</p>}
+          <label className="shared-food-confirm"><input type="checkbox" required checked={reviewed} disabled={columns.length > 0 && selectedColumn === null}
+            onChange={event => setReviewed(event.target.checked)} />Revisé los valores y la porción de la etiqueta.</label>
         </fieldset>
-        <button type="submit" className="btn btn-primary" disabled={!reviewed || saving || reading}>{saving ? 'Guardando…' : 'Guardar ficha compartida'}</button>
+        <div className="shared-food-actions shared-food-result-actions">
+          <button type="submit" className="btn btn-primary" disabled={!photo || !canSave || saving || savingToLibrary}>{saving ? 'Guardando…' : 'Guardar ficha compartida'}</button>
+          <button type="button" className="btn btn-ghost" disabled={!canSave || saving || savingToLibrary} onClick={() => void saveReviewedToLibrary()}>
+            {savingToLibrary ? 'Guardando…' : 'Guardar en mi biblioteca'}
+          </button>
+        </div>
       </form>
     </>}
 
@@ -351,7 +455,9 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
         </button>
         <button className="btn btn-ghost" type="button" disabled={savingToLibrary} onClick={() => {
           setCode(step.food.codigoBarras || code);
-          setDraft(labelDraft(step.food));
+          const prefill = labelDraft(step.food);
+          setDraft(prefill);
+          setCatalogDraft(prefill);
           setPhoto(null);
           setPhotoStatus('');
           setColumns([]);

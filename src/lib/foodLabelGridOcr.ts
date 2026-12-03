@@ -112,9 +112,11 @@ export async function readRuledFoodLabel(source: HTMLCanvasElement, grid: NonNul
     if (nutrient && needed.delete(nutrient)) recognized.push({ key: nutrient, values });
   }
   const prepared = bases.some(base => /preparad/.test(base));
+  const volume = !prepared && bases[0] === 'Por 100 ml' && bases[1] === 'Por porción';
+  const missingVolume = volume && !columns[1].values.cantidad_base;
   const validRatio = (first?: number, second?: number) => {
     const ratio = first && second ? second / first : 0;
-    return prepared && ratio >= .25 && ratio <= 8 ? ratio : undefined;
+    return (prepared || missingVolume) && ratio >= .25 && ratio <= 8 ? ratio : undefined;
   };
   let preparedRatio = aligned ? validRatio(Number(prior[0].values.calorias), Number(prior[1].values.calorias)) : undefined;
   for (const row of recognized) {
@@ -124,6 +126,13 @@ export async function readRuledFoodLabel(source: HTMLCanvasElement, grid: NonNul
     values.forEach((value, i) => {
       if (value !== undefined) columns[i].values[row.key] = String(value);
     });
+  }
+  if (missingVolume && preparedRatio) {
+    const [base, serving] = columns.map(column => column.values);
+    const corroborates = LABEL_NUTRIENTS.slice(1).some(([key]) => Number(base[key]) > 0 &&
+      Math.abs(Number(serving[key]) - Number(base[key]) * preparedRatio!) <= .01);
+    const estimated = preparedRatio * 100;
+    if (corroborates && Math.abs(estimated - Math.round(estimated)) <= .001) columns[1].suggestedAmount = Math.round(estimated);
   }
   return reading;
 }

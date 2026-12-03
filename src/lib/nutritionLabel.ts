@@ -16,8 +16,9 @@ export interface LabelDraft extends Record<LabelNutrient, string> {
   nombre: string;
   marca: string;
   grupo: FoodGroup;
-  unidad: LabelUnit;
+  unidad: LabelUnit | '';
   cantidad_base: string;
+  cantidadPorcion?: string;
   cucharasPorcion?: number;
 }
 
@@ -28,17 +29,32 @@ export interface SharedFoodLabel extends Record<LabelNutrient, number> {
   grupo: FoodGroup;
   unidad: LabelUnit;
   cantidad_base: number;
+  cantidad_porcion?: number | null;
   porcion_cucharas?: number | null;
 }
 
 export const EMPTY_LABEL: LabelDraft = {
-  nombre: '', marca: '', grupo: 'Mis Alimentos', unidad: 'gr', cantidad_base: '',
+  nombre: '', marca: '', grupo: 'Mis Alimentos', unidad: '', cantidad_base: '',
   calorias: '', proteina: '', carbohidratos: '', grasa: '',
 };
 
 function readDecimal(text: string): number | null {
   const trimmed = text.trim();
   return /^\d{1,6}(?:[.,]\d{1,3})?$/.test(trimmed) ? Number(trimmed.replace(',', '.')) : null;
+}
+
+export function readLabelQuantity(value: string): number | undefined {
+  const quantity = readDecimal(value);
+  return quantity && quantity <= 10_000 ? quantity : undefined;
+}
+
+export function missingLabelFields(draft: LabelDraft): string[] {
+  return [
+    ...(!draft.unidad ? ['unidad de medida'] : []),
+    ...(!readLabelQuantity(draft.cantidad_base) ? ['cantidad de referencia'] : []),
+    ...(!readLabelQuantity(draft.cantidadPorcion ?? '') ? ['tamaño de porción'] : []),
+    ...LABEL_NUTRIENTS.filter(([key]) => readDecimal(draft[key]) === null).map(([, name]) => name.split(' (')[0].toLowerCase()),
+  ];
 }
 
 export function validateSharedLabel(barcode: string, draft: LabelDraft): SharedFoodLabel {
@@ -48,8 +64,8 @@ export function validateSharedLabel(barcode: string, draft: LabelDraft): SharedF
   const marca = draft.marca.trim();
   if (nombre.length < 2 || nombre.length > 120 || marca.length > 80) throw new Error('Revisa el nombre y la marca del producto.');
   if (draft.grupo !== 'Mis Alimentos' && !FOOD_CATEGORIES.includes(draft.grupo)) throw new Error('Elige una categoría válida.');
-  const amount = readDecimal(draft.cantidad_base);
-  if (!amount || amount > 10_000 || !['gr', 'ml'].includes(draft.unidad)) throw new Error('Indica la cantidad en gramos o mililitros de la columna que estás copiando.');
+  const amount = readLabelQuantity(draft.cantidad_base);
+  if (!amount || !draft.unidad) throw new Error('Indica la cantidad en gramos o mililitros de la columna que estás copiando.');
   const calorias = readDecimal(draft.calorias);
   const proteina = readDecimal(draft.proteina);
   const carbohidratos = readDecimal(draft.carbohidratos);
@@ -64,14 +80,18 @@ export function validateSharedLabel(barcode: string, draft: LabelDraft): SharedF
   if (scoops !== undefined && (draft.unidad !== 'gr' || !readFoodScoopCount(scoops))) {
     throw new Error('Indica en gramos el peso de la porción de cuchara medidora.');
   }
+  const serving = readLabelQuantity(draft.cantidadPorcion ?? '');
+  if (draft.cantidadPorcion && !serving) throw new Error('Revisa el tamaño de porción del envase.');
+  if (scoops !== undefined && serving && serving !== amount) throw new Error('El peso de la cuchara debe coincidir con la porción que estás copiando.');
   return { codigo_barras: code, nombre, marca, grupo: draft.grupo, unidad: draft.unidad, cantidad_base: amount,
-    calorias, proteina, carbohidratos, grasa, ...(scoops === undefined ? {} : { porcion_cucharas: scoops }) };
+    calorias, proteina, carbohidratos, grasa, ...(scoops === undefined ? {} : { porcion_cucharas: scoops }),
+    ...(serving && scoops === undefined ? { cantidad_porcion: serving } : {}) };
 }
 
 const NUTRIENT_ROWS: Record<LabelNutrient, RegExp> = {
   calorias: /^(?:(?:valor|contenido|aporte)\s+)?(?:energetico|energia|calorias|energy)\b/,
   proteina: /^(?:proteinas?|protein)\b/,
-  carbohidratos: /^(?:carbohidratos?|hidratos de carbono|total carbohydrate)\b(?!\s+netos?\b)/,
+  carbohidratos: /^(?:carbohidratos?|hidratos de carbono|total carbohydrate|car[bd]\.\s*total(?:es)?)\b(?!\s+netos?\b)/,
   grasa: /^(?:(?:grasas?|lipidos?)(?:\s+total(?:es)?)?|total fat)\b(?=\s*(?:$|[|(:<>≤≥\d]))/,
 };
 
@@ -80,12 +100,13 @@ export function labelNutrient(text: string): LabelNutrient | undefined {
   return LABEL_NUTRIENTS.find(([key]) => NUTRIENT_ROWS[key].test(line))?.[0];
 }
 
-type Reference = Pick<LabelDraft, 'cantidad_base' | 'unidad'>;
-type NutritionValues = Partial<Pick<LabelDraft, LabelNutrient | keyof Reference | 'cucharasPorcion'>>;
+type Reference = { cantidad_base: string; unidad: LabelUnit };
+type NutritionValues = Partial<Reference & Pick<LabelDraft, LabelNutrient | 'cucharasPorcion'>>;
 
 export interface NutritionLabelColumn {
   label: string;
   values: NutritionValues;
+  suggestedAmount?: number;
 }
 
 // A serving title may gain its printed measure on a second OCR pass.
@@ -97,6 +118,18 @@ export interface NutritionLabelReading {
   values: NutritionValues;
   multipleColumns: boolean;
   columns?: NutritionLabelColumn[];
+  serving?: Reference;
+}
+
+export function applyLabelSuggestion(values: NutritionValues, catalog: LabelDraft | null): NutritionValues {
+  const base = readLabelQuantity(values.cantidad_base ?? '');
+  if (!catalog || !values.unidad || values.unidad !== catalog.unidad || !base ||
+    base !== readLabelQuantity(catalog.cantidad_base)) return values;
+  if (LABEL_NUTRIENTS.some(([key]) => values[key] !== undefined && catalog[key] !== '' &&
+    readDecimal(values[key]) !== readDecimal(catalog[key]))) return values;
+  const completed = { ...values };
+  for (const [key] of LABEL_NUTRIENTS) if (completed[key] === undefined && catalog[key] !== '') completed[key] = catalog[key];
+  return completed;
 }
 
 function reference(amount: string, unit: string): Reference {
@@ -205,5 +238,7 @@ export function readNutritionLabel(text: string): NutritionLabelReading {
   const [values] = readNutrientRows(lines, 1);
   const base = bases.values().next().value;
   const scoops = serving.values?.cucharasPorcion;
-  return { values: { ...base, ...values, ...(scoops ? { cucharasPorcion: scoops } : {}) }, multipleColumns: false };
+  const printedPortion = serving.values;
+  return { values: { ...base, ...values, ...(scoops ? { cucharasPorcion: scoops } : {}) }, multipleColumns: false,
+    ...(printedPortion && { serving: { cantidad_base: printedPortion.cantidad_base, unidad: printedPortion.unidad } }) };
 }

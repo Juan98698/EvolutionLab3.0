@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeFoodBarcode } from '../foodBarcode';
-import { EMPTY_LABEL, readNutritionLabel, validateSharedLabel } from '../nutritionLabel';
+import { applyLabelSuggestion, EMPTY_LABEL, missingLabelFields, readNutritionLabel, validateSharedLabel } from '../nutritionLabel';
 
 describe('Fichas nutricionales', () => {
   it('valida el dígito de control y unifica UPC-A con EAN-13', () => {
@@ -13,7 +13,7 @@ describe('Fichas nutricionales', () => {
 
   it('lee solo los valores totales y acepta comas, ceros y kilojulios rotulados', () => {
     const text = `Información nutricional\nPorción de 50 g\nEnergía 418,4 kJ\nGrasas totales 4,5 g 6%\nGrasa saturada 2 g\nCarbohidratos totales 10 g\nAzúcares añadidos 8 g\nProteína 0 g`;
-    expect(readNutritionLabel(text)).toEqual({ multipleColumns: false, values: {
+    expect(readNutritionLabel(text)).toEqual({ multipleColumns: false, serving: { cantidad_base: '50', unidad: 'gr' }, values: {
       cantidad_base: '50', unidad: 'gr', calorias: '100', grasa: '4.5', carbohidratos: '10', proteina: '0',
     } });
   });
@@ -74,6 +74,32 @@ Proteína 13 g 26 g`;
     expect(readNutritionLabel(text).values).toEqual({ cantidad_base: '100', unidad: 'gr' });
   });
 
+  it('lee Carb. total de un envase y conserva una porción revisada con su base', () => {
+    const label = 'Tamaño de porción: 1 vaso (240 ml)\nPor 100 ml | Por porción\nCalorías 20 48\nCarb. total 5 g 12 g\nGrasa total 0 g 0 g\nNo es fuente significativa de proteína.';
+    const [base, serving] = readNutritionLabel(label).columns!;
+    expect(base.values).toMatchObject({ carbohidratos: '5', grasa: '0' });
+    expect(serving).toEqual({ label: 'Por porción (240 ml)', values: {
+      cantidad_base: '240', unidad: 'ml', calorias: '48', grasa: '0', carbohidratos: '12',
+    } });
+    const draft = { ...EMPTY_LABEL, ...base.values, nombre: 'Bebida de prueba', cantidadPorcion: '240' };
+    expect(() => validateSharedLabel('7702354960315', draft)).toThrow(/Completa las calorías y los tres macros/);
+    expect(validateSharedLabel('7702354960315', { ...draft, proteina: '0' })).toMatchObject({
+      cantidad_base: 100, cantidad_porcion: 240, unidad: 'ml', carbohidratos: 5,
+    });
+  });
+
+  it('solo rescata macros del catálogo cuando la base, la unidad y las cifras comunes coinciden', () => {
+    const catalog = { ...EMPTY_LABEL, cantidad_base: '100', unidad: 'ml' as const, calorias: '20', proteina: '0', cantidadPorcion: '240' };
+    const photo = { cantidad_base: '100.0', unidad: 'ml' as const, calorias: '20', carbohidratos: '5', grasa: '0' };
+    const result = applyLabelSuggestion(photo, catalog);
+    expect(result.proteina).toBe('0');
+    expect(applyLabelSuggestion({ ...photo, calorias: '21' }, catalog).proteina).toBeUndefined();
+    expect(applyLabelSuggestion({ ...photo, cantidad_base: '240' }, catalog).proteina).toBeUndefined();
+    expect(applyLabelSuggestion({ ...photo, unidad: 'gr' }, catalog).proteina).toBeUndefined();
+    expect(missingLabelFields({ ...catalog, ...result })).toEqual([]);
+    expect(missingLabelFields({ ...catalog, ...photo, proteina: '', cantidadPorcion: '' })).toEqual(['tamaño de porción', 'proteína']);
+  });
+
   it('lee la porción con un defecto en el título y evita atribuir los valores de sodio o fibra a la nota al pie', () => {
     const reading = readNutritionLabel('“Mamaño de porción: 1 unidad (40 g)\nPor 100 g | Por porción\nCalorías (kcal) 346 138\nCarbohidratos totales 89 g 36 g\nFibra dietaria 5,7 g 2,3 g\nSodio 11 mg 4,5 mg\nNo es fuente significativa de grasa total, grasa trans, proteína.');
     expect(reading.columns?.map(column => column.values)).toEqual([
@@ -83,7 +109,7 @@ Proteína 13 g 26 g`;
   });
 
   it('requiere los cuatro números y la misma cantidad de referencia antes de compartir', () => {
-    const draft = { ...EMPTY_LABEL, nombre: 'Butifarra', cantidad_base: '50', calorias: '80', grasa: '5', proteina: '3,5', carbohidratos: '0' };
+    const draft = { ...EMPTY_LABEL, nombre: 'Butifarra', unidad: 'gr' as const, cantidad_base: '50', calorias: '80', grasa: '5', proteina: '3,5', carbohidratos: '0' };
     expect(validateSharedLabel('7701101361344', draft)).toMatchObject({ codigo_barras: '07701101361344', cantidad_base: 50, proteina: 3.5, carbohidratos: 0 });
     expect(() => validateSharedLabel('7701101361344', { ...draft, carbohidratos: '' })).toThrow(/Completa las calorías/);
     expect(() => validateSharedLabel('7701101361344', { ...draft, cantidad_base: '5' })).toThrow(/misma columna/);

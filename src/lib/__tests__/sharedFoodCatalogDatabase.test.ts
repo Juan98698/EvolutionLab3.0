@@ -53,6 +53,15 @@ describe('Catálogo compartido de nutrición', () => {
         INSERT INTO public.alimentos_personalizados VALUES ('${firstCoach}', 'Alimento existente', 'u');`);
       await db.exec(readFileSync('supabase/migrations/20261201091000_personal_food_label_metadata.sql', 'utf8'));
       await db.exec(readFileSync('supabase/migrations/20261202180000_persist_prepared_food_portions.sql', 'utf8'));
+      await db.exec(readFileSync('supabase/migrations/20261203120000_shared_food_serving_quantity.sql', 'utf8'));
+      const beverage = `INSERT INTO public.alimentos_compartidos
+        (codigo_barras,nombre,grupo,unidad,cantidad_base,cantidad_porcion,calorias,proteina,carbohidratos,grasa)
+        VALUES ('07702354960315','Bebida de prueba','Bebidas y Varios','ml',100,$1,20,0,5,0)`;
+      await expect(asRole('authenticated', firstCoach, beverage, [0])).rejects.toMatchObject({ code: '23514' });
+      await asRole('authenticated', firstCoach, beverage, [240]);
+      const serving = await asRole('authenticated', secondCoach,
+        'SELECT unidad, cantidad_base, cantidad_porcion, carbohidratos FROM public.alimentos_compartidos WHERE codigo_barras = $1', ['07702354960315']);
+      expect(serving.rows).toEqual([{ unidad: 'ml', cantidad_base: '100.000', cantidad_porcion: '240.000', carbohidratos: '5.000' }]);
       const prepared = `INSERT INTO public.alimentos_compartidos
         (codigo_barras,nombre,grupo,unidad,cantidad_base,calorias,proteina,carbohidratos,grasa,porcion_cucharas)
         VALUES ('00070847038764','Suplemento','Suplementación',$1,33,122,26,1.8,1.2,$2)`;

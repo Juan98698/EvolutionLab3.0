@@ -30,6 +30,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   const soloCatalogDelay = soloFixtureState ? Number(localStorage.getItem('e2e:solo-planner-catalog-delay') || 0) : 0;
   const trainerAlertsLayout = localStorage.getItem('e2e:trainer-alerts-layout') === '1';
   const sharedFoodLabels = localStorage.getItem('e2e:shared-food-labels') === '1';
+  const personalFoodLabels = localStorage.getItem('e2e:personal-food-labels') === '1';
   const alertSessionDate = '2026-11-20';
   const authListeners = new Set<(...args: any[]) => void>();
   supabase.rpc = ((_name: string) => Promise.resolve({ data: [], error: null })) as any;
@@ -170,7 +171,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
 
   const originalFrom = supabase.from.bind(supabase);
   supabase.from = (table: string) => {
-    if (!isE2E || (sharedFoodLabels && table === 'alimentos_compartidos')) {
+    if (!isE2E || (sharedFoodLabels && table === 'alimentos_compartidos') || (personalFoodLabels && table === 'alimentos_personalizados')) {
       return originalFrom(table);
     }
 

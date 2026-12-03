@@ -42,6 +42,20 @@ describe('Búsqueda de supermercado', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('distingue una ficha sin unidad ni cifras de otra con nutrientes parciales y ceros declarados', async () => {
+    const product = { code: '7702354960315', product_name: 'VIVE 100%', brands: 'Vive 100' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ product })));
+    await expect(lookupOpenFoodFactsBarcode(product.code)).resolves.toEqual({
+      nombre: 'VIVE 100%', marca: 'Vive 100', unidad: undefined, food: undefined,
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ product: { ...product, serving_size: '1 vaso (240 ml)',
+      nutriments: { 'energy-kcal_100g': 20, carbohydrates_100g: 5, fat_100g: 0, proteins_serving: 0 },
+    } })));
+    await expect(lookupOpenFoodFactsBarcode(product.code)).resolves.toMatchObject({ unidad: 'ml', food: undefined,
+      nutrition: { cantidad_base: '100', calorias: '20', carbohidratos: '5', grasa: '0', proteina: '' },
+    });
+  });
+
   it('solo ofrece una porción cuando el catálogo da una cantidad compatible con la tabla', async () => {
     const product = { code: '0070847038764', product_name: 'Monster Energy Mango Loco', nutrition_data_per: '100ml',
       quantity: '500 ml', nutriments: { 'energy-kcal_100g': 90, proteins_100g: 0, carbohydrates_100g: 22, fat_100g: 0 } };
@@ -55,6 +69,15 @@ describe('Búsqueda de supermercado', () => {
     expect((await lookup({ serving_quantity: 200, serving_quantity_unit: 'g' }))?.cantidadPorcion).toBeUndefined();
     expect((await lookup({ serving_size: '2 x 100 ml' }))?.cantidadPorcion).toBeUndefined();
     expect((await lookup({}))?.cantidadPorcion).toBeUndefined();
+  });
+
+  it('mapea los cuatro nutrientes declarados por porción y convierte litros a mililitros', async () => {
+    const product = { code: '7702354960315', product_name: 'Bebida de prueba', nutrition_data_per: 'serving',
+      serving_size: '1 vaso (0,24 l)', nutriments: { 'energy-kcal': '48', proteins: 0, carbohydrates: '12', fat: 0 } };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ product })));
+    await expect(lookupOpenFoodFactsBarcode(product.code)).resolves.toMatchObject({ food: {
+      cantidadBase: 240, cantidadPorcion: 240, unidad: 'ml', caloriasBase: 48, proteinaBase: 0, carbohidratosBase: 12, grasaBase: 0,
+    } });
   });
 
   it('recupera coincidencias sin tilde y descarta fichas parciales de la misma marca', async () => {

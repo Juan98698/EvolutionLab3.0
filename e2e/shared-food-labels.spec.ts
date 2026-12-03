@@ -88,6 +88,7 @@ test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por có
   const review = selector.getByRole('checkbox', { name: /Revisé los valores/ });
   await expect(save).toBeDisabled();
   await selector.getByLabel('Categoría').selectOption('Carnes y Aves');
+  await selector.getByLabel('Tamaño de porción').fill('60');
   await review.check();
   await selector.getByLabel('Grasa total (g)').fill('8');
   await expect(save).toBeDisabled();
@@ -95,7 +96,7 @@ test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por có
   await save.click();
   await expect(selector.getByText(/Ficha guardada/)).toBeVisible();
   expect(records).toEqual([{ codigo_barras: '07701101361344', nombre: 'Butifarra Zenú', marca: '', grupo: 'Carnes y Aves',
-    unidad: 'gr', cantidad_base: 100, calorias: 128, proteina: 10, carbohidratos: 6, grasa: 8 }]);
+    unidad: 'gr', cantidad_base: 100, cantidad_porcion: 60, calorias: 128, proteina: 10, carbohidratos: 6, grasa: 8 }]);
 
   await selector.getByRole('button', { name: 'Usar producto' }).click();
   await selector.getByRole('button', { name: /Agregar a/i }).click();
@@ -231,7 +232,7 @@ test('Lee los encabezados partidos y distingue los macros del preparado del agua
   await expect(serving).toBeVisible();
   const expected = [
     [per100, '100', 'ml', '61', '13', '0.9', '0.6'],
-    [serving, '', 'gr', '122', '26', '1.8', '1.2'],
+    [serving, '', '', '122', '26', '1.8', '1.2'],
   ] as const;
   for (const [column, quantity, unit, calories, protein, carbs, fat] of expected) {
     await column.check();
@@ -357,4 +358,151 @@ test('La preparación guardada se reabre y permite añadir una cuchara desde otr
     await expect(reopened.planner.locator('.nutrition-editor-body').getByText(product, { exact: true })).toBeVisible();
     expect(saved).toHaveLength(1);
   } finally { await otherSession.close(); }
+});
+
+test('La consulta de una bebida incompleta conserva su identidad y guarda la porción revisada', async ({ page }) => {
+  const code = '7702354960315';
+  const product = { code, product_name: 'VIVE 100%', brands: 'Vive 100' };
+  const shared: Record<string, unknown>[] = [];
+  await page.addInitScript(() => localStorage.setItem('e2e:shared-food-labels', '1'));
+  await page.route('**/api/food-search?*', route => route.fulfill({ json: { product } }));
+  await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: shared });
+    const payload = route.request().postDataJSON();
+    shared.push(payload);
+    return route.fulfill({ status: 201, json: payload });
+  });
+  // The renderer receives two columns from OCR. A separate real-image check covers recognition.
+  const columns = [
+    { label: 'Por 100 ml', values: { cantidad_base: '100', unidad: 'ml', calorias: '20', carbohidratos: '5', grasa: '0' } },
+    { label: 'Por porción', suggestedAmount: 240, values: { calorias: '48', carbohidratos: '12', grasa: '0' } },
+  ];
+  await page.route('**/src/lib/foodLabelOcr.ts*', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export async function recognizeFoodLabel() { return ${JSON.stringify({ multipleColumns: true, values: {}, columns })}; }`,
+  }));
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  const add = planner.getByRole('button', { name: /Agregar alimento/i }).first();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await add.click();
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('textbox', { name: 'Buscar producto en supermercado' }).fill(code);
+  await selector.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await expect(selector.getByText(/VIVE 100% · Ficha incompleta/)).toBeVisible();
+  await selector.getByRole('button', { name: 'Fotografiar tabla nutricional' }).click();
+  await expect(selector.getByLabel('Nombre del producto')).toHaveValue(product.product_name);
+  await expect(selector.getByLabel('Marca', { exact: true })).toHaveValue(product.brands);
+  await expect(selector.getByRole('combobox', { name: 'Unidad', exact: true })).toHaveValue('');
+  await selector.getByRole('button', { name: 'Volver a Supermercado' }).click();
+  await selector.getByRole('button', { name: 'Borrar búsqueda' }).click();
+  await selector.getByRole('button', { name: 'Fotografiar tabla nutricional' }).click();
+  await selector.getByLabel('Imagen de la tabla nutricional').setInputFiles(labelPicture('nutrition-label-prepared.png'));
+
+  const portion = selector.getByRole('radio', { name: 'Por porción', exact: true });
+  const amount = selector.getByLabel('Cantidad de referencia');
+  await portion.check();
+  await expect(amount).toHaveValue('');
+  await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue('48');
+  await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue('12');
+  await expect(selector.getByLabel('Grasa total (g)')).toHaveValue('0');
+  await expect(selector.getByLabel('Proteína (g)')).toHaveValue('');
+  await selector.getByLabel('Código de barras del empaque').fill(code);
+  await selector.getByRole('button', { name: 'Consultar datos del código' }).click();
+  await expect(selector.getByLabel('Nombre del producto')).toHaveValue(product.product_name);
+  await expect(selector.getByLabel('Marca', { exact: true })).toHaveValue(product.brands);
+  await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue('12');
+  await selector.getByRole('button', { name: 'Confirmar 240 ml de la etiqueta' }).click();
+  await expect(amount).toHaveValue('240');
+  await selector.getByRole('radio', { name: 'Por 100 ml', exact: true }).check();
+  await expect(amount).toHaveValue('100');
+  await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue('20');
+  await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue('5');
+  const save = selector.getByRole('button', { name: 'Guardar ficha compartida' });
+  await expect(save).toBeDisabled();
+  // Use a reviewer-entered fixture value to test persistence after the missing number is verified.
+  await selector.getByLabel('Proteína (g)').fill('0');
+  await selector.getByRole('checkbox', { name: /Revisé los valores/ }).check();
+  await save.click();
+  await expect(selector.getByText('Porción del envase (240 ml)')).toBeVisible();
+  expect(shared).toEqual([expect.objectContaining({ codigo_barras: '0' + code, cantidad_base: 100,
+    cantidad_porcion: 240, unidad: 'ml', calorias: 20, proteina: 0, carbohidratos: 5, grasa: 0 })]);
+  await expect(selector.getByText('48 kcal · P 0 g · C 12 g · G 0 g')).toBeVisible();
+  await selector.getByRole('button', { name: 'Volver a Supermercado' }).click();
+  await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
+  await selector.getByLabel('Código de barras del empaque').fill(code);
+  await selector.getByRole('button', { name: 'Consultar producto' }).click();
+  await expect(selector.getByText('48 kcal · P 0 g · C 12 g · G 0 g')).toBeVisible();
+  await selector.getByRole('button', { name: 'Usar producto' }).click();
+  await selector.getByRole('button', { name: 'Porción del envase (240 ml)' }).click();
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('240');
+  await selector.getByRole('button', { name: /Agregar a/i }).click();
+  const added = planner.locator('.nutrition-food-item-row').filter({ hasText: product.product_name });
+  await expect(added.getByText('48 kcal', { exact: true })).toBeVisible();
+  await expect(added.getByText('C: 12g', { exact: true })).toBeVisible();
+});
+
+test('Un código con macros completos pide el tamaño de porción y lo reutiliza desde la biblioteca', async ({ page }) => {
+  test.setTimeout(90_000);
+  const code = '0070847038764';
+  const product = { code, product_name: 'Bebida de prueba', nutrition_data_per: '100ml',
+    nutriments: { 'energy-kcal_100g': 20, proteins_100g: 0, carbohydrates_100g: 5, fat_100g: 0 } };
+  const personal: Record<string, unknown>[] = [];
+  let lookups = 0;
+  await page.addInitScript(() => {
+    localStorage.setItem('e2e:shared-food-labels', '1');
+    localStorage.setItem('e2e:personal-food-labels', '1');
+  });
+  await page.route('**/api/food-search?*', route => {
+    lookups++;
+    return route.fulfill({ json: { product } });
+  });
+  await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => route.fulfill({ json: [] }));
+  await page.route('https://test.supabase.co/rest/v1/alimentos_personalizados*', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: personal });
+    const row = route.request().postDataJSON();
+    personal.push(row);
+    return route.fulfill({ json: row });
+  });
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  const add = planner.getByRole('button', { name: /Agregar alimento/i }).first();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  async function scan() {
+    await selector.getByRole('button', { name: /Supermercado/i }).click();
+    await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
+    await selector.getByLabel('Código de barras del empaque').fill(code);
+    await selector.getByRole('button', { name: 'Consultar producto' }).click();
+  }
+  await add.click();
+  await scan();
+  await expect(selector.getByText('Por completar: tamaño de porción.')).toBeVisible();
+  await expect(selector.getByLabel('Cantidad de referencia')).toHaveValue('100');
+  await expect(selector.getByRole('combobox', { name: 'Unidad', exact: true })).toHaveValue('ml');
+  await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue('20');
+  await expect(selector.getByLabel('Proteína (g)')).toHaveValue('0');
+  await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue('5');
+  await expect(selector.getByLabel('Grasa total (g)')).toHaveValue('0');
+  const save = selector.getByRole('button', { name: 'Guardar en mi biblioteca' });
+  await selector.getByRole('checkbox', { name: /Revisé los valores/ }).check();
+  await expect(save).toBeDisabled();
+  await selector.getByLabel('Tamaño de porción').fill('240');
+  await selector.getByRole('checkbox', { name: /Revisé los valores/ }).check();
+  await save.click();
+  await expect(selector.getByText('Alimento guardado en Mis Alimentos.')).toBeVisible({ timeout: 15_000 });
+  expect(personal).toEqual([expect.objectContaining({ unidad: 'ml', cantidad_base: 100, cantidad_porcion: 240,
+    calorias: 20, proteina: 0, carbohidratos: 5, grasa: 0 })]);
+  const beforeScan = lookups;
+  await selector.getByRole('button', { name: /^✕$/ }).click();
+  await add.click();
+  await scan();
+  await expect(selector.getByText('Porción del envase (240 ml)')).toBeVisible();
+  await expect(selector.getByText('48 kcal · P 0 g · C 12 g · G 0 g')).toBeVisible();
+  expect(lookups).toBe(beforeScan);
 });
