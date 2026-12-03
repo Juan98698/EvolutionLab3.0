@@ -413,22 +413,22 @@ test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de lo
   await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
   const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
   const catalogSearch = selector.getByRole('textbox', { name: 'Buscar por nombre, marca o código de barras' });
-  const tosh = selector.getByRole('button', { name: /Galletas de avena con manzana y maní Tosh/ });
-  await catalogSearch.fill('Tosh manzana mani');
-  await expect(tosh.getByText('147 kcal', { exact: true })).toBeVisible();
-  await catalogSearch.fill('7702025145102');
+  const tosh = selector.getByRole('button', { name: /Barras de cereal Tosh con crema de maní/ });
+  await catalogSearch.fill('Tosh crema mani');
+  await expect(tosh.getByText('115 kcal', { exact: true })).toBeVisible();
+  await catalogSearch.fill('7702007086553');
   await expect(tosh).toBeVisible();
   await tosh.click();
-  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('30');
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('25');
   await selector.getByRole('button', { name: /Supermercado/i }).click();
 
   const samples = [
     ['7702129045490', 'Yogur entero de melocotón Colanta (vaso de 150 g)', '127 kcal · P 4.4 g · C 18 g · G 4.1 g'],
-    ['7701101362150', 'Empanadas de cóctel Zenú (300 g)', '65 kcal · P 1.1 g · C 13 g · G 1.3 g'],
-    ['7702024515692', 'Milo Activ-Go Nestlé preparado con leche descremada (bolsa de 440 g)', '147 kcal · P 8.9 g · C 26 g · G 1.1 g'],
+    ['7701101359419', 'Lasaña boloñesa de res Zenú (320 g)', '498 kcal · P 32 g · C 48 g · G 20 g'],
+    ['7702024086185', 'Galletas Mini Cocosette Nestlé (16 × 25 g)', '124 kcal · P 1 g · C 17 g · G 5.8 g'],
     ['7702001100743', 'Bon Yurt Choco Krispis Alpina (4 × 169 g)', '198 kcal · P 5.1 g · C 35 g · G 3.9 g'],
     ['7700304666638', 'Leche deslactosada Latti (caja de 900 ml)', '89 kcal · P 6.2 g · C 9.1 g · G 3.1 g'],
-    ['7702025145102', 'Galletas de avena con manzana y maní Tosh (180 g)', '147 kcal · P 2.4 g · C 20 g · G 6.9 g'],
+    ['7702007086553', 'Barras de cereal Tosh con crema de maní (6 × 25 g)', '115 kcal · P 5.5 g · C 11 g · G 6.3 g'],
   ];
   for (const [code, name, macros] of samples) {
     await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
