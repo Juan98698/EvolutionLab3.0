@@ -74,4 +74,19 @@ describe('Catálogo de etiquetas verificadas', () => {
       caloriasBase: kcal, proteinaBase: protein, carbohidratosBase: carbs, grasaBase: fat,
     });
   });
+
+  it.each([
+    ['7700304263141', 'ml', 200, 123, 5, 21, 2.1],
+    ['7700304034857', 'gr', 150, 123, 4.7, 20, 2.7],
+    ['7700304405930', 'gr', 38, 100, 8.1, 2.6, 6.4],
+    ['7700304159482', 'gr', 30, 88, 5.9, 1.5, 6.5],
+    ['7702001043934', 'gr', 150, 117, 3.9, 18, 3.3],
+    ['7702001044115', 'gr', 200, 162, 5, 26, 4.2],
+  ])('conserva la unidad, la porción y los macros declarados en el envase %s', async (code, unit, serving, kcal, protein, carbs, fat) => {
+    const { food } = await findFoodByBarcode(code, [], false);
+    expect(food).toMatchObject({
+      codigoBarras: normalizeFoodBarcode(code), unidad: unit, cantidadBase: serving, cantidadPorcion: serving,
+      caloriasBase: kcal, proteinaBase: protein, carbohidratosBase: carbs, grasaBase: fat,
+    });
+  });
 });

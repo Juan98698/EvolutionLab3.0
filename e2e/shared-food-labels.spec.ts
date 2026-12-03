@@ -426,8 +426,8 @@ test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de lo
     ['7702129045490', 'Yogur entero de melocotón Colanta (vaso de 150 g)', '127 kcal · P 4.4 g · C 18 g · G 4.1 g'],
     ['7701101359419', 'Lasaña boloñesa de res Zenú (320 g)', '498 kcal · P 32 g · C 48 g · G 20 g'],
     ['7702024086185', 'Galletas Mini Cocosette Nestlé (16 × 25 g)', '124 kcal · P 1 g · C 17 g · G 5.8 g'],
-    ['7702001100743', 'Bon Yurt Choco Krispis Alpina (4 × 169 g)', '198 kcal · P 5.1 g · C 35 g · G 3.9 g'],
-    ['7700304666638', 'Leche deslactosada Latti (caja de 900 ml)', '89 kcal · P 6.2 g · C 9.1 g · G 3.1 g'],
+    ['7702001163205', 'Avena original Alpina (botella de 280 g)', '138 kcal · P 4 g · C 22 g · G 3.8 g'],
+    ['7700304263141', 'Bebida láctea fermentada de fresa Latti (bolsa de 200 ml)', '123 kcal · P 5 g · C 21 g · G 2.1 g'],
     ['7702007086553', 'Barras de cereal Tosh con crema de maní (6 × 25 g)', '115 kcal · P 5.5 g · C 11 g · G 6.3 g'],
   ];
   for (const [code, name, macros] of samples) {
