@@ -413,22 +413,22 @@ test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de lo
   await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
   const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
   const catalogSearch = selector.getByRole('textbox', { name: 'Buscar por nombre, marca o código de barras' });
-  const tosh = selector.getByRole('button', { name: /Galletas wafer de kiwi Tosh Zero/ });
-  await catalogSearch.fill('Tosh kiwi');
-  await expect(tosh.getByText('117 kcal', { exact: true })).toBeVisible();
-  await catalogSearch.fill('7702025140916');
+  const tosh = selector.getByRole('button', { name: /Galletas de avena con manzana y maní Tosh/ });
+  await catalogSearch.fill('Tosh manzana mani');
+  await expect(tosh.getByText('147 kcal', { exact: true })).toBeVisible();
+  await catalogSearch.fill('7702025145102');
   await expect(tosh).toBeVisible();
   await tosh.click();
-  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('27');
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('30');
   await selector.getByRole('button', { name: /Supermercado/i }).click();
 
   const samples = [
-    ['7702129020350', 'Queso mozzarella Colanta (250 g)', '90 kcal · P 8.6 g · C 0.3 g · G 6 g'],
-    ['7701101246894', 'Salchichón Cerveroni Zenú (900 g)', '118 kcal · P 6.1 g · C 4.3 g · G 8.6 g'],
-    ['7613033985584', 'Nestum 5 cereales Nestlé (200 g)', '100 kcal · P 2 g · C 21 g · G 1 g'],
-    ['7702001163939', 'Yogur griego Alpina con fresa (vaso de 150 g)', '131 kcal · P 11 g · C 13 g · G 4.1 g'],
-    ['7700304579181', 'Queso mozzarella tajado Latti (250 g)', '99 kcal · P 8 g · C 1.2 g · G 6.9 g'],
-    ['7702025140916', 'Galletas wafer de kiwi Tosh Zero (162 g)', '117 kcal · P 1.4 g · C 19 g · G 5.7 g'],
+    ['7702129045490', 'Yogur entero de melocotón Colanta (vaso de 150 g)', '127 kcal · P 4.4 g · C 18 g · G 4.1 g'],
+    ['7701101362150', 'Empanadas de cóctel Zenú (300 g)', '65 kcal · P 1.1 g · C 13 g · G 1.3 g'],
+    ['7702024515692', 'Milo Activ-Go Nestlé preparado con leche descremada (bolsa de 440 g)', '147 kcal · P 8.9 g · C 26 g · G 1.1 g'],
+    ['7702001100743', 'Bon Yurt Choco Krispis Alpina (4 × 169 g)', '198 kcal · P 5.1 g · C 35 g · G 3.9 g'],
+    ['7700304666638', 'Leche deslactosada Latti (caja de 900 ml)', '89 kcal · P 6.2 g · C 9.1 g · G 3.1 g'],
+    ['7702025145102', 'Galletas de avena con manzana y maní Tosh (180 g)', '147 kcal · P 2.4 g · C 20 g · G 6.9 g'],
   ];
   for (const [code, name, macros] of samples) {
     await selector.getByRole('button', { name: 'Escanear código de barras' }).click();

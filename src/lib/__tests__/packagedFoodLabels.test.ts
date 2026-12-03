@@ -46,4 +46,17 @@ describe('Catálogo de etiquetas verificadas', () => {
     expect(sachet.food).toMatchObject({ cantidadPorcion: 25, carbohidratosBase: 9.9, grasaBase: 7 });
     expect(bag.food).toMatchObject({ cantidadPorcion: 25, carbohidratosBase: 10, grasaBase: 6.9 });
   });
+
+  it.each([
+    ['7700304822867', 94, 6, 9.5, 3.5],
+    ['7700304666638', 89, 6.2, 9.1, 3.1],
+    ['7700304315994', 118, 6.6, 8.5, 6.4],
+    ['7700304163984', 118, 6, 9.7, 6.2],
+  ])('mantiene la porción y los macros propios del envase de leche Latti %s', async (code, kcal, protein, carbs, fat) => {
+    const { food } = await findFoodByBarcode(code, [], false);
+    expect(food).toMatchObject({
+      unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+      caloriasBase: kcal, proteinaBase: protein, carbohidratosBase: carbs, grasaBase: fat,
+    });
+  });
 });
