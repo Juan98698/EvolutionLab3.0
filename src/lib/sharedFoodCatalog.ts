@@ -1,4 +1,5 @@
 import { normalizeFoodBarcode } from './foodBarcode';
+import { PACKAGED_FOOD_LABELS } from '../data/packagedFoodLabels';
 import type { SharedFoodLabel } from './nutritionLabel';
 import { lookupOpenFoodFactsBarcode, normalizeFoodSearchText } from './openFoodFacts';
 import { readFoodScoopCount } from './foodScoopPortion';
@@ -9,6 +10,21 @@ const selections = 'codigo_barras, nombre, marca, grupo, unidad, cantidad_base, 
 const selectionsWithPortion = `${selections}, porcion_cucharas`;
 const fullSelections = `${selectionsWithPortion}, cantidad_porcion`;
 const table = 'alimentos_compartidos';
+
+const packagedFoods = new Map<string, FoodItem>();
+for (const label of PACKAGED_FOOD_LABELS) {
+  const code = normalizeFoodBarcode(label.codigoBarras);
+  if (code) packagedFoods.set(code, { ...label, id: `label_${code}`, codigoBarras: code });
+}
+
+export function searchPackagedFoods(term: string): FoodItem[] {
+  const tokens = normalizeFoodSearchText(term).match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (!tokens.length) return [];
+  return [...packagedFoods.values()].filter(food => {
+    const label = normalizeFoodSearchText(`${food.nombre} ${food.marca}`);
+    return tokens.every(token => label.includes(token));
+  });
+}
 
 export function toSharedFood(row: SharedFoodLabel): FoodItem {
   const brand = row.marca;
@@ -65,11 +81,13 @@ export async function searchSharedFoods(term: string): Promise<FoodItem[]> {
   return (data ?? []).map(toSharedFood);
 }
 
-export async function findFoodByBarcode(barcode: string, library: FoodItem[] = []) {
+export async function findFoodByBarcode(barcode: string, library: FoodItem[] = [], includeShared = true) {
   const code = normalizeFoodBarcode(barcode);
   const local = code ? library.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === code && hasBarcodeMacros(food)) : undefined;
   if (local && hasBarcodeNutrition(local)) return { identity: null, food: local, lookupFailed: false };
-  const [official, shared] = await Promise.allSettled([lookupOpenFoodFactsBarcode(barcode), searchSharedFoods(barcode)]);
+  const label = code ? packagedFoods.get(code) : undefined;
+  if (label && hasBarcodeNutrition(label)) return { identity: null, food: label, lookupFailed: false };
+  const [official, shared] = await Promise.allSettled([lookupOpenFoodFactsBarcode(barcode), includeShared ? searchSharedFoods(barcode) : []]);
   const identity = official.status === 'fulfilled' ? official.value : null;
   const existing = shared.status === 'fulfilled' ? shared.value[0] : undefined;
   const choices = [existing, identity?.food, local].filter((food): food is FoodItem => food !== undefined);

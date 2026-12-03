@@ -39,6 +39,26 @@ describe('Supermarket Search (FoodSelectorModal)', () => {
     vi.useRealTimers();
   });
 
+  it('permite a un atleta consultar y agregar una etiqueta verificada por código', async () => {
+    vi.useRealTimers();
+    render(
+      <FoodSelectorModal isOpen onClose={onCloseMock} mealName="Desayuno" onAddFood={onAddFoodMock} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Supermercado/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Escanear código de barras' }));
+    fireEvent.change(await screen.findByLabelText('Código de barras del empaque'), { target: { value: '7700304935079' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar producto' }));
+    expect(await screen.findByRole('heading', { name: 'Leche súper cremosa Latti (900 ml)' })).toBeVisible();
+    expect(screen.getByText('130 kcal · P 7.5 g · C 8.7 g · G 7.2 g')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Usar producto' }));
+    expect(screen.getByLabelText('Cantidad a agregar')).toHaveValue(200);
+    fireEvent.click(screen.getByRole('button', { name: /Agregar a/i }));
+    expect(onAddFoodMock).toHaveBeenCalledWith(expect.objectContaining({
+      cantidad: 200, calorias: 130, proteina: 7.5, carbohidratos: 8.7, grasa: 7.2,
+    }));
+  });
+
   it('debe renderizar el contenedor responsive y el botón Buscar en la pestaña Supermercado', async () => {
     render(
       <FoodSelectorModal

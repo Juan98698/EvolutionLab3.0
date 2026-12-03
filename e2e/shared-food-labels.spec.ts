@@ -16,12 +16,8 @@ function barcodeBars(code: string) {
   return '101' + leading + '01010' + trailing + '101';
 }
 
-test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por código', async ({ page }, testInfo) => {
-  test.setTimeout(90_000);
-  const useCamera = testInfo.project.name === 'chromium';
-  await page.addInitScript(({ useCamera, bars }) => {
-    localStorage.setItem('e2e:shared-food-labels', '1');
-    if (!useCamera) return;
+async function mockBarcodeCamera(page: Page, code: string) {
+  await page.addInitScript(bars => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
       const canvas = document.createElement('canvas');
       canvas.width = 640;
@@ -38,7 +34,14 @@ test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por có
       }, 100);
       return stream;
     } });
-  }, { useCamera, bars: barcodeBars(barcode) });
+  }, barcodeBars(code));
+}
+
+test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por código', async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  const useCamera = testInfo.project.name === 'chromium';
+  await page.addInitScript(() => localStorage.setItem('e2e:shared-food-labels', '1'));
+  if (useCamera) await mockBarcodeCamera(page, barcode);
   await page.route('**/api/food-search?*', route => {
     const query = new URL(route.request().url()).searchParams;
     return route.fulfill({ json: query.has('barcode')
@@ -363,9 +366,83 @@ test('La preparación guardada se reabre y permite añadir una cuchara desde otr
   } finally { await otherSession.close(); }
 });
 
-test('La consulta de una bebida incompleta conserva su identidad y guarda la porción revisada', async ({ page }) => {
+test('Vive 100 muestra los macros del envase al escanear aunque el catálogo solo entregue el nombre', async ({ page }, testInfo) => {
   const code = '7702354960315';
-  const product = { code, product_name: 'VIVE 100%', brands: 'Vive 100' };
+  const product = { code, product_name: 'VIVE 100%', product_name_es: 'VIVE 100%', brands: 'Vive 100' };
+  const useCamera = testInfo.project.name === 'chromium';
+  if (useCamera) await mockBarcodeCamera(page, code);
+  await page.route('**/api/food-search?*', route => route.fulfill({ json: { product } }));
+  await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => route.fulfill({ json: [] }));
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
+  if (useCamera) {
+    await selector.getByRole('button', { name: 'Activar cámara' }).click();
+  } else {
+    await selector.getByLabel('Código de barras del empaque').fill(code);
+    await selector.getByRole('button', { name: 'Consultar producto' }).click();
+  }
+  await expect(selector.getByRole('heading', { name: product.product_name, exact: true })).toBeInViewport({ timeout: 15_000 });
+  await expect(selector.getByText('Etiqueta del envase · Proteína no significativa')).toBeVisible();
+  await expect(selector.getByText('Por 100 ml', { exact: true })).toBeVisible();
+  await expect(selector.getByText('20 kcal · P 0 g · C 5 g · G 0 g', { exact: true })).toBeVisible();
+  await expect(selector.getByText('Porción del envase (240 ml)', { exact: true })).toBeVisible();
+  await expect(selector.getByText('48 kcal · P 0 g · C 12 g · G 0 g', { exact: true })).toBeVisible();
+  await selector.getByRole('button', { name: 'Usar producto' }).click();
+  await selector.getByRole('button', { name: 'Porción del envase (240 ml)' }).click();
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('240');
+  await selector.getByRole('button', { name: /Agregar a/i }).click();
+  const added = planner.locator('.nutrition-food-item-row').filter({ hasText: product.product_name });
+  for (const macro of ['48 kcal', 'P: 0g', 'C: 12g', 'G: 0g']) await expect(added.getByText(macro, { exact: true })).toBeVisible();
+});
+
+test('Las etiquetas verificadas de las cinco marcas funcionan sin respuesta de los catálogos remotos', async ({ page }) => {
+  await page.route('**/api/food-search?*', route => route.fulfill({ status: 503, json: {} }));
+  await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+
+  const samples = [
+    ['7702129005173', 'Leche en polvo entera Colanta (bolsa de 200 g)', '128 kcal · P 6.4 g · C 10 g · G 6.9 g'],
+    ['7701101270332', 'Mortadela de pollo Zenú (450 g)', '66 kcal · P 4.6 g · C 3.1 g · G 4 g'],
+    ['7702024059561', 'Milo Activ-Go Nestlé (caja de 180 ml)', '130 kcal · P 5.8 g · C 20 g · G 3.3 g'],
+    ['7702001163878', 'Yogur griego natural Alpina (vaso de 150 g)', '116 kcal · P 12 g · C 6.8 g · G 4.4 g'],
+    ['7700304935079', 'Leche súper cremosa Latti (900 ml)', '130 kcal · P 7.5 g · C 8.7 g · G 7.2 g'],
+  ];
+  for (const [code, name, macros] of samples) {
+    await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
+    await selector.getByLabel('Código de barras del empaque').fill(code);
+    await selector.getByRole('button', { name: 'Consultar producto' }).click();
+    await expect(selector.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(selector.getByText(macros, { exact: true })).toBeVisible();
+    await expect(selector.getByRole('button', { name: 'Usar producto' })).toBeEnabled();
+    await selector.getByRole('button', { name: 'Volver a Supermercado' }).click();
+  }
+
+  await selector.getByRole('textbox', { name: 'Buscar producto en supermercado' }).fill('Colanta');
+  await selector.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await selector.getByText('Leche en polvo entera Colanta (bolsa de 200 g)', { exact: true }).click();
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('25');
+  await selector.getByRole('button', { name: /Agregar a/i }).click();
+  const row = planner.locator('.nutrition-food-item-row').filter({ hasText: 'Leche en polvo entera Colanta (bolsa de 200 g)' });
+  await expect(row.getByText('128 kcal', { exact: true })).toBeVisible();
+});
+
+test('La consulta de una bebida incompleta conserva su identidad y guarda la porción revisada', async ({ page }) => {
+  const code = '7701101359433';
+  const product = { code, product_name: 'Producto sin tabla', brands: 'Marca de prueba' };
   const shared: Record<string, unknown>[] = [];
   await page.addInitScript(() => localStorage.setItem('e2e:shared-food-labels', '1'));
   await page.route('**/api/food-search?*', route => route.fulfill({ json: { product } }));

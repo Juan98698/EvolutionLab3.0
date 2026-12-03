@@ -15,6 +15,7 @@ interface SharedFoodCaptureProps {
   initialFood?: FoodItem;
   initialIdentity?: BarcodeFoodLookup | null;
   library: FoodItem[];
+  sharedCatalog: boolean;
   onBack: () => void;
   onSelect: (food: FoodItem) => void;
   onSave: (food: FoodItem, update?: boolean) => Promise<void>;
@@ -37,7 +38,7 @@ function labelDraft(food?: FoodItem, identity?: BarcodeFoodLookup | null): Label
     ...(identity?.unidad === 'ml' && { grupo: 'Bebidas y Varios' }), ...identity?.nutrition };
 }
 
-export default function SharedFoodCapture({ initialBarcode, initialMode, initialFood, initialIdentity, library, onBack, onSelect, onSave, savingToLibrary }: SharedFoodCaptureProps) {
+export default function SharedFoodCapture({ initialBarcode, initialMode, initialFood, initialIdentity, library, sharedCatalog, onBack, onSelect, onSave, savingToLibrary }: SharedFoodCaptureProps) {
   const [step, setStep] = useState<Step>(initialMode === 'label' ? { name: 'label' } : { name: 'barcode' });
   const [code, setCode] = useState(normalizeFoodBarcode(initialBarcode) ? initialBarcode : '');
   const [draft, setDraft] = useState<LabelDraft>(() => labelDraft(initialFood, initialIdentity));
@@ -112,7 +113,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     setChecking(true);
     setError('');
     try {
-      const match = await findFoodByBarcode(input, library);
+      const match = await findFoodByBarcode(input, library, sharedCatalog);
       if (!active.current) return;
       if (match.food && hasBarcodeMacros(match.food)) setStep({ name: 'product', food: match.food });
       else if (match.identity) setStep({ name: 'incomplete', identity: match.identity, lookupFailed: match.lookupFailed });
@@ -144,7 +145,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     changeCode(input);
     setChecking(true);
     try {
-      const { identity, food, lookupFailed } = await findFoodByBarcode(input, library);
+      const { identity, food, lookupFailed } = await findFoodByBarcode(input, library, sharedCatalog);
       if (!active.current) return;
       if (!identity && !food) {
         setError(lookupFailed ? 'No se pudo consultar este código. Puedes completar la ficha con el envase.'
@@ -304,7 +305,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (step.name !== 'label' || !photo || !canSave || saving) return;
+    if (!sharedCatalog || step.name !== 'label' || !photo || !canSave || saving) return;
     setError('');
     setSaving(true);
     try {
@@ -447,7 +448,9 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
             onChange={event => setReviewed(event.target.checked)} />Revisé los valores y la porción de la etiqueta.</label>
         </fieldset>
         <div className="shared-food-actions shared-food-result-actions">
-          <button type="submit" className="btn btn-primary" disabled={!photo || !canSave || saving || savingToLibrary}>{saving ? 'Guardando…' : 'Guardar ficha compartida'}</button>
+          {sharedCatalog && <button type="submit" className="btn btn-primary" disabled={!photo || !canSave || saving || savingToLibrary}>
+            {saving ? 'Guardando…' : 'Guardar ficha compartida'}
+          </button>}
           <button type="button" className="btn btn-ghost" disabled={!canSave || saving || savingToLibrary} onClick={() => void saveReviewedToLibrary()}>
             {savingToLibrary ? 'Guardando…' : 'Guardar en mi biblioteca'}
           </button>

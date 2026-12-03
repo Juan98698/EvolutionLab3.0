@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { FOOD_CATEGORIES, type FoodItem, type FoodGroup, type MealFoodItem } from '../../types/nutrition.types';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
-import { findFoodByBarcode, hasBarcodeNutrition, mergeSupermarketFoods, searchSharedFoods } from '../../lib/sharedFoodCatalog';
+import { findFoodByBarcode, hasBarcodeNutrition, mergeSupermarketFoods, searchPackagedFoods, searchSharedFoods } from '../../lib/sharedFoodCatalog';
 import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
@@ -231,17 +231,17 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       let items: FoodItem[];
       let failed = false;
       let identity: BarcodeFoodLookup | null = null;
-      if (sharedCatalog && normalizeFoodBarcode(term)) {
-        const match = await findFoodByBarcode(term, customCatalog);
+      if (normalizeFoodBarcode(term)) {
+        const match = await findFoodByBarcode(term, customCatalog, sharedCatalog);
         items = match.food ? [match.food] : [];
         failed = match.lookupFailed;
         identity = match.identity;
-      } else if (sharedCatalog) {
-        const [official, shared] = await Promise.allSettled([searchOpenFoodFacts(term), searchSharedFoods(term)]);
-        items = mergeSupermarketFoods(official.status === 'fulfilled' ? official.value : [], shared.status === 'fulfilled' ? shared.value : []);
-        failed = official.status === 'rejected';
       } else {
-        items = await searchOpenFoodFacts(term);
+        const [official, shared] = await Promise.allSettled([searchOpenFoodFacts(term), sharedCatalog ? searchSharedFoods(term) : []]);
+        const packaged = searchPackagedFoods(term);
+        items = mergeSupermarketFoods(official.status === 'fulfilled' ? official.value : [],
+          [...packaged, ...(shared.status === 'fulfilled' ? shared.value : [])]);
+        failed = official.status === 'rejected';
       }
       // Evitar condiciones de carrera: si mientras se esperaba respuesta se lanzó otra búsqueda, descartar
       if (currentSearchId === activeSearchIdRef.current) {
@@ -264,7 +264,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   // Debounce automático al escribir (requiere mínimo 3 caracteres para no disparar búsquedas de 2 letras como "To")
   useEffect(() => {
-    if (!isOpen || activeSourceTab !== 'openfoodfacts' || showSharedCapture) return;
+    if (!isOpen || activeSourceTab !== 'openfoodfacts' || showSharedCapture || hasSearchedOff) return;
     const term = offQuery.trim();
     if (term.length < 3) return;
 
@@ -277,7 +277,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         clearTimeout(offDebounceRef.current);
       }
     };
-  }, [offQuery, activeSourceTab, handleSearchOff, isOpen, showSharedCapture]);
+  }, [offQuery, activeSourceTab, handleSearchOff, hasSearchedOff, isOpen, showSharedCapture]);
 
   const resetCustomForm = (food: FoodItem | null = null, name = '') => {
     setCustomSourceFood(food);
@@ -824,10 +824,13 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 initialFood={captureMode === 'label' ? recognizedFood : undefined}
                 initialIdentity={captureMode === 'label' && barcodeQuery ? offIdentity : undefined}
                 library={customCatalog}
+                sharedCatalog={sharedCatalog}
                 onBack={() => setCaptureMode(null)}
                 onSelect={food => {
                   setCaptureMode(null);
                   updateOffQuery(food.codigoBarras || food.nombre);
+                  setOffResults([food]);
+                  setHasSearchedOff(true);
                   handleSelectFood(food);
                 }}
                 onSave={saveRecognizedFood}
@@ -837,9 +840,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
           )}
           {activeSourceTab === 'openfoodfacts' && !showSharedCapture && (
             <div>
-              <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)', margin: '0 0 12px' }}>
-                {sharedCatalog ? 'Busca por producto, marca o código de barras.' : 'Busca por producto o marca. Se muestran fichas de Open Food Facts con calorías y los tres macros.'}
-              </p>
+              <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)', margin: '0 0 12px' }}>Busca por producto, marca o código de barras.</p>
               <div className="food-selector-supermarket-search-row">
                 <div className="food-selector-supermarket-input-wrapper">
                   <input
@@ -879,15 +880,15 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 </button>
               </div>
 
-              {sharedCatalog && <div className="food-selector-market-actions">
+              <div className="food-selector-market-actions">
                 <button type="button" className="food-selector-label-entry" onClick={() => {
                   setSelectedFood(null);
                   setCaptureMode('barcode');
                 }}>Escanear código de barras</button>
-                {!partialBarcode && <button type="button" className="food-selector-label-entry" onClick={() => setCaptureMode('label')}>
+                {sharedCatalog && !partialBarcode && <button type="button" className="food-selector-label-entry" onClick={() => setCaptureMode('label')}>
                   Fotografiar tabla nutricional
                 </button>}
-              </div>}
+              </div>
 
               {/* Estado: Buscando */}
               {searchingOff && (

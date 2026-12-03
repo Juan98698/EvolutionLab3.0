@@ -1,0 +1,256 @@
+import type { FoodItem } from '../types/nutrition.types';
+
+type PackagedFoodLabel = Omit<FoodItem, 'id'> & {
+  codigoBarras: string;
+  cantidadPorcion: number;
+  marca: string;
+  fuente: string;
+  labelSource?: string;
+  barcodeSource?: string;
+};
+
+const colantaBarcodes = 'https://colanta.com/sabe-mas/wp-content/uploads/T%C3%89RMINOS-Y-CONDICIONES-Aniversario-Colanta-2023.pdf';
+const colantaPowder = {
+  marca: 'Colanta', grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 25, cantidadPorcion: 25,
+  caloriasBase: 128, proteinaBase: 6.4, carbohidratosBase: 10, grasaBase: 6.9,
+  fuente: 'Etiqueta del fabricante · 3 cucharadas (25 g)', barcodeSource: colantaBarcodes,
+} as const;
+
+// Keep each GTIN attached to the printed values for its own presentation. Sources are for auditing the transcription.
+export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
+  {
+    codigoBarras: '7702129005227', nombre: 'Leche en polvo entera Colanta (sobre de 25 g)', ...colantaPowder,
+    carbohidratosBase: 9.9, grasaBase: 7,
+    labelSource: 'https://colanta.com/wp-content/uploads/Leche-en-polvo-entera-25-g-tabla-1.png',
+  },
+  {
+    codigoBarras: '7702129005173', nombre: 'Leche en polvo entera Colanta (bolsa de 200 g)', ...colantaPowder,
+    labelSource: 'https://colanta.com/wp-content/uploads/Leche-en-polvo-entera-200-g-tabla-1252-x-687-px-1-scaled.jpg',
+  },
+  {
+    codigoBarras: '7702129005319', nombre: 'Leche en polvo entera Colanta (bolsa de 380 g)', ...colantaPowder,
+    labelSource: 'https://colanta.com/wp-content/uploads/Leche-en-polvo-entera-380-g-tabla-1252-x-687-px-1-1-scaled.jpg',
+  },
+  {
+    codigoBarras: '7702129005326', nombre: 'Leche en polvo entera Colanta (bolsa de 900 g)', ...colantaPowder,
+    labelSource: 'https://colanta.com/wp-content/uploads/Leche-en-polvo-entera-900-g-tabla-1252-x-687-px-1-scaled.jpg',
+  },
+  {
+    codigoBarras: '7702129004572', nombre: 'Leche en polvo descremada Slight Colanta (380 g)', marca: 'Colanta',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 25, cantidadPorcion: 25,
+    caloriasBase: 88, proteinaBase: 9.1, carbohidratosBase: 13, grasaBase: 0,
+    fuente: 'Etiqueta del fabricante · 4 cucharadas (25 g)', barcodeSource: colantaBarcodes,
+    labelSource: 'https://colanta.com/wp-content/uploads/LECHE-EN-POLVO-SLIGHT-380-G-tabla-1252-x-687-px-1.jpg',
+  },
+  {
+    codigoBarras: '7702129014250', nombre: 'Quesito Colanta al vacío (200 g)', marca: 'Colanta',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 30, cantidadPorcion: 30,
+    caloriasBase: 83, proteinaBase: 5.3, carbohidratosBase: 0, grasaBase: 6.9,
+    fuente: 'Etiqueta del fabricante · 1 tajada (30 g)', barcodeSource: colantaBarcodes,
+    labelSource: 'https://colanta.com/wp-content/uploads/Quesito-Colanta-al-vacio-x200g.-Tabla-1252-x-687-1-scaled.jpg',
+  },
+  {
+    codigoBarras: '7702129010511', nombre: 'Leche sabor fresa Frescolanta (caja de 200 ml)', marca: 'Colanta',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+    caloriasBase: 162, proteinaBase: 6.7, carbohidratosBase: 20, grasaBase: 6.1,
+    fuente: 'Etiqueta del fabricante', barcodeSource: colantaBarcodes,
+    labelSource: 'https://colanta.com/wp-content/uploads/Frescolan-Fresa-200-mL-TABLA-1252-x-687-1.jpg',
+  },
+  {
+    codigoBarras: '7702129010092', nombre: 'Leche sabor fresa Frescolanta (bolsa de 200 ml)', marca: 'Colanta',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+    caloriasBase: 162, proteinaBase: 6.7, carbohidratosBase: 20, grasaBase: 6.1,
+    fuente: 'Etiqueta del fabricante', barcodeSource: colantaBarcodes,
+    labelSource: 'https://colanta.com/wp-content/uploads/PRODUCTO-TABLA-1252-x-687.jpg',
+  },
+  {
+    codigoBarras: '7702129010504', nombre: 'Leche sabor chocolate Frescolanta (caja de 200 ml)', marca: 'Colanta',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+    caloriasBase: 174, proteinaBase: 7.2, carbohidratosBase: 21, grasaBase: 6.8,
+    fuente: 'Etiqueta del fabricante', barcodeSource: colantaBarcodes,
+    labelSource: 'https://colanta.com/wp-content/uploads/Caja-chocolate-200-mL-TABLA-1252-x-687-1.jpg',
+  },
+  {
+    codigoBarras: '7702129010085', nombre: 'Leche sabor chocolate Frescolanta (bolsa de 200 ml)', marca: 'Colanta',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+    caloriasBase: 174, proteinaBase: 7.2, carbohidratosBase: 21, grasaBase: 6.8,
+    fuente: 'Etiqueta del fabricante', barcodeSource: colantaBarcodes,
+    labelSource: 'https://colanta.com/wp-content/uploads/Chocolate-200-mL-TABLA-1252-x-687-1.jpg',
+  },
+  {
+    codigoBarras: '7700304582914', nombre: 'Queso crema Latti (200 g)', marca: 'Latti',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 15, cantidadPorcion: 15,
+    caloriasBase: 32, proteinaBase: 0.4, carbohidratosBase: 1.4, grasaBase: 2.8,
+    fuente: 'Etiqueta del envase · D1', labelSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/199489',
+    barcodeSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/199487',
+  },
+  {
+    codigoBarras: '7700304670031', nombre: 'Leche descremada deslactosada Latti (900 ml)', marca: 'Latti',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+    caloriasBase: 68, proteinaBase: 6.2, carbohidratosBase: 10, grasaBase: 0.4,
+    fuente: 'Etiqueta del envase · D1', labelSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/207642',
+    barcodeSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/207641',
+  },
+  {
+    codigoBarras: '7700304795437', nombre: 'Kumis clásico Latti (6 × 200 ml)', marca: 'Latti',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 150, cantidadPorcion: 150,
+    caloriasBase: 99, proteinaBase: 4.5, carbohidratosBase: 15, grasaBase: 2.3,
+    fuente: 'Etiqueta del envase · D1', labelSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/199755',
+  },
+  {
+    codigoBarras: '7700304935079', nombre: 'Leche súper cremosa Latti (900 ml)', marca: 'Latti',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+    caloriasBase: 130, proteinaBase: 7.5, carbohidratosBase: 8.7, grasaBase: 7.2,
+    fuente: 'Etiqueta del envase · D1', labelSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/207590',
+    barcodeSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/207589',
+  },
+  {
+    codigoBarras: '7700304667468', nombre: 'Crema de leche Latti (200 g)', marca: 'Latti',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 15, cantidadPorcion: 15,
+    caloriasBase: 29, proteinaBase: 0.3, carbohidratosBase: 0.8, grasaBase: 2.7,
+    fuente: 'Etiqueta del envase · D1', labelSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/208423',
+  },
+  {
+    codigoBarras: '7701101241042', nombre: 'Jamoneta Zenú (180 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 50, cantidadPorcion: 50,
+    caloriasBase: 89, proteinaBase: 7.2, carbohidratosBase: 3.2, grasaBase: 5.4,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/159211',
+    barcodeSource: 'https://www.mercacentro.com/jamoneta-zenu-180-g/p',
+  },
+  {
+    codigoBarras: '7701101361535', nombre: 'Palitos con salchicha Zenú (540 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 54, cantidadPorcion: 54,
+    caloriasBase: 185, proteinaBase: 4.1, carbohidratosBase: 15, grasaBase: 12,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/163097',
+    barcodeSource: 'https://www.mercacentro.com/palitos-zenu-salchicha-x-540-g/p',
+  },
+  {
+    codigoBarras: '7701101270332', nombre: 'Mortadela de pollo Zenú (450 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 36, cantidadPorcion: 36,
+    caloriasBase: 66, proteinaBase: 4.6, carbohidratosBase: 3.1, grasaBase: 4,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/166117',
+    barcodeSource: 'https://www.mercacentro.com/mortadela-zenu-pollo-x-450-g/p',
+  },
+  {
+    codigoBarras: '7701101247266', nombre: 'Salchicha Ranchera Zenú (480 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 34, cantidadPorcion: 34,
+    caloriasBase: 84, proteinaBase: 5.3, carbohidratosBase: 0.8, grasaBase: 6.7,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/166295',
+    barcodeSource: 'https://www.mercacentro.com/salchicha-ranchera-zenu-x-480-g/p',
+  },
+  {
+    codigoBarras: '7701101261088', nombre: 'Salchicha tradicional Zenú (450 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 50, cantidadPorcion: 50,
+    caloriasBase: 122, proteinaBase: 6.8, carbohidratosBase: 2.7, grasaBase: 9.4,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/165759',
+    barcodeSource: 'https://www.mercacentro.com/salchicha-zenu-x-450-g/p',
+  },
+  {
+    codigoBarras: '7702024059561', nombre: 'Milo Activ-Go Nestlé (caja de 180 ml)', marca: 'Nestlé',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 180, cantidadPorcion: 180,
+    caloriasBase: 130, proteinaBase: 5.8, carbohidratosBase: 20, grasaBase: 3.3,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/160284',
+    barcodeSource: 'https://www.mercacentro.com/milo-actigen-rtd-tetra-180-ml/p',
+  },
+  {
+    codigoBarras: '7702001084999', nombre: 'Avena Finesse Alpina (vaso de 250 g)', marca: 'Alpina',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 250, cantidadPorcion: 250,
+    caloriasBase: 103, proteinaBase: 7.3, carbohidratosBase: 16, grasaBase: 1,
+    fuente: 'Etiqueta del fabricante', labelSource: 'https://alpina.com/avena-finesse-vaso-250-g',
+  },
+  {
+    codigoBarras: '7702001086023', nombre: 'Bon Yurt Zucaritas Alpina (vaso de 170 g)', marca: 'Alpina',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 170, cantidadPorcion: 170,
+    caloriasBase: 224, proteinaBase: 4.9, carbohidratosBase: 43, grasaBase: 3.9,
+    fuente: 'Etiqueta del fabricante', labelSource: 'https://alpina.com/bon-yurt-zucaritas-170-g',
+  },
+  {
+    codigoBarras: '7702001163878', nombre: 'Yogur griego natural Alpina (vaso de 150 g)', marca: 'Alpina',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 150, cantidadPorcion: 150,
+    caloriasBase: 116, proteinaBase: 12, carbohidratosBase: 6.8, grasaBase: 4.4,
+    fuente: 'Etiqueta del fabricante', labelSource: 'https://alpina.com/yogurt-griego-natural-150-g',
+  },
+  {
+    codigoBarras: '7702001163892', nombre: 'Yogur griego natural Alpina (envase de 1.000 g)', marca: 'Alpina',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 150, cantidadPorcion: 150,
+    caloriasBase: 116, proteinaBase: 12, carbohidratosBase: 6.8, grasaBase: 4.4,
+    fuente: 'Etiqueta del fabricante', labelSource: 'https://alpina.com/yogurt-griego-natural-1000-g',
+  },
+  {
+    codigoBarras: '7702024341338', nombre: 'Leche condensada La Lechera Nestlé (90 g)', marca: 'Nestlé',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 20, cantidadPorcion: 20,
+    caloriasBase: 62, proteinaBase: 1.5, carbohidratosBase: 11, grasaBase: 1.3,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/166577',
+    barcodeSource: 'https://www.mercacentro.com/leche-condensada-la-lechera-x-90-g-doy-pack/p',
+  },
+  {
+    codigoBarras: '7702024964124', nombre: 'Leche condensada La Lechera Nestlé (600 g)', marca: 'Nestlé',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 20, cantidadPorcion: 20,
+    caloriasBase: 62, proteinaBase: 1.5, carbohidratosBase: 11, grasaBase: 1.3,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/166724',
+    barcodeSource: 'https://www.mercacentro.com/leche-condensada-la-lechera-doy-pack-x-600g/p',
+  },
+  {
+    codigoBarras: '7702024033868', nombre: 'Crema de leche Nestlé (90 g)', marca: 'Nestlé',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 15, cantidadPorcion: 15,
+    caloriasBase: 37, proteinaBase: 0.4, carbohidratosBase: 0.7, grasaBase: 3.7,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/165929',
+    barcodeSource: 'https://www.mercacentro.com/crema-de-leche-nestle-doypack-90-g/p',
+  },
+  {
+    codigoBarras: '7702024017769', nombre: 'Crema de leche Nestlé (186 g)', marca: 'Nestlé',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 15, cantidadPorcion: 15,
+    caloriasBase: 37, proteinaBase: 0.4, carbohidratosBase: 0.7, grasaBase: 3.7,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/165902',
+    barcodeSource: 'https://www.mercacentro.com/crema-de-leche-nestle-doypack-186-g/p',
+  },
+  {
+    codigoBarras: '7702024238409', nombre: 'Milo Nutri-Fit Nestlé (caja de 180 ml)', marca: 'Nestlé',
+    grupo: 'Lácteos y Quesos', unidad: 'ml', cantidadBase: 180, cantidadPorcion: 180,
+    caloriasBase: 109, proteinaBase: 5.9, carbohidratosBase: 15, grasaBase: 3.2,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/160749',
+    barcodeSource: 'https://www.mercacentro.com/milo-activ-go-rtd-180-ml-menos-azucar/p',
+  },
+  {
+    codigoBarras: '7701101320105', nombre: 'Morcilla Zenú (500 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 36, cantidadPorcion: 36,
+    caloriasBase: 94, proteinaBase: 2.7, carbohidratosBase: 10, grasaBase: 4.8,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/165840',
+    barcodeSource: 'https://www.mercacentro.com/morcilla-zenu-x-500-g/p',
+  },
+  {
+    codigoBarras: '7701101261071', nombre: 'Salchicha tradicional Zenú (225 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 50, cantidadPorcion: 50,
+    caloriasBase: 122, proteinaBase: 6.8, carbohidratosBase: 2.7, grasaBase: 9.4,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/165762',
+    barcodeSource: 'https://www.mercacentro.com/salchicha-zenu-x-225-g/p',
+  },
+  {
+    codigoBarras: '7701101261491', nombre: 'Salchicha para perro caliente Zenú (480 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 40, cantidadPorcion: 40,
+    caloriasBase: 80, proteinaBase: 5.7, carbohidratosBase: 1.5, grasaBase: 5.8,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/165998',
+    barcodeSource: 'https://www.mercacentro.com/salchicha-zenu-perro-caliente-x-480-g/p',
+  },
+  {
+    codigoBarras: '7701101361023', nombre: 'Salchicha Ranchera Zenú (377 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 34, cantidadPorcion: 34,
+    caloriasBase: 83, proteinaBase: 5.2, carbohidratosBase: 0.8, grasaBase: 6.6,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/166912',
+    barcodeSource: 'https://www.mercacentro.com/salchicha-ranchera-zenu-x-377-g/p',
+  },
+  {
+    codigoBarras: '7701101357286', nombre: 'Salchichón tradicional Zenú (620 g)', marca: 'Zenú',
+    grupo: 'Carnes y Aves', unidad: 'gr', cantidadBase: 50, cantidadPorcion: 50,
+    caloriasBase: 95, proteinaBase: 5.7, carbohidratosBase: 2.8, grasaBase: 6.9,
+    fuente: 'Etiqueta del envase · Mercacentro', labelSource: 'https://mercacentro.vtexassets.com/arquivos/ids/181793',
+    barcodeSource: 'https://www.mercacentro.com/salchichon-zenu-tradicional-x-620-g/p',
+  },
+  {
+    // The photo supplied by the user declares protein as non-significant.
+    codigoBarras: '7702354960315', nombre: 'VIVE 100%', marca: 'Vive 100', grupo: 'Bebidas y Varios',
+    unidad: 'ml', cantidadBase: 100, cantidadPorcion: 240,
+    caloriasBase: 20, proteinaBase: 0, carbohidratosBase: 5, grasaBase: 0,
+    fuente: 'Etiqueta del envase · Proteína no significativa',
+  },
+];
