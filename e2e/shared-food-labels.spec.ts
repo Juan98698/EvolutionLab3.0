@@ -413,22 +413,22 @@ test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de lo
   await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
   const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
   const catalogSearch = selector.getByRole('textbox', { name: 'Buscar por nombre, marca o código de barras' });
-  const tosh = selector.getByRole('button', { name: /Galletas de yogur y fresa Tosh/ });
-  await catalogSearch.fill('Tosh yogur fresa');
-  await expect(tosh.getByText('111 kcal', { exact: true })).toBeVisible();
-  await catalogSearch.fill('7702025125524');
+  const tosh = selector.getByRole('button', { name: /Galletas wafer de kiwi Tosh Zero/ });
+  await catalogSearch.fill('Tosh kiwi');
+  await expect(tosh.getByText('117 kcal', { exact: true })).toBeVisible();
+  await catalogSearch.fill('7702025140916');
   await expect(tosh).toBeVisible();
   await tosh.click();
-  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('24.8');
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('27');
   await selector.getByRole('button', { name: /Supermercado/i }).click();
 
   const samples = [
-    ['7702129005173', 'Leche en polvo entera Colanta (bolsa de 200 g)', '128 kcal · P 6.4 g · C 10 g · G 6.9 g'],
-    ['7701101270332', 'Mortadela de pollo Zenú (450 g)', '66 kcal · P 4.6 g · C 3.1 g · G 4 g'],
-    ['7702024059561', 'Milo Activ-Go Nestlé (caja de 180 ml)', '130 kcal · P 5.8 g · C 20 g · G 3.3 g'],
-    ['7702001163878', 'Yogur griego natural Alpina (vaso de 150 g)', '116 kcal · P 12 g · C 6.8 g · G 4.4 g'],
-    ['7700304935079', 'Leche súper cremosa Latti (900 ml)', '130 kcal · P 7.5 g · C 8.7 g · G 7.2 g'],
-    ['7702025125524', 'Galletas de yogur y fresa Tosh (149 g)', '111 kcal · P 1.6 g · C 18 g · G 4.5 g'],
+    ['7702129020350', 'Queso mozzarella Colanta (250 g)', '90 kcal · P 8.6 g · C 0.3 g · G 6 g'],
+    ['7701101246894', 'Salchichón Cerveroni Zenú (900 g)', '118 kcal · P 6.1 g · C 4.3 g · G 8.6 g'],
+    ['7613033985584', 'Nestum 5 cereales Nestlé (200 g)', '100 kcal · P 2 g · C 21 g · G 1 g'],
+    ['7702001163939', 'Yogur griego Alpina con fresa (vaso de 150 g)', '131 kcal · P 11 g · C 13 g · G 4.1 g'],
+    ['7700304579181', 'Queso mozzarella tajado Latti (250 g)', '99 kcal · P 8 g · C 1.2 g · G 6.9 g'],
+    ['7702025140916', 'Galletas wafer de kiwi Tosh Zero (162 g)', '117 kcal · P 1.4 g · C 19 g · G 5.7 g'],
   ];
   for (const [code, name, macros] of samples) {
     await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
