@@ -21,6 +21,27 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('El inicio espera el rol del entrenador y abre Mi equipo', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('e2e:profile-delay', '600'));
+  const team = page.getByRole('heading', { name: 'Tu equipo se mueve.' });
+  const workspace = page.locator('.studio-topline');
+  for (const entry of ['/', '/login']) {
+    await page.goto(`${entry}?preview=trainer`);
+    await expect(team).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
+    await expect(page).toHaveURL(/\/trainer$/);
+    await expect(workspace).toContainText('Mi espacio / Mi equipo');
+  }
+
+  const menu = page.getByRole('button', { name: 'Menú', exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('link', { name: 'Mi entrenamiento', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(workspace).toContainText('Mi espacio / Mi entrenamiento');
+  await page.locator('.studio-wordmark:visible').first().click();
+  await expect(team).toBeVisible({ timeout: INITIAL_LOAD_TIMEOUT });
+  await expect(page).toHaveURL(/\/trainer$/);
+});
+
 for (const width of [320, 390, 768, 1440]) {
   test(`Acceso: formulario utilizable a ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

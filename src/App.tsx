@@ -82,7 +82,7 @@ const LoadingFallback = () => (
 );
 
 const HomeDispatcher = () => {
-  const { isAuthenticated, isTrainer, isAdmin, loading, needsRoleSelection } = useSupabase();
+  const { isAuthenticated, profile, loading, needsRoleSelection } = useSupabase();
   const online = React.useSyncExternalStore(subscribeConnection, isOnline);
   const offlineDraft = !online && !isAuthenticated ? readOfflineWorkout() : null;
   if (offlineDraft) return <WorkoutResume draft={offlineDraft} />;
@@ -92,9 +92,10 @@ const HomeDispatcher = () => {
     return <Navigate to="/login" replace />;
   }
 
-  // Redirigir según el rol de la base de datos
-  if (isAdmin) return <Navigate to="/admin" replace />;
-  return isTrainer ? <Navigate to="/trainer" replace /> : <Navigate to="/dashboard" replace />;
+  // La sesión puede estar disponible antes de que se cargue el perfil del usuario.
+  if (!profile) return <BootSplash />;
+  if (profile.rol === 'admin') return <Navigate to="/admin" replace />;
+  return profile.rol === 'entrenador' ? <Navigate to="/trainer" replace /> : <Navigate to="/dashboard" replace />;
 };
 
 /**

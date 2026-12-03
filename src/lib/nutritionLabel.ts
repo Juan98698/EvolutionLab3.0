@@ -76,7 +76,7 @@ const NUTRIENT_ROWS: Record<LabelNutrient, RegExp> = {
 };
 
 export function labelNutrient(text: string): LabelNutrient | undefined {
-  const line = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^[|│_—\s]+/, '');
+  const line = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^[|│_—“”"'«»\s-]+/, '');
   return LABEL_NUTRIENTS.find(([key]) => NUTRIENT_ROWS[key].test(line))?.[0];
 }
 
@@ -86,6 +86,11 @@ type NutritionValues = Partial<Pick<LabelDraft, LabelNutrient | keyof Reference 
 export interface NutritionLabelColumn {
   label: string;
   values: NutritionValues;
+}
+
+// A serving title may gain its printed measure on a second OCR pass.
+export function columnBasis(label: string) {
+  return label.startsWith('Por 100 ') ? label.split(' ').slice(0, 3).join(' ') : 'porción';
 }
 
 export interface NutritionLabelReading {
@@ -102,7 +107,7 @@ const COLUMN_HEADER = /\b(?:por\s+(?:cada\s+)?(\d+(?:[.,]\d+)?)|(100))\s*(ml|gr|
 const GRAM_OR_ML = /(\d+(?:[.,]\d+)?)\s*(ml|mililitros?|gramos?|gr|g)\b/g;
 
 function readPrintedServing(lines: string[]) {
-  const line = lines.find(line => /^(?:t?amano(?:\s+de)?\s+)?(?:la\s+)?(?:porcion|racion)\b/.test(line));
+  const line = lines.find(line => /^(?:[^a-z\d]*[a-z]{0,3}mano(?:\s+de)?\s+)?(?:la\s+)?(?:porcion|racion)\b/.test(line));
   // The amount following the mixing instructions is an ingredient, never the powder's reference weight.
   const mix = line?.match(/\b(?:en|con)\s+\d+(?:[.,]\d+)?\s*(?:ml|mililitros?)\b/);
   const referenceText = line?.slice(0, mix?.index);

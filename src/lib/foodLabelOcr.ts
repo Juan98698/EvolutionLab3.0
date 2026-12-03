@@ -2,8 +2,10 @@ import { createWorker, OEM, PSM } from 'tesseract.js';
 import workerPath from 'tesseract.js/dist/worker.min.js?url';
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url';
 import { FOOD_OCR_LANGUAGE_DIRECTORY } from './foodOcrAssets';
-import { LABEL_NUTRIENTS, readNutritionLabel, type NutritionLabelReading } from './nutritionLabel';
+import { columnBasis, LABEL_NUTRIENTS, readNutritionLabel, type NutritionLabelReading } from './nutritionLabel';
 import { readRuledFoodLabel } from './foodLabelGridOcr';
+import { findFoodLabelGrid } from './foodLabelGridGeometry';
+import { normalizeLabelLighting } from './foodLabelLighting';
 import type { Block } from 'tesseract.js';
 
 function drawLabel(source: CanvasImageSource, width: number, height: number, signal: AbortSignal): HTMLCanvasElement {
@@ -59,7 +61,7 @@ function detectedNutrients(result: NutritionLabelReading): number {
   return Math.max(detected(result.values), ...(result.columns ?? []).map(column => detected(column.values)));
 }
 
-export async function recognizeFoodLabel(photo: File, signal: AbortSignal): Promise<NutritionLabelReading> {
+export async function recognizeFoodLabel(photo: File, signal: AbortSignal, onPartial?: (result: NutritionLabelReading) => void): Promise<NutritionLabelReading> {
   const canvas = await labelCanvas(photo, signal);
   signal.throwIfAborted();
 
@@ -76,19 +78,51 @@ export async function recognizeFoodLabel(photo: File, signal: AbortSignal): Prom
   try {
     const worker = await Promise.race([creatingWorker, interrupted]);
     await Promise.race([worker.setParameters({ preserve_interword_spaces: '1' }), interrupted]);
-    // Once physical columns are identified, a flat reading cannot safely fill their gaps.
-    const grid = await Promise.race([readRuledFoodLabel(canvas, worker, signal), interrupted]);
+    const originalLayout = findFoodLabelGrid(canvas);
+    const readGrid = async (image: HTMLCanvasElement, layout: ReturnType<typeof findFoodLabelGrid>, baseline?: NutritionLabelReading | null) => {
+      if (!layout) return null;
+      return Promise.race([readRuledFoodLabel(image, layout, worker, signal, baseline), interrupted]);
+    };
+    const grid = await readGrid(canvas, originalLayout);
+    if (grid?.columns?.every(({ values }) => values.cantidad_base && LABEL_NUTRIENTS.every(([key]) => values[key] !== undefined))) return grid;
+    if (grid && detectedNutrients(grid)) onPartial?.(grid);
+    const normalized = normalizeLabelLighting(canvas);
+    const alternateLayout = findFoodLabelGrid(normalized);
+    const physicalColumns = Boolean(originalLayout || alternateLayout);
+    const retry = await readGrid(normalized, alternateLayout ?? originalLayout, grid);
+    if (grid?.columns && retry?.columns) {
+      // The printed bases establish identity even when one pass misses the portion size.
+      for (const column of grid.columns) {
+        const other = retry.columns.find(candidate => columnBasis(candidate.label) === columnBasis(column.label));
+        if (!other) continue;
+        if (column.values.cantidad_base && other.values.cantidad_base &&
+          (column.values.cantidad_base !== other.values.cantidad_base || column.values.unidad !== other.values.unidad)) continue;
+        if (!column.values.cantidad_base && other.values.cantidad_base) {
+          column.label = other.label;
+          Object.assign(column.values, { cantidad_base: other.values.cantidad_base, unidad: other.values.unidad, cucharasPorcion: other.values.cucharasPorcion });
+        }
+        for (const [key] of LABEL_NUTRIENTS) {
+          const extra = other.values[key];
+          if (extra === undefined) continue;
+          if (column.values[key] === undefined || column.values[key] === extra) column.values[key] = extra;
+          else delete column.values[key];
+        }
+      }
+      return grid;
+    }
     if (grid && detectedNutrients(grid) > 0) return grid;
+    if (retry && detectedNutrients(retry) > 0) return retry;
 
     await Promise.race([worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, tessedit_char_whitelist: '' }), interrupted]);
     const { data } = await Promise.race([worker.recognize(canvas), interrupted]);
     const primary = readNutritionLabel(data.text);
-    if (detectedNutrients(primary) >= 3) return primary;
+    if ((!physicalColumns || primary.columns) && detectedNutrients(primary) >= 3) return primary;
 
     // Las líneas y columnas impresas pueden quedar como bloques separados.
     await Promise.race([worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, tessedit_char_whitelist: '' }), interrupted]);
     const extra = await Promise.race([worker.recognize(canvas, {}, { text: true, blocks: true }), interrupted]);
     const fallback = readNutritionLabel(rowsFromBlocks(extra.data.blocks ?? []));
+    if (physicalColumns && !primary.columns && !fallback.columns) return { values: {}, multipleColumns: true };
     if (fallback.multipleColumns !== primary.multipleColumns) return fallback.multipleColumns ? fallback : primary;
     return detectedNutrients(fallback) > detectedNutrients(primary) ? fallback : primary;
   } finally {

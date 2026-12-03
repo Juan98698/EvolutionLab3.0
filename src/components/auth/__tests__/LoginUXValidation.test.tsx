@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { Login } from '../Login';
 import { supabase } from '../../../lib/supabaseClient';
 
 // ─── Mock: react-router-dom ────────────────────────────────────────────────
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', () => ({
   useLocation: () => ({ search: '', pathname: '/login', hash: '' }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
 }));
 
 // ─── Mock: Supabase Context ────────────────────────────────────────────────
@@ -43,6 +44,15 @@ describe('Login Component - UX & Validation Features', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('envía el acceso por contraseña al inicio que resuelve el rol', async () => {
+    vi.mocked(supabase.auth.signInWithPassword).mockResolvedValueOnce({ data: { user: { id: 'test-trainer' } }, error: null } as never);
+    render(<Login />);
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), { target: { value: 'trainer@example.com' } });
+    fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'test-password' } });
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/', { replace: true }));
   });
 
   it('explains a connection failure without blaming the password or discarding the email', async () => {

@@ -4,6 +4,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   // Explicit local-preview fixtures; this module is excluded from production.
   const previewRole = new URLSearchParams(window.location.search).get('preview');
   const fixtureDate = previewRole ? new Date().toISOString().slice(0, 10) : '2026-06-30';
+  const previewProfileDelay = Number(localStorage.getItem('e2e:profile-delay')) || 0;
   if (previewRole && ['trainer', 'athlete', 'coached', 'admin'].includes(previewRole)) {
     const id = previewRole === 'admin' ? 'test-admin-id' : previewRole === 'trainer' ? 'test-trainer-id' : 'test-client-id';
     localStorage.setItem('pwa_user_profile', JSON.stringify({ id, nombre: previewRole === 'trainer' ? 'JM Trainer' : 'Valeria', rol: previewRole === 'admin' ? 'admin' : previewRole === 'trainer' ? 'entrenador' : 'cliente' }));
@@ -210,7 +211,8 @@ export function installSupabaseMock(supabase: SupabaseClient) {
       maybeSingle: () => {
         if (table === 'profiles') {
           const userId = filters['id'] || 'test-client-id';
-          return Promise.resolve({ data: fixtureProfile(userId), error: null });
+          const result = { data: fixtureProfile(userId), error: null };
+          return previewProfileDelay > 0 ? new Promise(resolve => setTimeout(() => resolve(result), previewProfileDelay)) : Promise.resolve(result);
         }
         if (table === 'planes') {
           if (soloFixtureState) performance.mark('solo-plan-query');

@@ -3,7 +3,7 @@ import { FOOD_CATEGORIES, type FoodGroup, type FoodItem } from '../../types/nutr
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, publishSharedFood } from '../../lib/sharedFoodCatalog';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
-import { EMPTY_LABEL, LABEL_NUTRIENTS, validateSharedLabel, type LabelDraft, type NutritionLabelColumn } from '../../lib/nutritionLabel';
+import { EMPTY_LABEL, LABEL_NUTRIENTS, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
 import { calculatePortionMacros } from '../../lib/nutritionEngine';
 import './SharedFoodCapture.css';
 
@@ -157,35 +157,44 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     setSelectedColumn(null);
     setReading(true);
     setPhotoStatus('Leyendo la tabla en este dispositivo…');
+    let partial: NutritionLabelReading | undefined;
     const timeout = window.setTimeout(() => {
       if (controller.signal.aborted) return;
       controller.abort();
       setReading(false);
-      setPhotoStatus('La lectura tardó demasiado. Puedes copiar los valores de la foto.');
+      if (partial) presentReading(partial);
+      else setPhotoStatus('La lectura tardó demasiado. Puedes copiar los valores de la foto.');
     }, 45_000);
     try {
       const { recognizeFoodLabel } = await import('../../lib/foodLabelOcr');
       if (controller.signal.aborted) return;
-      const result = await recognizeFoodLabel(file, controller.signal);
+      const result = await recognizeFoodLabel(file, controller.signal, result => { partial = result; });
       if (controller.signal.aborted) return;
-      const foundValues = LABEL_NUTRIENTS.some(([key]) => result.values[key] !== undefined);
-      const choices = result.columns?.filter(column => LABEL_NUTRIENTS.some(([key]) => column.values[key] !== undefined)) ?? [];
-      if (result.multipleColumns && choices.length) {
-        setColumns(choices);
-        applyValues({});
-        setPhotoStatus('Elige la columna que quieres usar. Los datos que no se pudieron leer quedan en blanco.');
-      } else if (foundValues) {
-        applyValues(result.values);
-        setPhotoStatus('Revisa las cifras sugeridas y completa los campos que falten.');
-      } else {
-        setPhotoStatus(result.multipleColumns ? 'No pude asignar las cifras a sus columnas. Puedes copiar una columna completa de la foto en el formulario.'
-          : 'No pude leer los valores. Acerca la cámara hasta que la tabla llene el encuadre o copia los valores de la foto.');
-      }
+      presentReading(result);
     } catch {
-      if (!controller.signal.aborted) setPhotoStatus('Puedes copiar las cifras de la foto o tomar otra para intentar la lectura.');
+      if (!controller.signal.aborted) {
+        if (partial) presentReading(partial);
+        else setPhotoStatus('Puedes copiar las cifras de la foto o tomar otra para intentar la lectura.');
+      }
     } finally {
       clearTimeout(timeout);
       if (!controller.signal.aborted) setReading(false);
+    }
+  }
+
+  function presentReading(result: NutritionLabelReading) {
+    const foundValues = LABEL_NUTRIENTS.some(([key]) => result.values[key] !== undefined);
+    const choices = result.columns?.filter(column => LABEL_NUTRIENTS.some(([key]) => column.values[key] !== undefined)) ?? [];
+    if (result.multipleColumns && choices.length) {
+      setColumns(choices);
+      applyValues({});
+      setPhotoStatus('Elige la columna que quieres usar. Los datos que no se pudieron leer quedan en blanco.');
+    } else if (foundValues) {
+      applyValues(result.values);
+      setPhotoStatus('Revisa las cifras sugeridas y completa los campos que falten.');
+    } else {
+      setPhotoStatus(result.multipleColumns ? 'No pude asignar las cifras a sus columnas. Puedes copiar una columna completa de la foto en el formulario.'
+        : 'No pude leer los valores. Acerca la cámara hasta que la tabla llene el encuadre o copia los valores de la foto.');
     }
   }
 
@@ -194,6 +203,19 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       calorias: '', proteina: '', carbohidratos: '', grasa: '', cucharasPorcion: undefined, ...values }));
     setReviewed(false);
     setError('');
+  }
+
+  function selectColumn(column: NutritionLabelColumn, index: number) {
+    setSelectedColumn(index);
+    applyValues(column.values);
+    const missing = LABEL_NUTRIENTS.filter(([key]) => column.values[key] === undefined)
+      .map(([, name]) => name.split(' (')[0].toLowerCase());
+    if (missing.length) {
+      const fields = [missing.slice(0, -1).join(', '), missing.at(-1)].filter(Boolean).join(' y ');
+      setPhotoStatus(`Revisa ${fields} en esta columna. Esos campos necesitan una cifra legible en la etiqueta.`);
+    } else {
+      setPhotoStatus('Compara las cifras y la cantidad de referencia con la columna elegida antes de guardar.');
+    }
   }
 
   function enterManually() {
@@ -275,10 +297,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
         <fieldset className="shared-food-columns" disabled={saving}>
           <legend>Columna de la etiqueta</legend>
           {columns.map((column, index) => <label className="shared-food-confirm" key={column.label}>
-            <input type="radio" name="nutrition-label-column" checked={selectedColumn === index} onChange={() => {
-              setSelectedColumn(index);
-              applyValues(column.values);
-            }} />{column.label}
+            <input type="radio" name="nutrition-label-column" checked={selectedColumn === index} onChange={() => selectColumn(column, index)} />{column.label}
           </label>)}
         </fieldset>
       )}

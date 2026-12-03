@@ -193,6 +193,7 @@ test('La foto está disponible antes de buscar y permite elegir una columna sin 
   await expect(calories).toHaveValue('');
   await per100.check();
   await expect(calories).toHaveValue('4');
+  await expect(selector.getByRole('status').filter({ hasText: /Revisa proteína en esta columna/ })).toBeVisible();
   await expect(carbs).toHaveValue('1');
   await expect(protein).toHaveValue('');
   await expect(selector.getByLabel('Cantidad de referencia')).toHaveValue('100');
@@ -242,6 +243,46 @@ test('Lee los encabezados partidos y distingue los macros del preparado del agua
     await expect(selector.getByLabel('Grasa total (g)')).toHaveValue(fat);
   }
   await expect(selector.getByRole('button', { name: 'Guardar ficha compartida' })).toBeDisabled();
+});
+
+test('Una celda de proteína tapada conserva la cifra legible de la otra columna', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' }).getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('button', { name: 'Fotografiar tabla nutricional' }).click();
+  const fixture = labelPicture('nutrition-label-prepared.png');
+  const damaged = await page.evaluate(async base64 => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const copy = document.createElement('canvas');
+    copy.width = image.width;
+    copy.height = image.height;
+    const ctx = copy.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    // Cover just the printed 13 g. The 26 g in the serving column is still visible.
+    ctx.fillStyle = '#efece7';
+    ctx.fillRect(570, 639, 110, 40);
+    return copy.toDataURL('image/png').split(',')[1];
+  }, fixture.buffer.toString('base64'));
+  const chooser = page.waitForEvent('filechooser');
+  await selector.getByRole('button', { name: 'Elegir imagen' }).click();
+  await (await chooser).setFiles({
+    name: 'etiqueta-parcial.png', mimeType: 'image/png', buffer: Buffer.from(damaged, 'base64'),
+  });
+  const per100 = selector.getByRole('radio', { name: 'Por 100 ml preparados' });
+  await expect(per100).toBeVisible({ timeout: 47_000 });
+  await per100.check();
+  await expect(selector.getByLabel('Proteína (g)')).toHaveValue('');
+  await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue('61');
+  await selector.getByRole('radio', { name: 'Por porción preparada' }).check();
+  await expect(selector.getByLabel('Proteína (g)')).toHaveValue('26');
+  await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue('122');
 });
 
 test('La preparación guardada se reabre y permite añadir una cuchara desde otra sesión', async ({ page, browser, baseURL }) => {

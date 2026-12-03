@@ -116,7 +116,7 @@ function findHeader(cells: LabelCell[], groups: Pair[][]) {
         return cell.width >= .7 * header[0].width && cell.right < header[0].left && header[0].left - cell.right < .16 * header[0].width &&
           Math.abs(seam.top - upper.top) <= .45 * header[0].height && Math.abs(seam.bottom - lower.bottom) <= .45 * energy[0].height;
       });
-      if (caption) return { caption, header, energy, body: rows.slice(i + 2, i + 14) };
+      if (caption) return { caption, header, energy, body: rows.slice(i + 2) };
     }
   }
   return undefined;

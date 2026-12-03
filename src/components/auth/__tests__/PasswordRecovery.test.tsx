@@ -11,8 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate, useLocation: () => ({ search: '' }) }));
 vi.mock('../../../context/SupabaseContext', () => ({ useSupabase: () => ({ isAuthenticated: true, isTrainer: false, isAdmin: false, loading: false, needsRoleSelection: false }) }));
 vi.mock('../../../lib/supabaseClient', () => ({ supabase: {
-  auth: { ...mocks, getUser: async () => ({ data: { user: { id: 'recovering-user' } } }) },
-  from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { rol: 'cliente' } }) }) }) }),
+  auth: mocks,
 } }));
 const event = { preventDefault: vi.fn() } as unknown as React.FormEvent;
 
@@ -101,7 +100,7 @@ describe('Password recovery', () => {
     act(() => { result.current.setPassword('a-new-password'); result.current.setConfirmNewPassword('a-new-password'); });
     await act(() => result.current.handleUpdatePassword(event));
     expect(mocks.updateUser).toHaveBeenCalledWith({ password: 'a-new-password' });
-    expect(mocks.navigate).toHaveBeenCalledWith('/dashboard', { replace: true });
+    expect(mocks.navigate).toHaveBeenCalledWith('/', { replace: true });
     expect(getPasswordRecovery().step).toBe('idle');
     expect(sessionStorage.getItem('evolab_password_recovery')).toBeNull();
   });

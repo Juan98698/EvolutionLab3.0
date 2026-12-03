@@ -74,6 +74,14 @@ Proteína 13 g 26 g`;
     expect(readNutritionLabel(text).values).toEqual({ cantidad_base: '100', unidad: 'gr' });
   });
 
+  it('lee la porción con un defecto en el título y evita atribuir los valores de sodio o fibra a la nota al pie', () => {
+    const reading = readNutritionLabel('“Mamaño de porción: 1 unidad (40 g)\nPor 100 g | Por porción\nCalorías (kcal) 346 138\nCarbohidratos totales 89 g 36 g\nFibra dietaria 5,7 g 2,3 g\nSodio 11 mg 4,5 mg\nNo es fuente significativa de grasa total, grasa trans, proteína.');
+    expect(reading.columns?.map(column => column.values)).toEqual([
+      { cantidad_base: '100', unidad: 'gr', calorias: '346', carbohidratos: '89' },
+      { cantidad_base: '40', unidad: 'gr', calorias: '138', carbohidratos: '36' },
+    ]);
+  });
+
   it('requiere los cuatro números y la misma cantidad de referencia antes de compartir', () => {
     const draft = { ...EMPTY_LABEL, nombre: 'Butifarra', cantidad_base: '50', calorias: '80', grasa: '5', proteina: '3,5', carbohidratos: '0' };
     expect(validateSharedLabel('7701101361344', draft)).toMatchObject({ codigo_barras: '07701101361344', cantidad_base: 50, proteina: 3.5, carbohidratos: 0 });

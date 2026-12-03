@@ -10,7 +10,7 @@ import { beginPasswordRecovery, clearPasswordRecovery, getPasswordRecovery, hasP
 export function useAuthFlow() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, isTrainer, isAdmin, loading: authLoading, needsRoleSelection } = useSupabase();
+  const { isAuthenticated, loading: authLoading, needsRoleSelection } = useSupabase();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -48,9 +48,9 @@ export function useAuthFlow() {
   }, [location.search]);
   useEffect(() => {
     if (!authLoading && isAuthenticated && !skipAutoRedirect.current && recovery.step === 'idle' && !needsRoleSelection) {
-      navigate(isAdmin ? '/admin' : isTrainer ? '/trainer' : '/dashboard', { replace: true });
+      navigate('/', { replace: true });
     }
-  }, [isAuthenticated, isTrainer, isAdmin, authLoading, navigate, recovery.step, needsRoleSelection]);
+  }, [isAuthenticated, authLoading, navigate, recovery.step, needsRoleSelection]);
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -60,26 +60,15 @@ export function useAuthFlow() {
       // Evitar que el useEffect de redirección automática interfiera durante la autenticación activa
       skipAutoRedirect.current = true;
 
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password: password,
       });
 
       if (error) throw error;
 
-      let target = '/dashboard';
-      if (data.user?.id) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('rol')
-          .eq('id', data.user.id)
-          .maybeSingle();
-        if (profile?.rol === 'entrenador') target = '/trainer';
-        if (profile?.rol === 'admin') target = '/admin';
-      }
-
       setLoading(false);
-      navigate(target, { replace: true });
+      navigate('/', { replace: true });
     } catch (err: unknown) {
       console.error('Error de login:', err);
       // Restaurar a false si falla el inicio de sesión
@@ -168,23 +157,11 @@ export function useAuthFlow() {
 
       setInfoMsg('Contraseña actualizada. Ingresando...');
 
-      let target = '/dashboard';
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user?.id) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('rol')
-          .eq('id', user.id)
-          .maybeSingle();
-        if (profile?.rol === 'entrenador') target = '/trainer';
-        if (profile?.rol === 'admin') target = '/admin';
-      }
-
       skipAutoRedirect.current = true;
       clearPasswordRecovery();
       setPassword('');
       setConfirmNewPassword('');
-      navigate(target, { replace: true });
+      navigate('/', { replace: true });
     } catch (err: unknown) {
       if (err instanceof Error && /session missing|refresh token|session expired/i.test(err.message)) {
         beginPasswordRecovery('code');
