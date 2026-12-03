@@ -73,6 +73,9 @@ test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por có
     await selector.getByLabel('Código de barras del empaque').fill(barcode);
     await selector.getByRole('button', { name: 'Consultar producto' }).click();
   }
+  await expect(selector.getByRole('heading', { name: 'Butifarra Zenú', exact: true })).toBeInViewport({ timeout: 15000 });
+  await expect(selector.getByLabel('Nombre del producto')).toHaveCount(0);
+  await selector.getByRole('button', { name: 'Completar desde la etiqueta', exact: true }).click();
   await expect(selector.getByRole('heading', { name: 'Registrar tabla nutricional' })).toBeVisible({ timeout: 15_000 });
   await expect(selector.getByLabel('Nombre del producto')).toHaveValue('Butifarra Zenú');
   const cameraChooser = page.waitForEvent('filechooser');
@@ -392,11 +395,20 @@ test('La consulta de una bebida incompleta conserva su identidad y guarda la por
   await selector.getByRole('button', { name: /Supermercado/i }).click();
   await selector.getByRole('textbox', { name: 'Buscar producto en supermercado' }).fill(code);
   await selector.getByRole('button', { name: 'Buscar', exact: true }).click();
-  await expect(selector.getByText(/VIVE 100% · Ficha incompleta/)).toBeVisible();
-  await selector.getByRole('button', { name: 'Fotografiar tabla nutricional' }).click();
+  await expect(selector.getByRole('heading', { name: product.product_name, exact: true })).toBeVisible();
+  await expect(selector.getByLabel('Nombre del producto')).toHaveCount(0);
+  await selector.getByRole('button', { name: 'Escanear código de barras', exact: true }).click();
+  await selector.getByRole('button', { name: 'Consultar producto', exact: true }).click();
+  await expect(selector.getByRole('heading', { name: product.product_name, exact: true })).toBeInViewport();
+  await expect(selector.getByText('Información nutricional pendiente.')).toBeVisible();
+  await expect(selector.getByRole('button', { name: 'Usar producto' })).toHaveCount(0);
+  await expect(selector.getByLabel('Nombre del producto')).toHaveCount(0);
+  await selector.getByRole('button', { name: 'Completar desde la etiqueta', exact: true }).click();
   await expect(selector.getByLabel('Nombre del producto')).toHaveValue(product.product_name);
   await expect(selector.getByLabel('Marca', { exact: true })).toHaveValue(product.brands);
   await expect(selector.getByRole('combobox', { name: 'Unidad', exact: true })).toHaveValue('');
+  await selector.getByRole('button', { name: 'Volver a la ficha' }).click();
+  await expect(selector.getByRole('heading', { name: product.product_name, exact: true })).toBeInViewport();
   await selector.getByRole('button', { name: 'Volver a Supermercado' }).click();
   await selector.getByRole('button', { name: 'Borrar búsqueda' }).click();
   await selector.getByRole('button', { name: 'Fotografiar tabla nutricional' }).click();
@@ -445,7 +457,7 @@ test('La consulta de una bebida incompleta conserva su identidad y guarda la por
   await expect(added.getByText('C: 12g', { exact: true })).toBeVisible();
 });
 
-test('Un código con macros completos pide el tamaño de porción y lo reutiliza desde la biblioteca', async ({ page }) => {
+test('Un código con macros completos se puede usar por su base y conserva la porción al guardarla', async ({ page }) => {
   test.setTimeout(90_000);
   const code = '0070847038764';
   const product = { code, product_name: 'Bebida de prueba', nutrition_data_per: '100ml',
@@ -482,6 +494,15 @@ test('Un código con macros completos pide el tamaño de porción y lo reutiliza
   }
   await add.click();
   await scan();
+  await expect(selector.getByText('20 kcal · P 0 g · C 5 g · G 0 g')).toBeVisible();
+  await expect(selector.getByLabel('Tamaño de porción')).toHaveCount(0);
+  await selector.getByRole('button', { name: 'Usar producto', exact: true }).click();
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('100');
+  await selector.getByRole('button', { name: /Agregar a/i }).click();
+  await expect(planner.locator('.nutrition-food-item-row').filter({ hasText: product.product_name })).toBeVisible();
+  await add.click();
+  await scan();
+  await selector.getByRole('button', { name: 'Completar porción', exact: true }).click();
   await expect(selector.getByText('Por completar: tamaño de porción.')).toBeVisible();
   await expect(selector.getByLabel('Cantidad de referencia')).toHaveValue('100');
   await expect(selector.getByRole('combobox', { name: 'Unidad', exact: true })).toHaveValue('ml');

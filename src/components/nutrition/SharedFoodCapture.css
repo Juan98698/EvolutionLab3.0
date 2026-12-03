@@ -4,9 +4,12 @@
   min-width: 0;
 }
 
-.shared-food-capture h3, .shared-food-capture p { margin: 0; }
-.shared-food-capture p { font-size: .875rem; line-height: 1.45; color: #bcc8c0; }
-.shared-food-capture h3 { font-size: 1rem; overflow-wrap: anywhere; }
+:is(.shared-food-capture, .barcode-food-preview) h3,
+:is(.shared-food-capture, .barcode-food-preview) p { margin: 0; }
+:is(.shared-food-capture, .barcode-food-preview) p { font-size: .875rem; line-height: 1.45; color: #bcc8c0; }
+:is(.shared-food-capture, .barcode-food-preview) h3 { font-size: 1rem; overflow-wrap: anywhere; }
+.food-selector-scroll .barcode-food-preview { margin-top: 8px; }
+.barcode-food-preview .btn { min-height: 44px; }
 .shared-food-capture .shared-food-back { justify-self: start; margin-top: 0; }
 .shared-food-capture fieldset { margin: 0; padding: 12px; border: 1px solid var(--studio-border); border-radius: 8px; }
 .shared-food-capture legend { padding: 0 4px; font-size: .8125rem; }

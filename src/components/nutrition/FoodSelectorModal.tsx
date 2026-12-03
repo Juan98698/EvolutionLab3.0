@@ -5,6 +5,7 @@ import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, hasBarcodeNutrition, mergeSupermarketFoods, searchSharedFoods } from '../../lib/sharedFoodCatalog';
 import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
+import { BarcodeFoodPreview } from './BarcodeFoodPreview';
 import './NutritionEditing.css';
 import {
   calculatePortionMacros,
@@ -54,7 +55,6 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [hasSearchedOff, setHasSearchedOff] = useState<boolean>(false);
   const [offSearchFailed, setOffSearchFailed] = useState(false);
   const [offIdentity, setOffIdentity] = useState<BarcodeFoodLookup | null>(null);
-  const [offIncompleteFood, setOffIncompleteFood] = useState<FoodItem>();
   const [captureMode, setCaptureMode] = useState<'barcode' | 'label' | null>(null);
   const showSharedCapture = captureMode !== null;
 
@@ -211,7 +211,6 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     setOffSearchFailed(false);
     setOffResults([]);
     setOffIdentity(null);
-    setOffIncompleteFood(undefined);
     setSelectedFood(null);
   };
 
@@ -232,12 +231,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       let items: FoodItem[];
       let failed = false;
       let identity: BarcodeFoodLookup | null = null;
-      let incomplete: FoodItem | undefined;
       if (sharedCatalog && normalizeFoodBarcode(term)) {
         const match = await findFoodByBarcode(term, customCatalog);
-        const complete = match.food && hasBarcodeNutrition(match.food);
-        items = complete && match.food ? [match.food] : [];
-        incomplete = complete ? undefined : match.food;
+        items = match.food ? [match.food] : [];
         failed = match.lookupFailed;
         identity = match.identity;
       } else if (sharedCatalog) {
@@ -251,14 +247,12 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       if (currentSearchId === activeSearchIdRef.current) {
         setOffResults(items);
         setOffIdentity(identity);
-        setOffIncompleteFood(incomplete);
         setOffSearchFailed(failed && !items.length);
       }
     } catch {
       if (currentSearchId === activeSearchIdRef.current) {
         setOffResults([]);
         setOffIdentity(null);
-        setOffIncompleteFood(undefined);
         setOffSearchFailed(true);
       }
     } finally {
@@ -302,11 +296,13 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const barcodeQuery = normalizeFoodBarcode(offQuery);
   const recognizedFood = offResults.find(food => food.id === selectedFood?.id)
     ?? (barcodeQuery ? offResults.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === barcodeQuery) : undefined);
+  const partialBarcode = !searchingOff && barcodeQuery && !offResults.length ? offIdentity : null;
+  const needsServing = sharedCatalog && barcodeQuery && recognizedFood && !hasBarcodeNutrition(recognizedFood);
 
   const registerFromLabel = () => {
     setLibraryError('');
     setSelectedFood(null);
-    if (!recognizedFood && sharedCatalog && barcodeQuery) {
+    if (sharedCatalog && barcodeQuery && (!recognizedFood || needsServing)) {
       setCaptureMode('label');
       return;
     }
@@ -560,7 +556,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         </div>
 
         {/* CUERPO PRINCIPAL */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', minHeight: 0 }}>
+        <div className="food-selector-scroll" style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', minHeight: 0 }}>
           {activeSourceTab === 'base' && libraryNotice && <p className="food-selector-library-status" role="status">{libraryNotice}</p>}
           {activeSourceTab === 'openfoodfacts' && libraryError && <p className="food-selector-library-status food-selector-form-error" role="alert">{libraryError}</p>}
           {/* PESTAÑA 1: CATÁLOGO BASE */}
@@ -825,7 +821,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
               <SharedFoodCapture
                 initialBarcode={captureMode === 'label' ? recognizedFood?.codigoBarras || offQuery : offQuery}
                 initialMode={captureMode}
-                initialFood={captureMode === 'label' ? recognizedFood ?? offIncompleteFood : undefined}
+                initialFood={captureMode === 'label' ? recognizedFood : undefined}
                 initialIdentity={captureMode === 'label' && barcodeQuery ? offIdentity : undefined}
                 library={customCatalog}
                 onBack={() => setCaptureMode(null)}
@@ -888,9 +884,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   setSelectedFood(null);
                   setCaptureMode('barcode');
                 }}>Escanear código de barras</button>
-                <button type="button" className="food-selector-label-entry" onClick={() => setCaptureMode('label')}>
+                {!partialBarcode && <button type="button" className="food-selector-label-entry" onClick={() => setCaptureMode('label')}>
                   Fotografiar tabla nutricional
-                </button>
+                </button>}
               </div>}
 
               {/* Estado: Buscando */}
@@ -901,10 +897,11 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 </div>
               )}
 
-              {!searchingOff && hasSearchedOff && offResults.length === 0 && (
+              {partialBarcode && <BarcodeFoodPreview code={offQuery.trim()} identity={partialBarcode}
+                onComplete={() => setCaptureMode('label')} />}
+              {!searchingOff && hasSearchedOff && offResults.length === 0 && !partialBarcode && (
                 <p className="food-selector-search-notice" role={offSearchFailed ? 'alert' : 'status'}>
-                  {offIncompleteFood || offIdentity ? `${offIncompleteFood?.nombre ?? offIdentity?.nombre} · Ficha incompleta. Fotografía el envase para completar los datos.`
-                    : offSearchFailed
+                  {offSearchFailed
                     ? 'No pudimos consultar el supermercado. Vuelve a buscar o registra el producto desde su etiqueta.'
                     : 'No encontramos productos con macros completos para «' + offQuery + '».'}
                 </p>
@@ -980,15 +977,15 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   })}
                 </div>
               )}
-              {!searchingOff && hasSearchedOff && (
+              {!searchingOff && hasSearchedOff && !partialBarcode && (
                 <div className="food-selector-market-actions">
-                  {recognizedFood && (
+                  {recognizedFood && !needsServing && (
                     <button type="button" className="food-selector-label-entry" disabled={savingCustom} onClick={() => void saveRecognizedFood(recognizedFood)}>
                       {savingCustom ? 'Guardando…' : 'Guardar en mi biblioteca'}
                     </button>
                   )}
                   <button type="button" className="food-selector-label-entry" disabled={savingCustom} onClick={registerFromLabel}>
-                    Registrar desde la etiqueta
+                    {needsServing ? 'Completar porción' : 'Registrar desde la etiqueta'}
                   </button>
                 </div>
               )}

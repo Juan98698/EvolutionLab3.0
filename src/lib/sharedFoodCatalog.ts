@@ -27,10 +27,15 @@ export function toSharedFood(row: SharedFoodLabel): FoodItem {
   };
 }
 
-export function hasBarcodeNutrition(food: FoodItem): boolean {
+export function hasBarcodeMacros(food: FoodItem): boolean {
   return (food.unidad === 'ml' || food.unidad === 'gr') &&
-    [food.cantidadBase, food.cantidadPorcion ?? 0].every(value => Number.isFinite(value) && value > 0 && value <= 10_000) &&
+    Number.isFinite(food.cantidadBase) && food.cantidadBase > 0 && food.cantidadBase <= 10_000 &&
     [food.caloriasBase, food.proteinaBase, food.carbohidratosBase, food.grasaBase].every(value => Number.isFinite(value) && value >= 0);
+}
+
+export function hasBarcodeNutrition(food: FoodItem): boolean {
+  const serving = food.cantidadPorcion ?? 0;
+  return hasBarcodeMacros(food) && Number.isFinite(serving) && serving > 0 && serving <= 10_000;
 }
 
 export function mergeSupermarketFoods(primary: FoodItem[], shared: FoodItem[]): FoodItem[] {
@@ -62,13 +67,13 @@ export async function searchSharedFoods(term: string): Promise<FoodItem[]> {
 
 export async function findFoodByBarcode(barcode: string, library: FoodItem[] = []) {
   const code = normalizeFoodBarcode(barcode);
-  const local = code ? library.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === code && hasBarcodeNutrition(food)) : undefined;
-  if (local) return { identity: null, food: local, lookupFailed: false };
+  const local = code ? library.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === code && hasBarcodeMacros(food)) : undefined;
+  if (local && hasBarcodeNutrition(local)) return { identity: null, food: local, lookupFailed: false };
   const [official, shared] = await Promise.allSettled([lookupOpenFoodFactsBarcode(barcode), searchSharedFoods(barcode)]);
   const identity = official.status === 'fulfilled' ? official.value : null;
   const existing = shared.status === 'fulfilled' ? shared.value[0] : undefined;
-  const choices = [existing, identity?.food].filter((food): food is FoodItem => food !== undefined);
-  return { identity, food: choices.find(hasBarcodeNutrition) ?? choices[0],
+  const choices = [existing, identity?.food, local].filter((food): food is FoodItem => food !== undefined);
+  return { identity, food: choices.find(hasBarcodeNutrition) ?? choices.find(hasBarcodeMacros),
     lookupFailed: official.status === 'rejected' || shared.status === 'rejected' };
 }
 
