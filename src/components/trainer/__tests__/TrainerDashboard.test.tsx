@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { TrainerDashboard } from '../TrainerDashboard';
 import { ConfirmDialogProvider } from '../../../context/ConfirmDialogContext';
-import { saveActiveNutritionSession, NUTRITION_ACTIVE_SESSION_KEY } from '../../../lib/nutritionDraftStore';
+import { NUTRITION_ACTIVE_SESSION_KEY, NUTRITION_DRAFT_KEY_PREFIX } from '../../../lib/nutritionDraftStore';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -231,30 +231,23 @@ describe('TrainerDashboard — renderizado general', () => {
   });
 });
 
-describe('TrainerDashboard — persistencia y recuperación de sesión nutricional', () => {
-  it('restaura automáticamente el modal de nutrición si existe una sesión activa no expirada', async () => {
-    const mockAtletaActivo = {
-      id: 'client-1',
-      nombre: 'Ana Torres',
-      email: 'ana@cliente.com',
-      rol: 'cliente' as const,
-      created_at: '2026-01-01',
-    };
-
-    saveActiveNutritionSession(mockAtletaActivo, null, trainerProfile.id);
-
+describe('TrainerDashboard — inicio con un borrador nutricional', () => {
+  it('muestra Mi equipo aunque exista una sesión antigua y conserva el borrador del atleta', async () => {
+    const [athlete] = mockClientes;
+    const draftKey = `${NUTRITION_DRAFT_KEY_PREFIX}${athlete.id}`;
+    const draft = JSON.stringify({ atletaId: athlete.id, plan: { target_calorias: 2200 }, timestamp: Date.now() });
+    localStorage.setItem(draftKey, draft);
+    localStorage.setItem(NUTRITION_ACTIVE_SESSION_KEY, JSON.stringify({
+      trainerId: trainerProfile.id,
+      atleta: athlete,
+      valuation: null,
+      timestamp: Date.now(),
+    }));
     renderTrainerDashboard();
 
-    // El modal debe montarse inmediatamente restaurando el atleta
-    const modal = await screen.findByTestId('mock-nutrition-modal');
-    expect(modal).toBeInTheDocument();
-    expect(within(modal).getByText(/Modal Nutrición: Ana Torres/i)).toBeInTheDocument();
-
-    // Al pulsar cerrar modal deliberadamente, limpia la sesión
-    fireEvent.click(within(modal).getByText('Cerrar Modal'));
-    await waitFor(() => {
-      expect(screen.queryByTestId('mock-nutrition-modal')).not.toBeInTheDocument();
-    });
+    expect(await screen.findByTestId('mock-clients-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-nutrition-modal')).not.toBeInTheDocument();
     expect(localStorage.getItem(NUTRITION_ACTIVE_SESSION_KEY)).toBeNull();
+    expect(localStorage.getItem(draftKey)).toBe(draft);
   });
 });

@@ -16,11 +16,7 @@ import { useTrainerSubscription } from '../../hooks/trainer/useTrainerSubscripti
 import { useConfirm } from '../../context/ConfirmDialogContext';
 
 import TrainerClientsTab from './tabs/TrainerClientsTab';
-import {
-  saveActiveNutritionSession,
-  getActiveNutritionSession,
-  clearActiveNutritionSession,
-} from '../../lib/nutritionDraftStore';
+import { clearLegacyNutritionSession } from '../../lib/nutritionDraftStore';
 
 // Lazy Loaded Modals
 const RegisterClientModal = lazyWithRetry(() => import('./modals/RegisterClientModal'));
@@ -88,34 +84,18 @@ export const TrainerDashboard: React.FC = () => {
   const [isAnthropometryModalOpen, setIsAnthropometryModalOpen] = useState<boolean>(false);
   const [selectedAthleteForAnthropometry, setSelectedAthleteForAnthropometry] = useState<Profile | null>(null);
 
-  // Sesión activa persistente de planificación nutricional
-  const initialNutritionSession = useRef(getActiveNutritionSession());
-  const [isNutritionModalOpen, setIsNutritionModalOpen] = useState<boolean>(() => {
-    return Boolean(initialNutritionSession.current?.atleta);
-  });
-  const [selectedAthleteForNutrition, setSelectedAthleteForNutrition] = useState<Profile | null>(() => {
-    return initialNutritionSession.current?.atleta || null;
-  });
-  const [selectedValuationForNutrition, setSelectedValuationForNutrition] = useState<ValoracionAntropometrica | null>(() => {
-    return initialNutritionSession.current?.valuation || null;
-  });
+  const [nutritionEditor, setNutritionEditor] = useState<{
+    athlete: Profile;
+    valuation: ValoracionAntropometrica | null;
+  } | null>(null);
+  const nutritionRequest = useRef(0);
+
+  useEffect(() => { clearLegacyNutritionSession(); }, []);
 
   const isPaidTrainer = Boolean(
     (trainerSubscription?.plan && trainerSubscription.plan !== 'free') ||
     (profile?.suscripcion_plan && profile.suscripcion_plan !== 'free')
   );
-
-  // Validación de seguridad: si el perfil de entrenador cargado no coincide con el de la sesión restaurada, cerrar
-  useEffect(() => {
-    if (profile?.id && isNutritionModalOpen && initialNutritionSession.current?.trainerId) {
-      if (initialNutritionSession.current.trainerId !== profile.id) {
-        clearActiveNutritionSession();
-        setIsNutritionModalOpen(false);
-        setSelectedAthleteForNutrition(null);
-        setSelectedValuationForNutrition(null);
-      }
-    }
-  }, [profile?.id, isNutritionModalOpen]);
 
   const handleOpenAnthropometryModal = (atleta: Profile) => {
     if (!isPaidTrainer) {
@@ -131,11 +111,9 @@ export const TrainerDashboard: React.FC = () => {
       showToast('🔒 La planificación de nutrición y dieta es una funcionalidad exclusiva para entrenadores con membresía de pago. ¡Actualiza tu plan para desbloquearla!', 'info');
       return;
     }
-    setSelectedAthleteForNutrition(atleta);
-    let resolvedValuation = valuation || null;
-    if (resolvedValuation) {
-      setSelectedValuationForNutrition(resolvedValuation);
-    } else {
+    const request = ++nutritionRequest.current;
+    let resolvedValuation = valuation ?? null;
+    if (!resolvedValuation) {
       try {
         const { data, error } = await supabase
           .from('valoraciones_antropometricas')
@@ -144,19 +122,12 @@ export const TrainerDashboard: React.FC = () => {
           .order('fecha', { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (data && !error) {
-          resolvedValuation = data as ValoracionAntropometrica;
-          setSelectedValuationForNutrition(resolvedValuation);
-        } else {
-          setSelectedValuationForNutrition(null);
-        }
-      } catch (e) {
-        console.error('Error al cargar valoración para nutrición:', e);
-        setSelectedValuationForNutrition(null);
+        if (data && !error) resolvedValuation = data as ValoracionAntropometrica;
+      } catch (error) {
+        console.error('Error al cargar valoración para nutrición:', error);
       }
     }
-    saveActiveNutritionSession(atleta, resolvedValuation, profile?.id);
-    setIsNutritionModalOpen(true);
+    if (request === nutritionRequest.current) setNutritionEditor({ athlete: atleta, valuation: resolvedValuation });
   };
 
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
@@ -207,7 +178,6 @@ export const TrainerDashboard: React.FC = () => {
       return;
     }
     try {
-      clearActiveNutritionSession();
       await signOut();
       navigate('/login');
     } catch (error) {
@@ -600,17 +570,13 @@ export const TrainerDashboard: React.FC = () => {
             />
           )}
 
-          {isNutritionModalOpen && selectedAthleteForNutrition && (
+          {nutritionEditor && (
             <NutritionPlannerModal
-              isOpen={isNutritionModalOpen}
-              onClose={() => {
-                clearActiveNutritionSession();
-                setIsNutritionModalOpen(false);
-                setSelectedAthleteForNutrition(null);
-                setSelectedValuationForNutrition(null);
-              }}
-              atleta={selectedAthleteForNutrition}
-              initialValuation={selectedValuationForNutrition}
+              key={nutritionEditor.athlete.id}
+              isOpen
+              onClose={() => setNutritionEditor(null)}
+              atleta={nutritionEditor.athlete}
+              initialValuation={nutritionEditor.valuation}
               trainerProfile={profile}
               showToast={showToast}
             />

@@ -1,5 +1,49 @@
 import { expect, test } from '@playwright/test';
 
+test('El entrenador vuelve a Mi equipo y recupera el borrador al abrir Nutrición', async ({ page }) => {
+  test.setTimeout(75_000);
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('legacy-nutrition-session-seeded')) return;
+    sessionStorage.setItem('legacy-nutrition-session-seeded', 'true');
+    localStorage.setItem('evolution_active_nutrition_session', JSON.stringify({
+      trainerId: 'test-trainer-id',
+      atleta: { id: 'athlete-valeria', nombre: 'Valeria R.' },
+      valuation: null,
+      timestamp: Date.now(),
+    }));
+  });
+
+  const team = page.getByRole('heading', { name: 'Tu equipo se mueve.' });
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  const openPlanner = async () => {
+    const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+    await athlete.getByText('Seguimiento y herramientas').click();
+    await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+    await expect(planner).toBeVisible({ timeout: 20_000 });
+  };
+
+  await page.goto('/login?preview=trainer');
+  await expect(team).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/trainer$/);
+  await expect(page.locator('.studio-topline')).toContainText('Mi espacio / Mi equipo');
+  await expect(planner).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('evolution_active_nutrition_session'))).toBeNull();
+
+  await openPlanner();
+  await planner.getByRole('button', { name: /Martes/ }).click();
+  const firstMeal = planner.getByTitle('Haz clic para cambiar el nombre de la comida').first();
+  const draftMealName = 'Desayuno guardado en borrador';
+  await firstMeal.fill(draftMealName);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('evolution_nutrition_draft_athlete-valeria'))).toContain(draftMealName);
+
+  await page.goto('/?preview=trainer');
+  await expect(team).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/trainer$/);
+  await expect(planner).toHaveCount(0);
+  await openPlanner();
+  await expect(firstMeal).toHaveValue(draftMealName);
+});
+
 test('El entrenador dispone de espacio para agregar alimentos y puede elegir su categoría', async ({ page }) => {
   test.setTimeout(75_000);
   const viewport = page.viewportSize();

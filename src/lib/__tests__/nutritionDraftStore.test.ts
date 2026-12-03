@@ -2,14 +2,10 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
-  saveActiveNutritionSession,
-  getActiveNutritionSession,
-  clearActiveNutritionSession,
   saveNutritionDraft,
   getNutritionDraft,
   getNutritionDraftAsync,
   clearNutritionDraft,
-  NUTRITION_ACTIVE_SESSION_KEY,
   NUTRITION_DRAFT_KEY_PREFIX,
 } from '../nutritionDraftStore';
 import { Profile, ValoracionAntropometrica } from '../../types/database.types';
@@ -41,64 +37,6 @@ describe('nutritionDraftStore', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
-  });
-
-  describe('Active Nutrition Session', () => {
-    it('guarda y recupera la sesión activa correctamente', () => {
-      saveActiveNutritionSession(mockAtleta, mockValuation, 'trainer-999');
-
-      const session = getActiveNutritionSession('trainer-999');
-      expect(session).not.toBeNull();
-      expect(session?.atleta.id).toBe('atleta-test-123');
-      expect(session?.trainerId).toBe('trainer-999');
-      expect(session?.valuation?.id).toBe('val-test-123');
-    });
-
-    it('permite recuperar la sesión activa sin filtrar por entrenador si no se pasa trainerId', () => {
-      saveActiveNutritionSession(mockAtleta, mockValuation, 'trainer-999');
-
-      const session = getActiveNutritionSession();
-      expect(session).not.toBeNull();
-      expect(session?.atleta.id).toBe('atleta-test-123');
-    });
-
-    it('devuelve null si el trainerId solicitado no coincide con el que abrió la sesión', () => {
-      saveActiveNutritionSession(mockAtleta, mockValuation, 'trainer-original');
-
-      const session = getActiveNutritionSession('otro-entrenador');
-      expect(session).toBeNull();
-    });
-
-    it('devuelve null y limpia la sesión si ha expirado (> 24 horas)', () => {
-      const expiredTimestamp = Date.now() - (25 * 60 * 60 * 1000);
-      localStorage.setItem(
-        NUTRITION_ACTIVE_SESSION_KEY,
-        JSON.stringify({
-          trainerId: 'trainer-999',
-          atleta: mockAtleta,
-          valuation: mockValuation,
-          timestamp: expiredTimestamp,
-        })
-      );
-
-      const session = getActiveNutritionSession();
-      expect(session).toBeNull();
-      expect(localStorage.getItem(NUTRITION_ACTIVE_SESSION_KEY)).toBeNull();
-    });
-
-    it('limpia deliberadamente la sesión activa al llamar a clearActiveNutritionSession', () => {
-      saveActiveNutritionSession(mockAtleta, mockValuation, 'trainer-999');
-      expect(localStorage.getItem(NUTRITION_ACTIVE_SESSION_KEY)).not.toBeNull();
-
-      clearActiveNutritionSession();
-      expect(localStorage.getItem(NUTRITION_ACTIVE_SESSION_KEY)).toBeNull();
-      expect(getActiveNutritionSession()).toBeNull();
-    });
-
-    it('maneja datos corruptos en localStorage sin lanzar excepción', () => {
-      localStorage.setItem(NUTRITION_ACTIVE_SESSION_KEY, 'invalid-json{{{');
-      expect(getActiveNutritionSession()).toBeNull();
-    });
   });
 
   describe('Nutrition Draft Store (Borradores en tiempo real)', () => {

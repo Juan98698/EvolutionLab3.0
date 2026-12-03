@@ -44,7 +44,6 @@ import {
   saveNutritionDraft,
   getNutritionDraft,
   clearNutritionDraft,
-  saveActiveNutritionSession,
 } from '../../lib/nutritionDraftStore';
 
 interface NutritionPlannerModalProps {
@@ -200,25 +199,21 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
 
   // Autoguardado con debounce de 250ms cada vez que cambie el plan o el día activo
   useEffect(() => {
-    if (!isOpen || !atleta?.id || !plan) return;
+    if (!isOpen || !atleta.id || !plan) return;
 
     const timer = setTimeout(() => {
       saveNutritionDraft(atleta.id, plan, activeDayKey);
-      saveActiveNutritionSession(atleta, resolvedValuationRef.current, trainerProfile?.id);
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [plan, activeDayKey, atleta, trainerProfile?.id, isOpen]);
+  }, [plan, activeDayKey, atleta.id, isOpen]);
 
   // Persistencia inmediata al cambiar de app, minimizar navegador, bloquear pantalla o salir
   useEffect(() => {
-    if (!isOpen || !atleta?.id) return;
+    if (!isOpen || !atleta.id) return;
 
     const flushDraft = () => {
-      if (latestPlanRef.current && atleta?.id) {
-        saveNutritionDraft(atleta.id, latestPlanRef.current, latestActiveDayKeyRef.current);
-        saveActiveNutritionSession(atleta, resolvedValuationRef.current, trainerProfile?.id);
-      }
+      saveNutritionDraft(atleta.id, latestPlanRef.current, latestActiveDayKeyRef.current);
     };
 
     const handleVisibilityChange = () => {
@@ -237,7 +232,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
       window.removeEventListener('beforeunload', flushDraft);
       flushDraft();
     };
-  }, [isOpen, atleta, trainerProfile?.id]);
+  }, [isOpen, atleta.id]);
 
   // Cargar plan existente desde Supabase o IndexedDB al abrir, o resolver última valoración
   useEffect(() => {

@@ -1,16 +1,8 @@
 import { DayOfWeek, NutritionPlan } from '../types/nutrition.types';
-import { Profile, ValoracionAntropometrica } from '../types/database.types';
 import { idbGet, idbSet } from './indexedDbStore';
 
 export const NUTRITION_ACTIVE_SESSION_KEY = 'evolution_active_nutrition_session';
 export const NUTRITION_DRAFT_KEY_PREFIX = 'evolution_nutrition_draft_';
-
-export interface ActiveNutritionSession {
-  trainerId?: string;
-  atleta: Profile;
-  valuation: ValoracionAntropometrica | null;
-  timestamp: number;
-}
 
 export interface NutritionDraft {
   atletaId: string;
@@ -19,60 +11,8 @@ export interface NutritionDraft {
   timestamp: number;
 }
 
-/**
- * Guarda la sesión activa del modal de nutrición (cuando el entrenador abre la planificación para un atleta)
- */
-export function saveActiveNutritionSession(
-  atleta: Profile,
-  valuation: ValoracionAntropometrica | null = null,
-  trainerId?: string
-): void {
-  try {
-    const session: ActiveNutritionSession = {
-      trainerId,
-      atleta,
-      valuation,
-      timestamp: Date.now(),
-    };
-    localStorage.setItem(NUTRITION_ACTIVE_SESSION_KEY, JSON.stringify(session));
-  } catch (err) {
-    console.warn('[NutritionDraftStore] Error al guardar sesión activa:', err);
-  }
-}
-
-/**
- * Obtiene la sesión activa si existe y no ha expirado (vigencia de 24 horas)
- */
-export function getActiveNutritionSession(currentTrainerId?: string): ActiveNutritionSession | null {
-  try {
-    const raw = localStorage.getItem(NUTRITION_ACTIVE_SESSION_KEY);
-    if (!raw) return null;
-    const session: ActiveNutritionSession = JSON.parse(raw);
-    if (!session || !session.atleta?.id) return null;
-
-    // Verificar expiración (24h)
-    const MAX_SESSION_AGE = 24 * 60 * 60 * 1000;
-    if (Date.now() - session.timestamp > MAX_SESSION_AGE) {
-      clearActiveNutritionSession();
-      return null;
-    }
-
-    // Si se especificó el entrenador, verificar que coincida
-    if (currentTrainerId && session.trainerId && session.trainerId !== currentTrainerId) {
-      return null;
-    }
-
-    return session;
-  } catch (err) {
-    console.warn('[NutritionDraftStore] Error al leer sesión activa:', err);
-    return null;
-  }
-}
-
-/**
- * Limpia la sesión activa (al cerrar deliberadamente el modal)
- */
-export function clearActiveNutritionSession(): void {
+// Retira el estado de interfaz de versiones que reabrían el planificador al iniciar.
+export function clearLegacyNutritionSession(): void {
   try {
     localStorage.removeItem(NUTRITION_ACTIVE_SESSION_KEY);
   } catch (err) {
