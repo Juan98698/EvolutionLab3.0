@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BASE_FOOD_CATALOG } from '../../data/foodCatalog';
 import { PACKAGED_FOOD_LABELS } from '../../data/packagedFoodLabels';
 import { normalizeFoodBarcode } from '../foodBarcode';
 import { findFoodByBarcode, hasBarcodeNutrition, searchPackagedFoods } from '../sharedFoodCatalog';
@@ -19,6 +20,16 @@ describe('Catálogo de etiquetas verificadas', () => {
         cantidadPorcion: String(label.cantidadPorcion), calorias: String(label.caloriasBase),
         proteina: String(label.proteinaBase), carbohidratos: String(label.carbohidratosBase), grasa: String(label.grasaBase),
       }), label.nombre).not.toThrow();
+    }
+  });
+
+  it('expone una sola ficha en el catálogo general con el mismo identificador y porción que el escáner', async () => {
+    for (const label of PACKAGED_FOOD_LABELS) {
+      const { food } = await findFoodByBarcode(label.codigoBarras, [], false);
+      expect(food, label.nombre).toBeDefined();
+      const catalogMatches = BASE_FOOD_CATALOG.filter(item => item.codigoBarras === food?.codigoBarras);
+      expect(catalogMatches, label.nombre).toHaveLength(1);
+      expect(catalogMatches[0], label.nombre).toBe(food);
     }
   });
 

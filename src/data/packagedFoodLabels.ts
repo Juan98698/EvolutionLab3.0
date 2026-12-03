@@ -1,4 +1,5 @@
 import type { FoodItem } from '../types/nutrition.types';
+import { normalizeFoodBarcode } from '../lib/foodBarcode';
 
 type PackagedFoodLabel = Omit<FoodItem, 'id'> & {
   codigoBarras: string;
@@ -377,3 +378,14 @@ export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
     fuente: 'Etiqueta del envase · Proteína no significativa',
   },
 ];
+
+export const VERIFIED_PACKAGED_FOODS = PACKAGED_FOOD_LABELS.flatMap(label => {
+  const codigoBarras = normalizeFoodBarcode(label.codigoBarras);
+  if (!codigoBarras) return [];
+  return [{
+    ...label,
+    id: `label_${codigoBarras}`,
+    codigoBarras,
+    subgrupo: 'Etiquetas verificadas',
+  } satisfies FoodItem];
+});

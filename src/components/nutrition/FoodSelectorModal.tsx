@@ -178,8 +178,10 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     }
 
     if (searchQuery.trim()) {
+      const barcode = normalizeFoodBarcode(searchQuery);
       const tokens = normalizeFoodSearchText(searchQuery).split(/\s+/).filter(Boolean);
       result = result.filter((f) => {
+        if (barcode && normalizeFoodBarcode(f.codigoBarras ?? '') === barcode) return true;
         const normNombre = normalizeFoodSearchText(f.nombre);
         const normSubgrupo = normalizeFoodSearchText(f.subgrupo || '');
         const normMarca = normalizeFoodSearchText(f.marca || '');
@@ -567,7 +569,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 <div className="food-selector-search-row" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type="text"
-                    placeholder="🔍 Buscar alimento (ej. pechuga, cerdo, res, avena...)"
+                    aria-label="Buscar por nombre, marca o código de barras"
+                    placeholder="Buscar alimento por nombre, marca o código"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="food-selector-search-input"

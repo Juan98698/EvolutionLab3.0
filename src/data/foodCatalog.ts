@@ -1,5 +1,6 @@
 import { FOOD_CATEGORIES, type FoodItem, type FoodGroup } from '../types/nutrition.types';
 import rawFoods from './masterFoodCatalog.json';
+import { VERIFIED_PACKAGED_FOODS } from './packagedFoodLabels';
 
 export const FOOD_GROUPS: FoodGroup[] = [...FOOD_CATEGORIES, 'Mis Alimentos'];
 
@@ -61,6 +62,9 @@ export type OfficialGroupName = (typeof OFFICIAL_46_GROUPS)[number];
 /**
  * Catálogo Maestro Oficial de Alimentos para Evolution Lab 3.0
  * Química de alimentos y factores de macronutrientes verificados
- * Fuente: Tablas de Composición de Alimentos (ICBF / USDA) y Alimentos Personalizados
+ * Fuentes: tablas de composición de alimentos (ICBF / USDA) y etiquetas verificadas.
  */
-export const BASE_FOOD_CATALOG: FoodItem[] = rawFoods as unknown as FoodItem[];
+export const BASE_FOOD_CATALOG: FoodItem[] = [
+  ...(rawFoods as unknown as FoodItem[]),
+  ...VERIFIED_PACKAGED_FOODS,
+];

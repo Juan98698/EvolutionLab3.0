@@ -1,5 +1,5 @@
 import { normalizeFoodBarcode } from './foodBarcode';
-import { PACKAGED_FOOD_LABELS } from '../data/packagedFoodLabels';
+import { VERIFIED_PACKAGED_FOODS } from '../data/packagedFoodLabels';
 import type { SharedFoodLabel } from './nutritionLabel';
 import { lookupOpenFoodFactsBarcode, normalizeFoodSearchText } from './openFoodFacts';
 import { readFoodScoopCount } from './foodScoopPortion';
@@ -11,16 +11,12 @@ const selectionsWithPortion = `${selections}, porcion_cucharas`;
 const fullSelections = `${selectionsWithPortion}, cantidad_porcion`;
 const table = 'alimentos_compartidos';
 
-const packagedFoods = new Map<string, FoodItem>();
-for (const label of PACKAGED_FOOD_LABELS) {
-  const code = normalizeFoodBarcode(label.codigoBarras);
-  if (code) packagedFoods.set(code, { ...label, id: `label_${code}`, codigoBarras: code });
-}
+const packagedFoods = new Map<string, FoodItem>(VERIFIED_PACKAGED_FOODS.map(food => [food.codigoBarras, food]));
 
 export function searchPackagedFoods(term: string): FoodItem[] {
   const tokens = normalizeFoodSearchText(term).match(/[\p{L}\p{N}]+/gu) ?? [];
   if (!tokens.length) return [];
-  return [...packagedFoods.values()].filter(food => {
+  return VERIFIED_PACKAGED_FOODS.filter(food => {
     const label = normalizeFoodSearchText(`${food.nombre} ${food.marca}`);
     return tokens.every(token => label.includes(token));
   });

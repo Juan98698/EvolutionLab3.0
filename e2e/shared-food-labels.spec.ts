@@ -412,6 +412,14 @@ test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de lo
   const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
   await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
   const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  const catalogSearch = selector.getByRole('textbox', { name: 'Buscar por nombre, marca o código de barras' });
+  const tosh = selector.getByRole('button', { name: /Galletas de yogur y fresa Tosh/ });
+  await catalogSearch.fill('Tosh yogur fresa');
+  await expect(tosh.getByText('111 kcal', { exact: true })).toBeVisible();
+  await catalogSearch.fill('7702025125524');
+  await expect(tosh).toBeVisible();
+  await tosh.click();
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('24.8');
   await selector.getByRole('button', { name: /Supermercado/i }).click();
 
   const samples = [
