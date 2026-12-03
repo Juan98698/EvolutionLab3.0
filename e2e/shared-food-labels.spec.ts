@@ -402,7 +402,7 @@ test('Vive 100 muestra los macros del envase al escanear aunque el catálogo sol
   for (const macro of ['48 kcal', 'P: 0g', 'C: 12g', 'G: 0g']) await expect(added.getByText(macro, { exact: true })).toBeVisible();
 });
 
-test('Las etiquetas verificadas de las cinco marcas funcionan sin respuesta de los catálogos remotos', async ({ page }) => {
+test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de los catálogos remotos', async ({ page }) => {
   await page.route('**/api/food-search?*', route => route.fulfill({ status: 503, json: {} }));
   await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => route.fulfill({ status: 503, json: {} }));
   await page.goto('/trainer?preview=trainer');
@@ -420,6 +420,7 @@ test('Las etiquetas verificadas de las cinco marcas funcionan sin respuesta de l
     ['7702024059561', 'Milo Activ-Go Nestlé (caja de 180 ml)', '130 kcal · P 5.8 g · C 20 g · G 3.3 g'],
     ['7702001163878', 'Yogur griego natural Alpina (vaso de 150 g)', '116 kcal · P 12 g · C 6.8 g · G 4.4 g'],
     ['7700304935079', 'Leche súper cremosa Latti (900 ml)', '130 kcal · P 7.5 g · C 8.7 g · G 7.2 g'],
+    ['7702025125524', 'Galletas de yogur y fresa Tosh (149 g)', '111 kcal · P 1.6 g · C 18 g · G 4.5 g'],
   ];
   for (const [code, name, macros] of samples) {
     await selector.getByRole('button', { name: 'Escanear código de barras' }).click();

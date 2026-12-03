@@ -22,8 +22,8 @@ describe('Catálogo de etiquetas verificadas', () => {
     }
   });
 
-  it('encuentra las cinco marcas por texto, con o sin tildes', () => {
-    for (const [term, brand] of [['Colanta', 'Colanta'], ['zenu', 'Zenú'], ['nestle', 'Nestlé'], ['Alpina', 'Alpina'], ['Latti', 'Latti']]) {
+  it('encuentra las seis marcas por texto, con o sin tildes', () => {
+    for (const [term, brand] of [['Colanta', 'Colanta'], ['zenu', 'Zenú'], ['nestle', 'Nestlé'], ['Alpina', 'Alpina'], ['Latti', 'Latti'], ['Tosh', 'Tosh']]) {
       expect(searchPackagedFoods(term)).not.toHaveLength(0);
       expect(searchPackagedFoods(term).every(food => food.marca === brand)).toBe(true);
     }
