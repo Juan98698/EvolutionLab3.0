@@ -34,9 +34,17 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   const nutritionPlanPersistence = localStorage.getItem('e2e:nutrition-plan-persistence') === '1';
   const alertSessionDate = '2026-11-20';
   const authListeners = new Set<(...args: any[]) => void>();
-  supabase.rpc = ((_name: string) => Promise.resolve({ data: [], error: null })) as any;
-
   let mockPlanObj: any = null;
+  supabase.rpc = ((name: string, args: Record<string, unknown>) => {
+    if (name === 'save_trainer_plan') {
+      mockPlanObj = { ...mockPlanObj, id: args.p_plan_id, datos_plan: args.p_datos_plan };
+      if (localStorage.getItem('e2e:superset-plan')) {
+        localStorage.setItem('e2e:superset-plan', JSON.stringify(args.p_datos_plan));
+      }
+      return Promise.resolve({ data: args.p_plan_id, error: null });
+    }
+    return Promise.resolve({ data: [], error: null });
+  }) as any;
 
   if (isE2E) {
     mockPlanObj = {

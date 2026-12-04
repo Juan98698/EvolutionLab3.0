@@ -25,9 +25,11 @@ beforeAll(async () => {
       entrenador_id uuid, modalidad text, onboarding_completado boolean DEFAULT true, marca jsonb, logo_url text, filosofia jsonb,
       suscripcion_plan text DEFAULT 'free', suscripcion_estado text DEFAULT 'activo', suscripcion_expira_at timestamptz);
     CREATE FUNCTION public.es_admin(uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id=$1 AND rol='admin') $$;
+    CREATE FUNCTION public.es_entrenador(uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id=$1 AND rol='entrenador') $$;
+    CREATE FUNCTION public.es_atleta_vigente(uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id=$1 AND (fecha_inicio IS NULL OR fecha_inicio + vigencia_dias >= current_date)) $$;
     CREATE TABLE sesiones_historial(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), cliente_id uuid REFERENCES profiles(id), fecha date, notas_generales text, express_mode boolean, express_blocks jsonb);
     CREATE TABLE sesiones_ejercicios(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sesion_id uuid REFERENCES sesiones_historial(id), nombre_ejercicio text NOT NULL, grupo_muscular text, series_reps jsonb, peso numeric, rpe_rir numeric, descanso int, volumen numeric, rm_estimado numeric, feedback_estimulo text, feedback_recuperacion text);
-    CREATE TABLE planes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), cliente_id uuid, creador_id uuid);
+    CREATE TABLE planes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), cliente_id uuid, creador_id uuid, activo boolean DEFAULT true, datos_plan jsonb);
     CREATE TABLE dias_plan(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), plan_id uuid);
     CREATE TABLE ejercicios_plan(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), dia_id uuid);
     CREATE TABLE valoraciones_antropometricas(id uuid PRIMARY KEY, cliente_id uuid);
@@ -46,6 +48,7 @@ beforeAll(async () => {
   await db.exec(migration('20261113090200_coach_invitations.sql'));
   await db.exec('REVOKE SELECT, DELETE ON sesiones_historial, sesiones_ejercicios FROM service_role');
   await db.exec(migration('20261113090300_service_session_maintenance.sql'));
+  await db.exec(migration('20261204120000_save_trainer_plan_atomically.sql'));
   await db.exec('CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user()');
 }, 60000);
 afterAll(async () => { await db?.close(); });
@@ -88,6 +91,63 @@ describe('PostgreSQL authorization and transactions', () => {
     await expect(db.query('SELECT record_training_session($1,$2,$3)', [athleteA, 'invalid', { fecha: '2026-11-13', ejercicios: [{}] }])).rejects.toThrow();
     const { rows } = await db.query('SELECT * FROM sesiones_historial');
     expect(rows).toHaveLength(0);
+  });
+  it('saves the plan and its dates together, retries safely, and keeps the active plan on conflict', async () => {
+    const plan = '50000000-0000-0000-0000-000000000001';
+    const otherPlan = '50000000-0000-0000-0000-000000000002';
+    const save = 'SELECT save_trainer_plan($1,$2,$3,$4,$5,$6) id';
+    const payload = {
+      trainingDays: [{ exercises: [
+        { nombre: 'Press', block_id: 'set-a', block_rest: 90, transition_rest: 10 },
+        { nombre: 'Remo', block_id: 'set-a', block_rest: 90, transition_rest: 10 },
+      ] }],
+    };
+    const args = [athleteA, plan, true, payload, '2026-12-04', 28];
+
+    await identity(coachA);
+    expect((await db.query(save, args)).rows).toEqual([{ id: plan }]);
+    expect((await db.query(save, args)).rows).toEqual([{ id: plan }]);
+    await expect(db.query(save, [athleteA, otherPlan, true, {}, '2026-12-05', 60])).rejects.toMatchObject({ code: '40001' });
+    expect((await db.query('SELECT id, activo, datos_plan FROM planes WHERE cliente_id=$1', [athleteA])).rows)
+      .toEqual([{ id: plan, activo: true, datos_plan: payload }]);
+    expect((await db.query('SELECT fecha_inicio::text, vigencia_dias FROM profiles WHERE id=$1', [athleteA])).rows)
+      .toEqual([{ fecha_inicio: '2026-12-04', vigencia_dias: 28 }]);
+
+    await identity(coachB);
+    await expect(db.query(save, args)).rejects.toMatchObject({ code: '42501' });
+    await identity(athleteA);
+    await expect(db.query(save, args)).rejects.toMatchObject({ code: '42501' });
+    await identity('', 'anon');
+    await expect(db.query(save, args)).rejects.toMatchObject({ code: '42501' });
+  });
+  it('rolls back a first plan and an edit if changing the profile fails', async () => {
+    const firstPlan = '50000000-0000-0000-0000-000000000003';
+    const save = 'SELECT save_trainer_plan($1,$2,$3,$4,$5,$6)';
+    await db.exec('RESET ROLE');
+    await db.exec('ALTER TABLE profiles ADD CONSTRAINT test_plan_maximum CHECK (vigencia_dias <= 365)');
+    try {
+      await identity(coachB);
+      await expect(db.query(save, [coachB, firstPlan, true, {}, '2026-12-05', 366])).rejects.toMatchObject({ code: '23514' });
+      expect((await db.query('SELECT id FROM planes WHERE cliente_id=$1', [coachB])).rows).toEqual([]);
+      await db.query(save, [coachB, firstPlan, true, { portada: 'original' }, '2026-12-05', 28]);
+      await db.query(save, [coachB, firstPlan, false, { portada: 'actualizado' }, '2026-12-06', 30]);
+      await expect(db.query(save, [coachB, firstPlan, false, { portada: 'descartar' }, '2026-12-07', 366])).rejects.toMatchObject({ code: '23514' });
+      expect((await db.query('SELECT activo, datos_plan FROM planes WHERE id=$1', [firstPlan])).rows)
+        .toEqual([{ activo: true, datos_plan: { portada: 'actualizado' } }]);
+      expect((await db.query('SELECT fecha_inicio::text, vigencia_dias FROM profiles WHERE id=$1', [coachB])).rows)
+        .toEqual([{ fecha_inicio: '2026-12-06', vigencia_dias: 30 }]);
+    } finally {
+      await db.exec('RESET ROLE');
+      await db.exec('ALTER TABLE profiles DROP CONSTRAINT test_plan_maximum');
+    }
+  });
+  it('permite al entrenador vigente actualizar su rutina propia anterior sin creador', async () => {
+    const legacy = '50000000-0000-0000-0000-000000000004';
+    await db.exec('RESET ROLE');
+    await db.query('INSERT INTO planes(id, cliente_id, activo, datos_plan) VALUES ($1,$2,true,$3)', [legacy, coachA, {}]);
+    await identity(coachA);
+    expect((await db.query('SELECT save_trainer_plan($1,$2,false,$3,NULL,28) id', [coachA, legacy, { portada: 'propia' }])).rows)
+      .toEqual([{ id: legacy }]);
   });
   it('retries a committed operation without duplicating sessions or exercises', async () => {
     await identity(athleteA);

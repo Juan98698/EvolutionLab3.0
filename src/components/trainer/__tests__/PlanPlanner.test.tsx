@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { PlanPlanner } from '../PlanPlanner';
 import { ConfirmDialogProvider } from '../../../context/ConfirmDialogContext';
 
 // Mock Router
 const mockNavigate = vi.fn();
+const { mockSavePlan } = vi.hoisted(() => ({ mockSavePlan: vi.fn() }));
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ clienteId: 'test-client-id' }),
   useNavigate: () => mockNavigate,
@@ -77,6 +78,7 @@ const mockProfile = {
 vi.mock('../../../lib/supabaseClient', () => {
   return {
     supabase: {
+      rpc: mockSavePlan,
       auth: {
         getSession: vi.fn().mockResolvedValue({ data: { session: null } })
       },
@@ -133,6 +135,7 @@ describe('PlanPlanner Component', () => {
     localStorage.clear();
     localStorage.setItem('evolution_guided_plan_v1_trainer-id', 'true');
     mockNavigate.mockClear();
+    mockSavePlan.mockReset();
   });
 
   afterEach(cleanup);
@@ -147,6 +150,30 @@ describe('PlanPlanner Component', () => {
     const title = await screen.findByText('PLANIFICADOR DE RUTINA');
     expect(title).toBeDefined();
     expect(screen.getByText('Juan Perez')).toBeDefined();
+  });
+
+  it('mantiene abierto el editor si falla Guardar cambios y Salir y deja reintentar', async () => {
+    mockSavePlan.mockResolvedValueOnce({ error: { message: 'Sin conexión' } })
+      .mockResolvedValueOnce({ data: 'plan-id', error: null });
+    render(<ConfirmDialogProvider><PlanPlanner /></ConfirmDialogProvider>);
+    await screen.findByText('PLANIFICADOR DE RUTINA');
+
+    fireEvent.click(screen.getByRole('button', { name: /Volver/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Guardar cambios y Salir/ }));
+    expect(await screen.findByText('Error al guardar: Sin conexión')).toBeVisible();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockSavePlan).toHaveBeenCalledWith('save_trainer_plan', expect.objectContaining({
+      p_cliente_id: 'test-client-id',
+      p_plan_id: 'plan-id',
+      p_crear: false,
+      p_fecha_inicio: '2026-06-30',
+      p_vigencia_dias: 28,
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Volver/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Guardar cambios y Salir/ }));
+    expect(await screen.findByText(/Plan guardado con éxito/)).toBeVisible();
+    expect(mockNavigate).toHaveBeenCalledWith('/trainer');
   });
 
   // FIX: planes antiguos sin `id` en trainingDays no deben generar el warning

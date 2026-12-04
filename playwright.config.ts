@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  testIgnore: '**/performance.spec.ts',
+  testIgnore: ['**/performance.spec.ts', '**/pwa-offline.spec.ts'],
   timeout: 45000,
   expect: {
     timeout: 5000

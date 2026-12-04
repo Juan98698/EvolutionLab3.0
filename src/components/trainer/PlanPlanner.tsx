@@ -1,7 +1,7 @@
 import { createPlanVariables, PLAN_VARIABLE_DEFINITIONS, normalizeMuscleGroup, updatePlanDay } from '../../lib/planEditing';
 import { PlannerRMCalculator } from './PlannerRMCalculator';
 import { PlanCoverEditor } from './PlanCoverEditor';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { useSupabase } from '../../context/SupabaseContext';
@@ -36,6 +36,7 @@ export const PlanPlanner: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [existingPlanId, setExistingPlanId] = useState<string | null>(null);
+  const pendingNewPlan = useRef<{ clienteId: string; planId: string } | null>(null);
 
   // Estados de interfaz y navegación
   const [variablesOpen, setVariablesOpen] = useState<boolean>(false);
@@ -402,6 +403,7 @@ export const PlanPlanner: React.FC = () => {
 
   // Cargar datos del cliente y plan
   useEffect(() => {
+    let cancelled = false;
     const loadData = async () => {
       if (!clienteId) return;
       setLoading(true);
@@ -484,6 +486,7 @@ export const PlanPlanner: React.FC = () => {
           supabase.from('profiles').select('*').eq('id', clienteId).single(),
           supabase.from('planes').select('*').eq('cliente_id', clienteId).eq('activo', true).order('created_at', { ascending: false }).limit(1)
         ]);
+        if (cancelled) return;
 
         const { data: profData, error: profError } = profResult;
         if (profError) throw profError;
@@ -494,8 +497,8 @@ export const PlanPlanner: React.FC = () => {
 
         const planData = planDataList && planDataList.length > 0 ? planDataList[0] : null;
 
+        setExistingPlanId(planData?.id ?? null);
         if (planData && planData.datos_plan) {
-          setExistingPlanId(planData.id);
           const p = planData.datos_plan as PlanData;
 
           // Leer language_mode guardado por el onboarding
@@ -622,14 +625,16 @@ export const PlanPlanner: React.FC = () => {
           showToast('Creando plan nuevo por defecto.', 'info');
         }
       } catch (err: any) {
+        if (cancelled) return;
         console.error('Error al cargar planificador:', err);
         showToast('Error al cargar: ' + err.message, 'error');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     loadData();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [clienteId, profile?.id, profile?.nombre]);
 
@@ -1161,14 +1166,14 @@ export const PlanPlanner: React.FC = () => {
 
   // Guardar Plan
   const handleSavePlan = async () => {
-    if (!clienteId) return;
+    if (!clienteId || saving) return false;
 
     // Validar nombres de días
     for (const day of trainingDays) {
       const dayNameClean = (day.name || '').trim();
       if (!dayNameClean) {
         showToast('Hay días de entrenamiento con el nombre vacío.', 'error');
-        return;
+        return false;
       }
     }
 
@@ -1231,66 +1236,42 @@ export const PlanPlanner: React.FC = () => {
     };
 
     try {
-      // 1. Guardar en Supabase (insert o update)
-      let result;
-      if (existingPlanId) {
-        result = await supabase
-          .from('planes')
-          .update({ datos_plan: planDataPayload })
-          .eq('id', existingPlanId);
-      } else {
-        const { data: { session } } = await supabase.auth.getSession();
-
-        // Antes de crear un plan nuevo, desactivar cualquier plan activo previo
-        // del mismo cliente para evitar acumulaciones de múltiples planes activos (causa de PGRST116)
-        await supabase
-          .from('planes')
-          .update({ activo: false })
-          .eq('cliente_id', clienteId)
-          .eq('activo', true);
-
-        result = await supabase
-          .from('planes')
-          .insert({
-            cliente_id: clienteId,
-            creador_id: session?.user?.id || null,
-            datos_plan: planDataPayload,
-            activo: true
-          })
-          .select('id')
-          .single();
-
-        if (result.data) {
-          setExistingPlanId(result.data.id);
+      let planId = existingPlanId;
+      if (!planId) {
+        if (pendingNewPlan.current?.clienteId !== clienteId) {
+          pendingNewPlan.current = { clienteId, planId: crypto.randomUUID() };
         }
+        planId = pendingNewPlan.current.planId;
       }
-
-      if (result.error) throw result.error;
-
-      // 2. Actualizar metadatos básicos en el perfil de Supabase (inicio y vigencia)
-      const { error: profError } = await supabase
-        .from('profiles')
-        .update({
-          fecha_inicio: portada.startDate || null,
-          vigencia_dias: parseInt(portada.planVigenciaPlan, 10) || 28
-        })
-        .eq('id', clienteId);
-
-      if (profError) throw profError;
-
-      // 3. Emitir actualización en tiempo real por el Broadcast Channel
-      const channelName = 'plan-updates:' + clienteId;
-      const channel = supabase.channel(channelName);
-      channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          channel.send({
-            type: 'broadcast',
-            event: 'plan-updated',
-            payload: { message: 'El entrenador ha modificado tu rutina.' }
-          });
-          setTimeout(() => { supabase.removeChannel(channel); }, 1000);
-        }
+      const { data: savedPlanId, error } = await supabase.rpc('save_trainer_plan', {
+        p_cliente_id: clienteId,
+        p_plan_id: planId,
+        p_crear: !existingPlanId,
+        p_datos_plan: planDataPayload,
+        p_fecha_inicio: portada.startDate || null,
+        p_vigencia_dias: parseInt(portada.planVigenciaPlan, 10) || 28,
       });
+      if (error) throw error;
+      if (savedPlanId !== planId) throw new Error('El servidor no confirmó el guardado del plan.');
+      setExistingPlanId(planId);
+      pendingNewPlan.current = null;
+
+      // Avisar al atleta después del guardado confirmado.
+      try {
+        const channel = supabase.channel('plan-updates:' + clienteId);
+        channel.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            void channel.send({
+              type: 'broadcast',
+              event: 'plan-updated',
+              payload: { message: 'El entrenador ha modificado tu rutina.' }
+            });
+            setTimeout(() => { void supabase.removeChannel(channel); }, 1000);
+          }
+        });
+      } catch (error) {
+        console.warn('El plan se guardó, pero no se pudo enviar el aviso al atleta:', error);
+      }
 
       // 4. Guardar ejercicios en la biblioteca local del entrenador para autocompletado posterior
       try {
@@ -1333,10 +1314,12 @@ export const PlanPlanner: React.FC = () => {
         console.error('Error al actualizar biblioteca de ejercicios:', e);
       }
 
-      showToast('¡Plan guardado con éxito! Sincronizado en tiempo real. ☁️', 'success');
+      showToast('¡Plan guardado con éxito!', 'success');
+      return true;
     } catch (err: any) {
       console.error('Error al guardar plan:', err);
       showToast('Error al guardar: ' + err.message, 'error');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1958,8 +1941,7 @@ export const PlanPlanner: React.FC = () => {
               <button
                 onClick={async () => {
                   setShowExitConfirm(false);
-                  await handleSavePlan();
-                  navigate('/trainer');
+                  if (await handleSavePlan()) navigate('/trainer');
                 }}
                 style={{
                   width: '100%', background: 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%)',

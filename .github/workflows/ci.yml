@@ -75,6 +75,9 @@ jobs:
       - name: Tests E2E y regresión visual (Playwright)
         run: npx playwright test
 
+      - name: Reapertura de la PWA sin conexión
+        run: npx playwright test --config=playwright.offline.config.ts
+
       - name: Compilar para medir rendimiento
         run: npm run build
 

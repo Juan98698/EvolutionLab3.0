@@ -148,8 +148,8 @@ test('Entrenador: un bloque guardado sobrevive a la reapertura y lo ejecuta el a
     { block_id: savedExercises[0].block_id, block_rest: 47, transition_rest: 9 },
   ]);
   expect(savedExercises[2].block_id).toBeUndefined();
-  await page.reload();
-  await expect(sequence(page).getByRole('listitem')).toHaveText([new RegExp(A), new RegExp(B)]);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(sequence(page).getByRole('listitem')).toHaveText([new RegExp(A), new RegExp(B)], { timeout: 20000 });
   await expect(roundRest).toHaveValue('47');
   await expect(transitionRest).toHaveValue('9');
   await page.locator('.btn-save-mobile').click();
