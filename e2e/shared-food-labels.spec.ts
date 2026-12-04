@@ -402,7 +402,7 @@ test('Vive 100 muestra los macros del envase al escanear aunque el catálogo sol
   for (const macro of ['48 kcal', 'P: 0g', 'C: 12g', 'G: 0g']) await expect(added.getByText(macro, { exact: true })).toBeVisible();
 });
 
-test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de los catálogos remotos', async ({ page }) => {
+test('Las etiquetas verificadas funcionan sin respuesta de los catálogos remotos', async ({ page }) => {
   await page.route('**/api/food-search?*', route => route.fulfill({ status: 503, json: {} }));
   await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => route.fulfill({ status: 503, json: {} }));
   await page.goto('/trainer?preview=trainer');
@@ -420,6 +420,8 @@ test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de lo
   await expect(tosh).toBeVisible();
   await tosh.click();
   await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('25');
+  await catalogSearch.fill('natri tortilla');
+  await expect(selector.getByRole('button', { name: /Tortilla integral de trigo Natri/ })).toBeVisible();
   await selector.getByRole('button', { name: /Supermercado/i }).click();
 
   const samples = [
@@ -429,6 +431,8 @@ test('Las etiquetas verificadas de las seis marcas funcionan sin respuesta de lo
     ['7702001163205', 'Avena original Alpina (botella de 280 g)', '138 kcal · P 4 g · C 22 g · G 3.8 g'],
     ['7700304263141', 'Bebida láctea fermentada de fresa Latti (bolsa de 200 ml)', '123 kcal · P 5 g · C 21 g · G 2.1 g'],
     ['7702007086553', 'Barras de cereal Tosh con crema de maní (6 × 25 g)', '115 kcal · P 5.5 g · C 11 g · G 6.3 g'],
+    ['7700304843251', 'Bebida láctea con proteína Natri sabor chocolate (250 ml)', '157 kcal · P 16 g · C 15 g · G 3.7 g'],
+    ['7700304070107', 'Tostadas de maíz Natri (70 g)', '101 kcal · P 1.5 g · C 24 g · G 0 g'],
   ];
   for (const [code, name, macros] of samples) {
     await selector.getByRole('button', { name: 'Escanear código de barras' }).click();

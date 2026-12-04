@@ -33,8 +33,8 @@ describe('Catálogo de etiquetas verificadas', () => {
     }
   });
 
-  it('encuentra las seis marcas por texto, con o sin tildes', () => {
-    for (const [term, brand] of [['Colanta', 'Colanta'], ['zenu', 'Zenú'], ['nestle', 'Nestlé'], ['Alpina', 'Alpina'], ['Latti', 'Latti'], ['Tosh', 'Tosh']]) {
+  it('encuentra las marcas por texto, con o sin tildes', () => {
+    for (const [term, brand] of [['Colanta', 'Colanta'], ['zenu', 'Zenú'], ['nestle', 'Nestlé'], ['Alpina', 'Alpina'], ['Latti', 'Latti'], ['Tosh', 'Tosh'], ['natri', 'Natri']]) {
       expect(searchPackagedFoods(term)).not.toHaveLength(0);
       expect(searchPackagedFoods(term).every(food => food.marca === brand)).toBe(true);
     }
@@ -67,6 +67,10 @@ describe('Catálogo de etiquetas verificadas', () => {
     ['7702024381358', 23, 114, 0.9, 16, 5.3],
     ['7501058617453', 30, 113, 2, 25, 0.8],
     ['7506475117692', 30, 114, 2.2, 25, 0.9],
+    ['7700304886708', 28, 106, 2.5, 23, 0.5],
+    ['7700304070107', 28, 101, 1.5, 24, 0],
+    ['7700304535392', 30, 120, 6.5, 15, 4.9],
+    ['7700304141760', 30, 166, 5.7, 10, 12],
   ])('respeta la porción y la tabla del envase exacto %s aunque las presentaciones se parezcan', async (code, serving, kcal, protein, carbs, fat) => {
     const { food } = await findFoodByBarcode(code, [], false);
     expect(food).toMatchObject({
@@ -82,6 +86,9 @@ describe('Catálogo de etiquetas verificadas', () => {
     ['7700304159482', 'gr', 30, 88, 5.9, 1.5, 6.5],
     ['7702001043934', 'gr', 150, 117, 3.9, 18, 3.3],
     ['7702001044115', 'gr', 200, 162, 5, 26, 4.2],
+    ['7700304356058', 'ml', 250, 157, 16, 15, 3.7],
+    ['7700304843251', 'ml', 250, 157, 16, 15, 3.7],
+    ['7700304366033', 'gr', 30, 129, 18, 9.2, 2.1],
   ])('conserva la unidad, la porción y los macros declarados en el envase %s', async (code, unit, serving, kcal, protein, carbs, fat) => {
     const { food } = await findFoodByBarcode(code, [], false);
     expect(food).toMatchObject({
