@@ -433,6 +433,8 @@ test('Las etiquetas verificadas funcionan sin respuesta de los catálogos remoto
     ['7702007086553', 'Barras de cereal Tosh con crema de maní (6 × 25 g)', '115 kcal · P 5.5 g · C 11 g · G 6.3 g'],
     ['7700304843251', 'Bebida láctea con proteína Natri sabor chocolate (250 ml)', '157 kcal · P 16 g · C 15 g · G 3.7 g'],
     ['7700304070107', 'Tostadas de maíz Natri (70 g)', '101 kcal · P 1.5 g · C 24 g · G 0 g'],
+    ['7700304916238', 'Vinagre de sidra de manzana Natri (250 ml)', '0.12 kcal · P 0 g · C 0.03 g · G 0 g'],
+    ['7700304863518', 'Té blanco Natri sabor mangostino (200 ml)', '0 kcal · P 0 g · C 0 g · G 0 g'],
   ];
   for (const [code, name, macros] of samples) {
     await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
