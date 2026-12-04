@@ -21,6 +21,7 @@ import { BASE_FOOD_CATALOG } from '../data/foodCatalog';
 import { normalizeFoodSearchText } from './openFoodFacts';
 import { normalizeFoodBarcode } from './foodBarcode';
 import { readFoodScoopCount } from './foodScoopPortion';
+import { convertFoodAmount, getMealFoodGramsPerUnit, withVerifiedFoodUnits, type FoodMeasurement } from './foodUnitPortion';
 
 export { normalizeFoodSearchText, searchOpenFoodFacts } from './openFoodFacts';
 
@@ -211,6 +212,19 @@ export function recalculateFoodItemMacros(
   };
 }
 
+export function changeMealFoodMeasure(food: MealFoodItem, measure: FoodMeasurement): MealFoodItem {
+  const gramsPerUnit = getMealFoodGramsPerUnit(food);
+  if (!gramsPerUnit || food.unidad === measure) return food;
+  const resolved = recalculateFoodItemMacros(food, food.cantidad);
+  return {
+    ...resolved,
+    unidad: measure,
+    cantidad: convertFoodAmount(resolved.cantidad, measure, gramsPerUnit),
+    cantidadBase: convertFoodAmount(resolved.cantidadBase, measure, gramsPerUnit),
+    gramosPorUnidad: gramsPerUnit,
+  };
+}
+
 /**
  * Autocura y asegura que todos los alimentos de un plan nutricional tengan sus valores
  * base intactos y que ningún alimento con cantidad > 0 quede congelado en 0 macros
@@ -378,7 +392,9 @@ export function calculateEquivalentPortion(
   if (qty <= 0) return null;
 
   // Límite ergonómico culinario: evitar multiplicaciones desproporcionadas (ej. más de 3.5x del peso prescrito o más de 450g)
-  const maxReasonableQty = Math.max((Number(targetFood.cantidad) || 100) * 3.5, 420);
+  const gramsPerUnit = targetFood.unidad === 'u' ? getMealFoodGramsPerUnit(targetFood) : undefined;
+  const targetAmount = (Number(targetFood.cantidad) || 100) * (gramsPerUnit ?? 1);
+  const maxReasonableQty = Math.max(targetAmount * 3.5, 420);
   if (!isDiscreteUnit && qty > maxReasonableQty) {
     return null;
   }
@@ -940,7 +956,7 @@ export function validateAndSanitizeFood(food: Partial<FoodItem>): {
     codigoBarras: food.codigoBarras,
   };
 
-  return { valid: true, food: sanitized, warning };
+  return { valid: true, food: withVerifiedFoodUnits(sanitized), warning };
 }
 
 // PERSISTENCIA OFFLINE EN INDEXEDDB

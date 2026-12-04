@@ -5,6 +5,7 @@ import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, hasBarcodeNutrition, mergeSupermarketFoods, searchPackagedFoods, searchSharedFoods } from '../../lib/sharedFoodCatalog';
 import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
+import { convertFoodAmount, formatFoodUnitServing, getFoodGramsPerUnit, withVerifiedFoodUnits, type FoodMeasurement } from '../../lib/foodUnitPortion';
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
 import './NutritionEditing.css';
 import {
@@ -77,6 +78,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   // Alimento seleccionado para agregar con su porción
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(null);
   const [portionAmount, setPortionAmount] = useState<number>(100);
+  const [portionMeasure, setPortionMeasure] = useState<FoodMeasurement>('gr');
+  const gramsPerUnit = selectedFood && getFoodGramsPerUnit(selectedFood);
+  const byUnit = Boolean(gramsPerUnit && portionMeasure === 'u');
   const suggestedPortion = selectedFood?.cantidadPorcion;
   const scoopLabel = selectedFood?.cucharasPorcion && suggestedPortion
     ? formatFoodScoopPortion(suggestedPortion, selectedFood.cucharasPorcion) : undefined;
@@ -113,15 +117,24 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   // Al seleccionar un alimento, inicializar la cantidad con su porción base
   const handleSelectFood = (food: FoodItem) => {
-    setSelectedFood(food);
-    setPortionAmount((food.cucharasPorcion && food.cantidadPorcion) || food.cantidadBase || 100);
+    const selected = withVerifiedFoodUnits(food);
+    const supportsUnits = Boolean(getFoodGramsPerUnit(selected));
+    setSelectedFood(selected);
+    setPortionMeasure(supportsUnits ? 'u' : 'gr');
+    setPortionAmount(supportsUnits ? 1 : (food.cucharasPorcion && food.cantidadPorcion) || food.cantidadBase || 100);
+  };
+
+  const handleChangePortionMeasure = (measure: FoodMeasurement) => {
+    if (!gramsPerUnit || measure === portionMeasure) return;
+    setPortionAmount(amount => convertFoodAmount(amount, measure, gramsPerUnit));
+    setPortionMeasure(measure);
   };
 
   // Preview de macros en tiempo real según la porción ingresada
   const portionPreview = useMemo(() => {
     if (!selectedFood) return { calorias: 0, proteina: 0, carbohidratos: 0, grasa: 0 };
-    return calculatePortionMacros(selectedFood, portionAmount);
-  }, [selectedFood, portionAmount]);
+    return calculatePortionMacros(selectedFood, byUnit && gramsPerUnit ? portionAmount * gramsPerUnit : portionAmount);
+  }, [selectedFood, portionAmount, byUnit, gramsPerUnit]);
 
   // Lista combinada de catálogo base + personalizados locales
   const combinedCatalog = useMemo(() => {
@@ -412,7 +425,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   // Confirmar y agregar al plan
   const handleConfirmAdd = () => {
-    if (!selectedFood) return;
+    if (!selectedFood || portionAmount <= 0) return;
 
     const item: MealFoodItem = {
       id: 'item_' + Math.random().toString(36).substring(2, 9),
@@ -420,9 +433,10 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       nombre: selectedFood.nombre,
       grupo: selectedFood.grupo,
       subgrupo: selectedFood.subgrupo,
-      cantidad: Number(portionAmount) || 0,
-      cantidadBase: selectedFood.cantidadBase,
-      unidad: selectedFood.unidad,
+      cantidad: portionAmount,
+      cantidadBase: byUnit && gramsPerUnit ? selectedFood.cantidadBase / gramsPerUnit : selectedFood.cantidadBase,
+      unidad: byUnit ? 'u' : selectedFood.unidad,
+      ...(gramsPerUnit && { gramosPorUnidad: gramsPerUnit }),
       calorias: portionPreview.calorias,
       proteina: portionPreview.proteina,
       carbohidratos: portionPreview.carbohidratos,
@@ -797,7 +811,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                         </div>
                         <div className="food-selector-card-bottom">
                           <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
-                            Base: {f.cantidadBase} {f.unidad} • {f.grupo}
+                            {f.unidadesPorcion && f.cantidadPorcion && f.cantidadPorcion === f.cantidadBase
+                              ? formatFoodUnitServing(f.unidadesPorcion, f.cantidadPorcion)
+                              : `Base: ${f.cantidadBase} ${f.unidad}`} • {f.grupo}
                           </div>
                           <div style={{ textAlign: 'right' }}>
                             <span style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
@@ -959,6 +975,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                           <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
                             {f.cucharasPorcion && f.cantidadPorcion
                               ? formatFoodScoopPortion(f.cantidadPorcion, f.cucharasPorcion)
+                              : f.unidadesPorcion && f.cantidadPorcion && f.cantidadBase === f.cantidadPorcion
+                                ? formatFoodUnitServing(f.unidadesPorcion, f.cantidadPorcion)
                               : `Por ${f.cantidadBase} ${f.unidad === 'gr' ? 'g' : f.unidad}`}
                             {!f.cucharasPorcion && f.cantidadPorcion && f.cantidadPorcion !== f.cantidadBase && (
                               <div>Porción del envase: {f.cantidadPorcion} {f.unidad === 'gr' ? 'g' : f.unidad}</div>
@@ -1252,9 +1270,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
               <input
                 type="number"
                 aria-label="Cantidad a agregar"
-                min="1"
+                min="0"
                 step="any"
-                value={portionAmount}
+                value={portionAmount || ''}
                 onChange={(e) => setPortionAmount(Math.max(0, Number(e.target.value) || 0))}
                 style={{
                   width: '80px',
@@ -1268,16 +1286,32 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   textAlign: 'center',
                 }}
               />
-              <span style={{ fontSize: '12px', color: '#a4b0a8' }}>
-                {selectedFood.unidad}
-              </span>
-              {suggestedPortion && (scoopLabel || suggestedPortion !== selectedFood.cantidadBase) && (
+              {gramsPerUnit ? (
+                <select className="nutrition-portion-measure" aria-label="Medida de la porción" value={portionMeasure}
+                  onChange={event => handleChangePortionMeasure(event.target.value as FoodMeasurement)}>
+                  <option value="u">Unidades</option>
+                  <option value="gr">Gramos (g)</option>
+                </select>
+              ) : <span style={{ fontSize: '12px', color: '#a4b0a8' }}>{selectedFood.unidad}</span>}
+              {!gramsPerUnit && suggestedPortion && (scoopLabel || suggestedPortion !== selectedFood.cantidadBase) && (
                 <button type="button" className="food-selector-portion-preset" aria-pressed={portionAmount === suggestedPortion}
                   onClick={() => setPortionAmount(suggestedPortion)}>
                   {scoopLabel ?? `Porción del envase (${suggestedPortion} ${selectedFood.unidad === 'gr' ? 'g' : selectedFood.unidad})`}
                 </button>
               )}
             </div>
+            {gramsPerUnit && (
+              <div className="food-selector-unit-options">
+                <span>{byUnit && portionAmount
+                  ? formatFoodUnitServing(portionAmount, portionAmount * gramsPerUnit)
+                  : formatFoodUnitServing(1, gramsPerUnit)}</span>
+                {byUnit && [1, 2, 3, 4].map(count => (
+                  <button key={count} type="button" className="food-selector-portion-preset"
+                    aria-label={count === 1 ? '1 unidad' : `${count} unidades`}
+                    aria-pressed={portionAmount === count} onClick={() => setPortionAmount(count)}>{count}</button>
+                ))}
+              </div>
+            )}
 
             {/* Preview de macros calculados para esa porción */}
             <div style={{ fontSize: '12px', display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -1292,6 +1326,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
             <button
               type="button"
               onClick={handleConfirmAdd}
+              disabled={portionAmount <= 0}
               className="food-selector-bottom-btn"
               style={{
                 background: 'var(--theme-primary, #91b6a1)',

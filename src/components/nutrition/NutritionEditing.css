@@ -117,7 +117,36 @@
 .food-selector-market-actions .food-selector-label-entry { margin-top: 0; }
 .food-selector-library-status { margin: 0 0 12px; font-size: .8125rem; }
 .food-selector-portion-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.food-selector-portion-controls input { min-height: 44px; }
 .food-selector-portion-preset[aria-pressed="true"] { border-color: var(--theme-primary, #91b6a1); }
+
+.nutrition-portion-measure {
+  width: auto;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.18));
+  border-radius: 6px;
+  background: var(--studio-surface, #121829);
+  color: var(--studio-text, #fff);
+  font-size: 0.8125rem;
+}
+
+.food-selector-unit-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--studio-muted, #a4b0a8);
+  font-size: 0.8125rem;
+}
+
+.food-selector-unit-options button { min-width: 44px; min-height: 44px; }
+.food-selector-unit-options button[aria-pressed="true"] {
+  background: var(--theme-primary, #91b6a1);
+  color: #0d1911;
+}
+
+.nutrition-food-row-bottom { flex-wrap: wrap; }
 
 .food-selector-custom-form { display: grid; gap: 12px; }
 .food-selector-custom-form :is(input, select) { min-width: 0; min-height: 44px; }

@@ -4,6 +4,9 @@ import { PACKAGED_FOOD_LABELS } from '../../data/packagedFoodLabels';
 import { normalizeFoodBarcode } from '../foodBarcode';
 import { findFoodByBarcode, hasBarcodeNutrition, searchPackagedFoods } from '../sharedFoodCatalog';
 import { validateSharedLabel } from '../nutritionLabel';
+import { getFoodGramsPerUnit } from '../foodUnitPortion';
+import { calculateEquivalentPortion, calculatePortionMacros, changeMealFoodMeasure, recalculateFoodItemMacros } from '../nutritionEngine';
+import type { MealFoodItem } from '../../types/nutrition.types';
 
 describe('Catálogo de etiquetas verificadas', () => {
   it('tiene un GTIN único y una porción con valores válidos para cada presentación', () => {
@@ -38,6 +41,51 @@ describe('Catálogo de etiquetas verificadas', () => {
       expect(searchPackagedFoods(term)).not.toHaveLength(0);
       expect(searchPackagedFoods(term).every(food => food.marca === brand)).toBe(true);
     }
+  });
+
+  it.each([
+    ['7700304886708', 4, 28],   // Natri: tostadas multicereal
+    ['7701101270332', 2, 36],   // Zenú: mortadela de pollo de 450 g
+    ['7701101270158', 2, 35],   // Zenú: la presentación de 250 g pesa distinto
+    ['7702025148578', 3, 25],   // Tosh: galletas de ajonjolí
+    ['7702024086185', 2, 25],   // Nestlé: Mini Cocosette
+    ['7702129020350', 1, 30],   // Colanta: queso mozzarella
+    ['7700304579181', 2, 33],   // Latti: mozzarella tajado
+    ['7700304759651', 1.5, 30], // Latti: mozzarella de búfala
+    ['7702001173266', 1, 30],   // Alpina: quesito
+  ])('resuelve las unidades y gramos de la etiqueta al escanear %s', async (barcode, pieces, grams) => {
+    const { food } = await findFoodByBarcode(barcode, [], false);
+    expect(food).toMatchObject({ unidadesPorcion: pieces, cantidadPorcion: grams, unidad: 'gr' });
+    expect(getFoodGramsPerUnit(food!)).toBeCloseTo(grams / pieces);
+    // Las fichas personales guardadas antes del cambio recuperan la equivalencia por código.
+    const { food: saved } = await findFoodByBarcode(barcode, [{ ...food!, id: 'personal', unidadesPorcion: undefined }], false);
+    expect(saved).toMatchObject({ id: 'personal', unidadesPorcion: pieces, cantidadPorcion: grams });
+  });
+
+  it('conserva los macros al reabrir y convertir una cantidad guardada en unidades', async () => {
+    const { food } = await findFoodByBarcode('7700304886708', [], false);
+    const original: MealFoodItem = {
+      ...food!, id: 'meal-toast', foodId: food!.id, cantidad: 28,
+      ...calculatePortionMacros(food!, 28),
+    };
+    const units = changeMealFoodMeasure(original, 'u');
+    expect(units).toMatchObject({ cantidad: 4, cantidadBase: 4, unidad: 'u', gramosPorUnidad: 7, calorias: 106 });
+    const reopened: MealFoodItem = JSON.parse(JSON.stringify(units));
+    const edited = recalculateFoodItemMacros(reopened, 2);
+    expect(edited).toMatchObject({ cantidad: 2, unidad: 'u', calorias: 53, carbohidratos: 11.5 });
+    expect(changeMealFoodMeasure(edited, 'gr')).toMatchObject({ cantidad: 14, cantidadBase: 28, calorias: 53 });
+  });
+
+  it('usa el mismo peso para calcular equivalencias del plan en gramos y en unidades', async () => {
+    const { food } = await findFoodByBarcode('7702001163946', [], false);
+    const grams: MealFoodItem = {
+      ...food!, id: 'meal-yogurt', foodId: food!.id, cantidad: 450,
+      ...calculatePortionMacros(food!, 450),
+    };
+    const units = changeMealFoodMeasure(grams, 'u');
+    const candidate = { ...food!, id: 'yogurt-equivalent' };
+    expect(calculateEquivalentPortion(units, candidate)).toMatchObject({ cantidad: 450, unidad: 'gr' });
+    expect(calculateEquivalentPortion(units, candidate)).toEqual(calculateEquivalentPortion(grams, candidate));
   });
 
   it('resuelve el código del sobre y el de la bolsa con los macros de sus etiquetas', async () => {

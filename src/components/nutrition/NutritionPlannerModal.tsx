@@ -24,8 +24,10 @@ import {
   normalizeFoodSearchText,
   getUniquePrescribedFoods,
   recalculateFoodItemMacros,
+  changeMealFoodMeasure,
   healPlanFoodItems,
 } from '../../lib/nutritionEngine';
+import { getMealFoodGramsPerUnit, type FoodMeasurement } from '../../lib/foodUnitPortion';
 import { supabase } from '../../lib/supabaseClient';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import FoodSelectorModal from './FoodSelectorModal';
@@ -610,7 +612,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
     });
   };
 
-  const handleUpdateFoodQuantity = (mealIndex: number, foodIndex: number, newQty: number) => {
+  const handleUpdateFoodQuantity = (mealIndex: number, foodIndex: number, change: number | FoodMeasurement) => {
     setPlan((prev) => {
       const day = prev.datos_plan.days[activeDayKey];
       if (!day) return prev;
@@ -622,7 +624,9 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
       const food = targetMeal.foods[foodIndex];
       if (!food) return prev;
 
-      const updatedFood = recalculateFoodItemMacros(food, newQty);
+      const updatedFood = typeof change === 'number'
+        ? recalculateFoodItemMacros(food, change)
+        : changeMealFoodMeasure(food, change);
 
       const newFoods = [...targetMeal.foods];
       newFoods[foodIndex] = updatedFood;
@@ -1638,7 +1642,9 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                   <input
                                     type="number"
+                                    aria-label={`Cantidad de ${food.nombre}`}
                                     min="0"
+                                    step="any"
                                     value={food.cantidad === 0 ? '' : food.cantidad}
                                     placeholder="0"
                                     onChange={(e) => {
@@ -1664,9 +1670,14 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
                                       fontWeight: 700,
                                     }}
                                   />
-                                  <span style={{ fontSize: '12px', color: '#a4b0a8' }}>
-                                    {food.unidad}
-                                  </span>
+                                  {getMealFoodGramsPerUnit(food) ? (
+                                    <select className="nutrition-portion-measure" aria-label={`Medida de ${food.nombre}`}
+                                      value={food.unidad}
+                                      onChange={(event) => handleUpdateFoodQuantity(mIdx, fIdx, event.target.value as FoodMeasurement)}>
+                                      <option value="u">Unidades</option>
+                                      <option value="gr">Gramos (g)</option>
+                                    </select>
+                                  ) : <span style={{ fontSize: '12px', color: '#a4b0a8' }}>{food.unidad}</span>}
                                 </div>
 
                                 {/* Macros del alimento */}

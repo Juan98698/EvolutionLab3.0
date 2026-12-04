@@ -4,6 +4,7 @@ import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, hasBarcodeMacros, hasBarcodeNutrition, publishSharedFood, toSharedFood } from '../../lib/sharedFoodCatalog';
 import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
+import { formatFoodUnitServing, getFoodGramsPerUnit } from '../../lib/foodUnitPortion';
 import { applyLabelSuggestion, EMPTY_LABEL, LABEL_NUTRIENTS, missingLabelFields, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
 import { calculatePortionMacros } from '../../lib/nutritionEngine';
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
@@ -345,6 +346,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const hasPortion = product && hasBarcodeNutrition(product);
   const serving = product?.cantidadPorcion && product.cantidadPorcion !== product.cantidadBase
     ? calculatePortionMacros(product, product.cantidadPorcion) : null;
+  const unitServing = product?.unidadesPorcion && product.cantidadPorcion && getFoodGramsPerUnit(product)
+    ? formatFoodUnitServing(product.unidadesPorcion, product.cantidadPorcion) : undefined;
   const unit = product?.unidad === 'gr' ? 'g' : product?.unidad;
   const reviewedGrams = Number(draft.cantidad_base.replace(',', '.'));
   const suggestedAmount = selectedColumn === null ? undefined : columns[selectedColumn]?.suggestedAmount;
@@ -466,12 +469,14 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
         : step.alreadyShared ? 'Ya existe una ficha compartida para este código.' : step.food.fuente}</p>
       {step.food.cucharasPorcion && step.food.cantidadPorcion === step.food.cantidadBase
         ? <p>{formatFoodScoopPortion(step.food.cantidadBase, step.food.cucharasPorcion)}</p>
-        : <p>Por {step.food.cantidadBase} {unit}{step.food.cantidadPorcion === step.food.cantidadBase ? ' · 1 porción' : ''}</p>}
+        : unitServing && !serving
+          ? <p>Porción del envase · {unitServing}</p>
+          : <p>Por {step.food.cantidadBase} {unit}{step.food.cantidadPorcion === step.food.cantidadBase ? ' · 1 porción' : ''}</p>}
       <p>{step.food.caloriasBase} kcal · P {step.food.proteinaBase} g · C {step.food.carbohidratosBase} g · G {step.food.grasaBase} g</p>
       {serving && <div className="shared-food-serving">
         <p>{step.food.cucharasPorcion
           ? formatFoodScoopPortion(step.food.cantidadPorcion!, step.food.cucharasPorcion)
-          : `Porción del envase (${step.food.cantidadPorcion} ${unit})`}</p>
+          : unitServing ? `Porción del envase · ${unitServing}` : `Porción del envase (${step.food.cantidadPorcion} ${unit})`}</p>
         <p>{serving.calorias} kcal · P {serving.proteina} g · C {serving.carbohidratos} g · G {serving.grasa} g</p>
       </div>}
       {!hasPortion && <p>Porción del envase pendiente.</p>}

@@ -31,6 +31,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   const trainerAlertsLayout = localStorage.getItem('e2e:trainer-alerts-layout') === '1';
   const sharedFoodLabels = localStorage.getItem('e2e:shared-food-labels') === '1';
   const personalFoodLabels = localStorage.getItem('e2e:personal-food-labels') === '1';
+  const nutritionPlanPersistence = localStorage.getItem('e2e:nutrition-plan-persistence') === '1';
   const alertSessionDate = '2026-11-20';
   const authListeners = new Set<(...args: any[]) => void>();
   supabase.rpc = ((_name: string) => Promise.resolve({ data: [], error: null })) as any;
@@ -171,7 +172,8 @@ export function installSupabaseMock(supabase: SupabaseClient) {
 
   const originalFrom = supabase.from.bind(supabase);
   supabase.from = (table: string) => {
-    if (!isE2E || (sharedFoodLabels && table === 'alimentos_compartidos') || (personalFoodLabels && table === 'alimentos_personalizados')) {
+    if (!isE2E || (sharedFoodLabels && table === 'alimentos_compartidos') || (personalFoodLabels && table === 'alimentos_personalizados')
+      || (nutritionPlanPersistence && table === 'planes_nutricionales')) {
       return originalFrom(table);
     }
 

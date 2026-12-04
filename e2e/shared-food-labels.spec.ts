@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import type { NutritionPlan } from '../src/types/nutrition.types';
 
 const barcode = '7701101361344';
 function labelPicture(name: string) {
@@ -419,7 +420,8 @@ test('Las etiquetas verificadas funcionan sin respuesta de los catálogos remoto
   await catalogSearch.fill('7702007086553');
   await expect(tosh).toBeVisible();
   await tosh.click();
-  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('25');
+  await expect(selector.getByLabel('Cantidad a agregar')).toHaveValue('1');
+  await expect(selector.getByLabel('Medida de la porción')).toHaveValue('u');
   await catalogSearch.fill('natri tortilla');
   await expect(selector.getByRole('button', { name: /Tortilla integral de trigo Natri/ })).toBeVisible();
   await selector.getByRole('button', { name: /Supermercado/i }).click();
@@ -455,6 +457,76 @@ test('Las etiquetas verificadas funcionan sin respuesta de los catálogos remoto
   await selector.getByRole('button', { name: /Agregar a/i }).click();
   const row = planner.locator('.nutrition-food-item-row').filter({ hasText: 'Leche en polvo entera Colanta (bolsa de 200 g)' });
   await expect(row.getByText('128 kcal', { exact: true })).toBeVisible();
+});
+
+test('Las tostadas Natri se escanean y se guardan por unidades o gramos', async ({ page }, testInfo) => {
+  const code = '7700304886708';
+  const name = 'Tostadas multicereal Natri (70 g)';
+  const usingCamera = testInfo.project.name === 'chromium';
+  await page.addInitScript(() => localStorage.setItem('e2e:nutrition-plan-persistence', '1'));
+  if (usingCamera) await mockBarcodeCamera(page, code);
+  await page.route('**/api/food-search?*', route => route.fulfill({ status: 503, json: {} }));
+  let saved: NutritionPlan | undefined;
+  await page.route('**/rest/v1/planes_nutricionales*', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: saved ? [saved] : [] });
+    const body = route.request().postDataJSON();
+    saved = { ...(Array.isArray(body) ? body[0] : body), id: 'c1662186-e1e0-4a08-a63e-f331812132ea' };
+    return route.fulfill({ status: 201, json: { id: saved?.id } });
+  });
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  const nutrition = athlete.getByRole('button', { name: 'Nutrición', exact: true });
+  await nutrition.click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
+  if (usingCamera) {
+    await selector.getByRole('button', { name: 'Activar cámara' }).click();
+  } else {
+    await selector.getByLabel('Código de barras del empaque').fill(code);
+    await selector.getByRole('button', { name: 'Consultar producto' }).click();
+  }
+  await expect(selector.getByRole('heading', { name })).toBeVisible();
+  await expect(selector.getByText('Porción del envase · 4 unidades (28 g)')).toBeVisible();
+  await selector.getByRole('button', { name: 'Usar producto' }).click();
+
+  const footer = selector.locator('.food-selector-bottom-bar');
+  const quantity = footer.getByLabel('Cantidad a agregar');
+  const measure = footer.getByLabel('Medida de la porción');
+  await expect(measure).toHaveValue('u');
+  await expect(quantity).toHaveValue('1');
+  await expect(footer.getByText('1 unidad (7 g)', { exact: true })).toBeVisible();
+  await expect(footer.getByText('27 kcal', { exact: true })).toBeVisible();
+  await footer.getByRole('button', { name: '4 unidades', exact: true }).click();
+  await expect(footer.getByText('106 kcal', { exact: true })).toBeVisible();
+  await quantity.fill('5');
+  await expect(footer.getByText('133 kcal', { exact: true })).toBeVisible();
+  await measure.selectOption('gr');
+  await expect(quantity).toHaveValue('35');
+  await quantity.fill('21');
+  await measure.selectOption('u');
+  await expect(quantity).toHaveValue('3');
+  await footer.getByRole('button', { name: /Agregar a/i }).click();
+
+  const row = planner.locator('.nutrition-food-item-row').filter({ hasText: name });
+  const savedQuantity = row.getByLabel(`Cantidad de ${name}`);
+  const savedMeasure = row.getByLabel(`Medida de ${name}`);
+  await expect(savedQuantity).toHaveValue('3');
+  await expect(row.getByText('80 kcal', { exact: true })).toBeVisible();
+  await planner.getByRole('button', { name: /GUARDAR PLAN/i }).click();
+  await expect.poll(() => saved?.datos_plan.days.lunes.meals[0].foods).toEqual(expect.arrayContaining([
+    expect.objectContaining({ nombre: name, cantidad: 3, unidad: 'u', cantidadBase: 4, gramosPorUnidad: 7, calorias: 80 }),
+  ]));
+  await planner.getByRole('button', { name: 'Cerrar plan nutricional' }).click();
+  await nutrition.click();
+  await expect(savedQuantity).toHaveValue('3');
+  await expect(savedMeasure).toHaveValue('u');
+  await savedMeasure.selectOption('gr');
+  await expect(savedQuantity).toHaveValue('21');
+  await expect(row.getByText('80 kcal', { exact: true })).toBeVisible();
 });
 
 test('La consulta de una bebida incompleta conserva su identidad y guarda la porción revisada', async ({ page }) => {

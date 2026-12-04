@@ -1,8 +1,9 @@
 import { normalizeFoodBarcode } from './foodBarcode';
-import { VERIFIED_PACKAGED_FOODS } from '../data/packagedFoodLabels';
+import { getVerifiedPackagedFood, VERIFIED_PACKAGED_FOODS } from '../data/packagedFoodLabels';
 import type { SharedFoodLabel } from './nutritionLabel';
 import { lookupOpenFoodFactsBarcode, normalizeFoodSearchText } from './openFoodFacts';
 import { readFoodScoopCount } from './foodScoopPortion';
+import { withVerifiedFoodUnits } from './foodUnitPortion';
 import { supabase } from './supabaseClient';
 import type { FoodItem } from '../types/nutrition.types';
 
@@ -10,8 +11,6 @@ const selections = 'codigo_barras, nombre, marca, grupo, unidad, cantidad_base, 
 const selectionsWithPortion = `${selections}, porcion_cucharas`;
 const fullSelections = `${selectionsWithPortion}, cantidad_porcion`;
 const table = 'alimentos_compartidos';
-
-const packagedFoods = new Map<string, FoodItem>(VERIFIED_PACKAGED_FOODS.map(food => [food.codigoBarras, food]));
 
 export function searchPackagedFoods(term: string): FoodItem[] {
   const tokens = normalizeFoodSearchText(term).match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -80,8 +79,8 @@ export async function searchSharedFoods(term: string): Promise<FoodItem[]> {
 export async function findFoodByBarcode(barcode: string, library: FoodItem[] = [], includeShared = true) {
   const code = normalizeFoodBarcode(barcode);
   const local = code ? library.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === code && hasBarcodeMacros(food)) : undefined;
-  if (local && hasBarcodeNutrition(local)) return { identity: null, food: local, lookupFailed: false };
-  const label = code ? packagedFoods.get(code) : undefined;
+  if (local && hasBarcodeNutrition(local)) return { identity: null, food: withVerifiedFoodUnits(local), lookupFailed: false };
+  const label = getVerifiedPackagedFood(code ?? undefined);
   if (label && hasBarcodeNutrition(label)) return { identity: null, food: label, lookupFailed: false };
   const [official, shared] = await Promise.allSettled([lookupOpenFoodFactsBarcode(barcode), includeShared ? searchSharedFoods(barcode) : []]);
   const identity = official.status === 'fulfilled' ? official.value : null;

@@ -37,6 +37,7 @@ export interface FoodItem {
   cantidadBase: number;
   unidad: FoodPortionUnit | string;
   cantidadPorcion?: number; // En la misma unidad que cantidadBase.
+  unidadesPorcion?: number; // Piezas que la etiqueta declara para cantidadPorcion en gramos.
   cucharasPorcion?: number;
   caloriasBase: number;
   proteinaBase: number;
@@ -57,6 +58,7 @@ export interface MealFoodItem {
   cantidad: number;
   cantidadBase: number;
   unidad: FoodPortionUnit | string;
+  gramosPorUnidad?: number;
   calorias: number;
   proteina: number;
   carbohidratos: number;
