@@ -1580,6 +1580,36 @@ export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
     labelSource: 'https://d1tiendas.vteximg.com.br/arquivos/ids/203097/te-blanco-surtido-natri-200ml-3-und-12006674-02.png.png?v=639213655191700000',
   },
   {
+    // Use the printed 30 g column. The protein printed per 100 g does not scale to that declaration.
+    codigoBarras: '7700304345342', nombre: 'Arequipe sin azúcar añadida Natri (250 g)', marca: 'Natri',
+    grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 30, cantidadPorcion: 30,
+    caloriasBase: 71, proteinaBase: 3.3, carbohidratosBase: 17, grasaBase: 2,
+    fuente: 'Etiqueta del envase · 2 cucharadas (30 g)',
+    labelSource: 'https://images.openfoodfacts.org/images/products/770/030/434/5342/nutrition_es.33.full.jpg',
+    barcodeSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/200235/arequipe-natri-250gr-12001282-04.png.png?v=639179656341370000',
+  },
+  {
+    codigoBarras: '7700304007035', nombre: 'Turrones de granola con avena y ajonjolí Natri (6 unidades, 150 g)', marca: 'Natri',
+    grupo: 'Cereales y Tubérculos', unidad: 'gr', cantidadBase: 25, cantidadPorcion: 25,
+    caloriasBase: 124, proteinaBase: 5, carbohidratosBase: 9.9, grasaBase: 8.6,
+    fuente: 'Etiqueta del envase · Open Food Facts',
+    labelSource: 'https://images.openfoodfacts.org/images/products/770/030/400/7035/3.jpg',
+  },
+  {
+    codigoBarras: '7700304963409', nombre: 'Endulzante con sucralosa Natri preparado en café (200 ml)', marca: 'Natri',
+    grupo: 'Bebidas y Varios', unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+    caloriasBase: 0, proteinaBase: 0, carbohidratosBase: 3.2, grasaBase: 0,
+    fuente: 'Etiqueta del envase · 1 sobre (1 g) en una taza de café',
+    labelSource: 'https://d1tiendas.vteximg.com.br/arquivos/ids/203709/endulzante-con-sucralosa-natri-50gr-12007543-04.png.png?v=639179863350600000',
+  },
+  {
+    codigoBarras: '7700304362318', nombre: 'Endulzante con stevia Natri preparado en café (200 ml)', marca: 'Natri',
+    grupo: 'Bebidas y Varios', unidad: 'ml', cantidadBase: 200, cantidadPorcion: 200,
+    caloriasBase: 0, proteinaBase: 0, carbohidratosBase: 3, grasaBase: 0,
+    fuente: 'Etiqueta del envase · 1 sobre (1 g) en una taza de café',
+    labelSource: 'https://d1tiendas.vteximg.com.br/arquivos/ids/203705/endulzante-con-stevia-natri-50gr-12007542-04.png.png?v=639179863255630000',
+  },
+  {
     // The photo supplied by the user declares protein as non-significant.
     codigoBarras: '7702354960315', nombre: 'VIVE 100%', marca: 'Vive 100', grupo: 'Bebidas y Varios',
     unidad: 'ml', cantidadBase: 100, cantidadPorcion: 240,

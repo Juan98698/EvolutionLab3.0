@@ -103,6 +103,10 @@ describe('Catálogo de etiquetas verificadas', () => {
     ['7700304025749', 'gr', 25, 109, 3.5, 18, 3],
     ['7700304373086', 'gr', 25, 110, 3.3, 18, 3.3],
     ['7700304863518', 'ml', 200, 0, 0, 0, 0],
+    ['7700304345342', 'gr', 30, 71, 3.3, 17, 2],
+    ['7700304007035', 'gr', 25, 124, 5, 9.9, 8.6],
+    ['7700304963409', 'ml', 200, 0, 0, 3.2, 0],
+    ['7700304362318', 'ml', 200, 0, 0, 3, 0],
   ])('conserva la unidad, la porción y los macros declarados en el envase %s', async (code, unit, serving, kcal, protein, carbs, fat) => {
     const { food } = await findFoodByBarcode(code, [], false);
     expect(food).toMatchObject({

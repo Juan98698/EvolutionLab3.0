@@ -435,6 +435,8 @@ test('Las etiquetas verificadas funcionan sin respuesta de los catálogos remoto
     ['7700304070107', 'Tostadas de maíz Natri (70 g)', '101 kcal · P 1.5 g · C 24 g · G 0 g'],
     ['7700304916238', 'Vinagre de sidra de manzana Natri (250 ml)', '0.12 kcal · P 0 g · C 0.03 g · G 0 g'],
     ['7700304863518', 'Té blanco Natri sabor mangostino (200 ml)', '0 kcal · P 0 g · C 0 g · G 0 g'],
+    ['7700304345342', 'Arequipe sin azúcar añadida Natri (250 g)', '71 kcal · P 3.3 g · C 17 g · G 2 g'],
+    ['7700304963409', 'Endulzante con sucralosa Natri preparado en café (200 ml)', '0 kcal · P 0 g · C 3.2 g · G 0 g'],
   ];
   for (const [code, name, macros] of samples) {
     await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
