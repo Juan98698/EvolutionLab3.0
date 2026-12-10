@@ -34,6 +34,7 @@ function labelDraft(food?: FoodItem, identity?: BarcodeFoodLookup | null): Label
       cantidad_base: String(food.cantidadBase), cantidadPorcion: food.cantidadPorcion === undefined ? undefined : String(food.cantidadPorcion), cucharasPorcion: food.cucharasPorcion,
       calorias: String(food.caloriasBase), proteina: String(food.proteinaBase), carbohidratos: String(food.carbohidratosBase), grasa: String(food.grasaBase) };
   }
+  if (food) return { ...EMPTY_LABEL, nombre: food.nombre, marca: food.marca ?? '', grupo: food.grupo };
   return { ...EMPTY_LABEL, nombre: identity?.nombre ?? '', marca: identity?.marca ?? '', unidad: identity?.unidad ?? '',
     cantidadPorcion: identity?.cantidadPorcion === undefined ? undefined : String(identity.cantidadPorcion),
     ...(identity?.unidad === 'ml' && { grupo: 'Bebidas y Varios' }), ...identity?.nutrition };

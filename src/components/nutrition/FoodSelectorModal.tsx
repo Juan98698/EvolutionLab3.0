@@ -9,6 +9,8 @@ import { convertFoodAmount, formatFoodUnitServing, getFoodGramsPerUnit, withVeri
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
 import { FoodCatalogReportForm } from './FoodCatalogReportForm';
 import { getFoodCatalogReviewReason } from '../../lib/foodCatalogQuality';
+import { searchCorrectedFoods, withFoodCatalogCorrection } from '../../lib/foodCatalogCorrections';
+import { useFoodCatalogCorrections } from '../../hooks/useFoodCatalogCorrections';
 import './NutritionEditing.css';
 import {
   calculatePortionMacros,
@@ -46,6 +48,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [baseCatalog, setBaseCatalog] = useState<FoodItem[]>([]);
   const [customCatalog, setCustomCatalog] = useState<FoodItem[]>([]);
   const [loadingBase, setLoadingBase] = useState<boolean>(false);
+  const corrections = useFoodCatalogCorrections(isOpen && sharedCatalog);
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -53,13 +56,19 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   // Open Food Facts
   const [offQuery, setOffQuery] = useState<string>('');
-  const [offResults, setOffResults] = useState<FoodItem[]>([]);
+  const [remoteResults, setOffResults] = useState<FoodItem[]>([]);
   const [searchingOff, setSearchingOff] = useState<boolean>(false);
   const [hasSearchedOff, setHasSearchedOff] = useState<boolean>(false);
   const [offSearchFailed, setOffSearchFailed] = useState(false);
   const [offIdentity, setOffIdentity] = useState<BarcodeFoodLookup | null>(null);
   const [captureMode, setCaptureMode] = useState<'barcode' | 'label' | null>(null);
   const showSharedCapture = captureMode !== null;
+  const offResults = useMemo(() => {
+    const results = remoteResults.map(food => withFoodCatalogCorrection(food, corrections));
+    const matched = hasSearchedOff && !searchingOff && !normalizeFoodBarcode(offQuery)
+      ? searchCorrectedFoods(offQuery, corrections) : [];
+    return matched.length ? mergeSupermarketFoods(matched, results) : results;
+  }, [corrections, hasSearchedOff, offQuery, remoteResults, searchingOff]);
 
   // Formulario de alimento personalizado
   const [customNombre, setCustomNombre] = useState<string>('');
@@ -124,14 +133,19 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   }, [isOpen, baseCatalog.length]);
 
   // Al seleccionar un alimento, inicializar la cantidad con su porción base
-  const handleSelectFood = (food: FoodItem) => {
-    const selected = withVerifiedFoodUnits(food);
+  const handleSelectFood = useCallback((food: FoodItem) => {
+    const selected = withVerifiedFoodUnits(withFoodCatalogCorrection(food, corrections));
     const supportsUnits = Boolean(getFoodGramsPerUnit(selected));
     setSelectedFood(selected);
     setReportNotice('');
     setPortionMeasure(supportsUnits ? 'u' : 'gr');
-    setPortionAmount(supportsUnits ? 1 : (food.cucharasPorcion && food.cantidadPorcion) || food.cantidadBase || 100);
-  };
+    setPortionAmount(supportsUnits ? 1 : ((selected.cucharasPorcion || selected.correccionCatalogoVersion) && selected.cantidadPorcion)
+      || selected.cantidadBase || 100);
+  }, [corrections]);
+
+  useEffect(() => {
+    if (selectedFood && withFoodCatalogCorrection(selectedFood, corrections) !== selectedFood) handleSelectFood(selectedFood);
+  }, [corrections, handleSelectFood, selectedFood]);
 
   const handleChangePortionMeasure = (measure: FoodMeasurement) => {
     if (!gramsPerUnit || measure === portionMeasure) return;
@@ -147,8 +161,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   // Lista combinada de catálogo base + personalizados locales
   const combinedCatalog = useMemo(() => {
-    return [...customCatalog, ...baseCatalog];
-  }, [customCatalog, baseCatalog]);
+    return [...customCatalog, ...baseCatalog.map(food => withFoodCatalogCorrection(food, corrections))];
+  }, [customCatalog, baseCatalog, corrections]);
 
   // Categorías y grupos disponibles calculados dinámicamente con sus conteos
   const availableCategories = useMemo(() => {
@@ -435,6 +449,10 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   // Confirmar y agregar al plan
   const handleConfirmAdd = () => {
     if (!selectedFood || reviewReason || portionAmount <= 0) return;
+    if (withFoodCatalogCorrection(selectedFood, corrections) !== selectedFood) {
+      handleSelectFood(selectedFood);
+      return;
+    }
 
     const item: MealFoodItem = {
       id: 'item_' + Math.random().toString(36).substring(2, 9),

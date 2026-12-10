@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FOOD_REPORT_TYPES, getFoodCatalogReports, markFoodCatalogReportReviewed, type FoodCatalogReport } from '../../lib/foodCatalogReports';
+import FoodCatalogCorrectionForm from './FoodCatalogCorrectionForm';
 import './FoodCatalogReports.css';
 
 const PAGE_SIZE = 20;
@@ -17,6 +18,8 @@ export default function FoodCatalogReports() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -46,7 +49,7 @@ export default function FoodCatalogReports() {
   return (
     <section className="food-catalog-reports" aria-label="Reportes del catálogo">
       <label>Estado
-        <select value={reviewed ? 'reviewed' : 'pending'} disabled={saving !== null} onChange={event => {
+        <select value={reviewed ? 'reviewed' : 'pending'} disabled={saving !== null || editing !== null} onChange={event => {
           setReviewed(event.target.value === 'reviewed');
           setPage(0);
         }}>
@@ -54,6 +57,7 @@ export default function FoodCatalogReports() {
           <option value="reviewed">Revisados</option>
         </select>
       </label>
+      {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => setRefresh(value => value + 1)}>Volver a cargar</button></p>}
       {loading ? <p role="status">Cargando reportes…</p> : (
         <>
@@ -73,17 +77,28 @@ export default function FoodCatalogReports() {
                   {typeof food.cucharasPorcion === 'number' && ` (${food.cucharasPorcion} cucharas medidoras)`}
                 </p>
                 {report.detalle && <p className="food-catalog-report-details">{report.detalle}</p>}
-                {!report.revisado && <button type="button" className="btn btn-ghost" disabled={saving !== null} onClick={() => void review(report.id)}>
-                  {saving === report.id ? 'Guardando…' : 'Marcar como revisado'}
-                </button>}
+                {editing === report.id ? <FoodCatalogCorrectionForm report={report}
+                  onCancel={() => setEditing(null)} onSaved={() => {
+                    setEditing(null);
+                    setNotice('Corrección publicada en el catálogo.');
+                    setRefresh(value => value + 1);
+                  }} /> : <div className="food-catalog-pagination">
+                  <button type="button" className="btn btn-ghost" disabled={saving !== null || editing !== null} onClick={() => {
+                    setNotice('');
+                    setEditing(report.id);
+                  }}>Corregir ficha</button>
+                  {!report.revisado && <button type="button" className="btn btn-ghost" disabled={saving !== null || editing !== null} onClick={() => void review(report.id)}>
+                    {saving === report.id ? 'Guardando…' : 'Marcar como revisado'}
+                  </button>}
+                </div>}
               </article>
             );
           })}
           {(page > 0 || reports.length > PAGE_SIZE) && (
             <div className="food-catalog-pagination">
-              <button type="button" className="btn btn-ghost" disabled={page === 0 || saving !== null} onClick={() => setPage(page - 1)}>Anterior</button>
+              <button type="button" className="btn btn-ghost" disabled={page === 0 || saving !== null || editing !== null} onClick={() => setPage(page - 1)}>Anterior</button>
               <span>Página {page + 1}</span>
-              <button type="button" className="btn btn-ghost" disabled={reports.length <= PAGE_SIZE || saving !== null} onClick={() => setPage(page + 1)}>Siguiente</button>
+              <button type="button" className="btn btn-ghost" disabled={reports.length <= PAGE_SIZE || saving !== null || editing !== null} onClick={() => setPage(page + 1)}>Siguiente</button>
             </div>
           )}
         </>

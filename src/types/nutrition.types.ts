@@ -47,6 +47,7 @@ export interface FoodItem {
   fuente?: string;
   marca?: string;
   codigoBarras?: string;
+  correccionCatalogoVersion?: number;
 }
 
 export interface MealFoodItem {

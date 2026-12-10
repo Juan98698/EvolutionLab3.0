@@ -1,4 +1,5 @@
 import { normalizeFoodBarcode } from './foodBarcode';
+import { correctedFood, getFoodCatalogCorrection } from './foodCatalogCorrections';
 import { getVerifiedPackagedFood, VERIFIED_PACKAGED_FOODS } from '../data/packagedFoodLabels';
 import type { SharedFoodLabel } from './nutritionLabel';
 import { lookupOpenFoodFactsBarcode, normalizeFoodSearchText } from './openFoodFacts';
@@ -39,7 +40,7 @@ export function toSharedFood(row: SharedFoodLabel): FoodItem {
 }
 
 export function hasBarcodeMacros(food: FoodItem): boolean {
-  return (food.unidad === 'ml' || food.unidad === 'gr') &&
+  return (food.unidad === 'ml' || food.unidad === 'gr' || Boolean(food.correccionCatalogoVersion)) &&
     Number.isFinite(food.cantidadBase) && food.cantidadBase > 0 && food.cantidadBase <= 10_000 &&
     [food.caloriasBase, food.proteinaBase, food.carbohidratosBase, food.grasaBase].every(value => Number.isFinite(value) && value >= 0);
 }
@@ -53,7 +54,9 @@ export function mergeSupermarketFoods(primary: FoodItem[], shared: FoodItem[]): 
   const unique = new Map<string, FoodItem>();
   for (const food of [...shared, ...primary]) {
     const key = normalizeFoodBarcode(food.codigoBarras ?? '') || String(food.id);
-    if (!unique.has(key) || (food.cucharasPorcion && !unique.get(key)?.cucharasPorcion)) unique.set(key, food);
+    const current = unique.get(key);
+    if (!current || (food.correccionCatalogoVersion ?? 0) > (current.correccionCatalogoVersion ?? 0)
+      || (!current.correccionCatalogoVersion && food.cucharasPorcion && !current.cucharasPorcion)) unique.set(key, food);
   }
   return [...unique.values()];
 }
@@ -78,6 +81,10 @@ export async function searchSharedFoods(term: string): Promise<FoodItem[]> {
 
 export async function findFoodByBarcode(barcode: string, library: FoodItem[] = [], includeShared = true) {
   const code = normalizeFoodBarcode(barcode);
+  if (code && includeShared) {
+    const correction = await getFoodCatalogCorrection(code).catch(() => null);
+    if (correction) return { identity: null, food: correctedFood(correction, getVerifiedPackagedFood(code)), lookupFailed: false };
+  }
   const local = code ? library.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === code && hasBarcodeMacros(food)) : undefined;
   if (local && hasBarcodeNutrition(local)) return { identity: null, food: withVerifiedFoodUnits(local), lookupFailed: false };
   const label = getVerifiedPackagedFood(code ?? undefined);

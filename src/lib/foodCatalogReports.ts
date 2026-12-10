@@ -9,8 +9,9 @@ export const FOOD_REPORT_TYPES = {
 
 export type FoodReportType = keyof typeof FOOD_REPORT_TYPES;
 
-type FoodSnapshot = Pick<FoodItem, 'nombre' | 'marca' | 'codigoBarras' | 'fuente' | 'unidad' | 'cantidadBase'
-  | 'cantidadPorcion' | 'unidadesPorcion' | 'cucharasPorcion' | 'caloriasBase' | 'proteinaBase' | 'carbohidratosBase' | 'grasaBase'>;
+export type FoodSnapshot = Pick<FoodItem, 'nombre' | 'marca' | 'codigoBarras' | 'fuente' | 'unidad' | 'cantidadBase'
+  | 'cantidadPorcion' | 'unidadesPorcion' | 'cucharasPorcion' | 'caloriasBase' | 'proteinaBase' | 'carbohidratosBase' | 'grasaBase'>
+  & { grupo?: FoodItem['grupo'] };
 
 export interface FoodCatalogReport {
   id: string;
@@ -25,13 +26,13 @@ export interface FoodCatalogReport {
 const TABLE = 'reportes_alimentos';
 
 export async function reportCatalogFood(food: FoodItem, type: FoodReportType, details: string) {
-  const { nombre, marca, codigoBarras, fuente, unidad, cantidadBase, cantidadPorcion, unidadesPorcion, cucharasPorcion,
+  const { nombre, marca, grupo, codigoBarras, fuente, unidad, cantidadBase, cantidadPorcion, unidadesPorcion, cucharasPorcion,
     caloriasBase, proteinaBase, carbohidratosBase, grasaBase } = food;
   const { error } = await supabase.from(TABLE).insert({
     alimento_id: String(food.id),
     tipo: type,
     detalle: details.trim(),
-    ficha: { nombre, marca, codigoBarras, fuente, unidad, cantidadBase, cantidadPorcion, unidadesPorcion, cucharasPorcion,
+    ficha: { nombre, marca, grupo, codigoBarras, fuente, unidad, cantidadBase, cantidadPorcion, unidadesPorcion, cucharasPorcion,
       caloriasBase, proteinaBase, carbohidratosBase, grasaBase },
   });
   if (error?.code === '23505') return 'duplicate';

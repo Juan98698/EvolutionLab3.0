@@ -11,3 +11,9 @@
 .food-catalog-reports h3, .food-catalog-reports p { margin: 0 0 .4rem; }
 .food-catalog-report-details { white-space: pre-wrap; }
 .food-catalog-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.food-catalog-correction { display: grid; gap: .75rem; margin-top: .75rem; }
+.food-catalog-correction h4 { margin: 0; }
+.food-catalog-correction fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.food-catalog-correction-fields { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.food-catalog-correction-fields label { display: grid; gap: .25rem; }
+.food-catalog-correction-fields :is(input, select) { width: 100%; min-width: 0; min-height: 44px; }

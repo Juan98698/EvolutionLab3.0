@@ -13,7 +13,7 @@ export function getFoodGramsPerUnit(food: Partial<FoodItem>): number | undefined
 }
 
 export function withVerifiedFoodUnits(food: FoodItem): FoodItem {
-  if (food.unidad !== 'gr' || getFoodGramsPerUnit(food)) return food;
+  if (food.correccionCatalogoVersion || food.unidad !== 'gr' || getFoodGramsPerUnit(food)) return food;
   const label = getVerifiedPackagedFood(food.codigoBarras);
   if (!label || !getFoodGramsPerUnit(label)) return food;
   if (food.cantidadPorcion && food.cantidadPorcion !== label.cantidadPorcion) return food;
