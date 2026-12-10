@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
+import React, { useState, useMemo, useRef, useId } from 'react';
 import {
-  NutritionPlan,
   NutritionDay,
   MealFoodItem,
   DayOfWeek,
@@ -11,13 +10,10 @@ import {
 import { Profile, ValoracionAntropometrica } from '../../types/database.types';
 import { calculateWaterRequirement } from '../../lib/anthropometryEngine';
 import {
-  createPlanFromValuation,
   copyNutritionDay,
   calculateDayTotals,
   calculateMealTotals,
   calculateCompliance,
-  savePlanOffline,
-  getPlanOffline,
   DAYS_OF_WEEK,
   round1,
   sortMealsChronologically,
@@ -34,19 +30,14 @@ import FoodSelectorModal from './FoodSelectorModal';
 import './NutritionEditing.css';
 import CopyDayModal from './CopyDayModal';
 import NutritionReportPDF from './NutritionReportPDF';
-import { generateNutritionPDF } from '../../lib/nutritionPdf';
 import { SaveNutritionTemplateModal } from './SaveNutritionTemplateModal';
 import { LoadNutritionTemplateModal } from './LoadNutritionTemplateModal';
 import { SaveMealTemplateModal, LoadMealTemplateModal } from './MealTemplateModals';
-import { sharePlanWithPdfViaWhatsapp } from '../../lib/nutritionWhatsapp';
 import { useFoodEquivalents } from './useFoodEquivalents';
 import { FoodEquivalentsConfigModal } from './FoodEquivalentsConfigModal';
 import { FoodEquivalentOption } from '../../types/nutrition.types';
-import {
-  saveNutritionDraft,
-  getNutritionDraft,
-  clearNutritionDraft,
-} from '../../lib/nutritionDraftStore';
+import { useNutritionPlanEditor } from './useNutritionPlanEditor';
+import { NutritionSyncReview } from './NutritionSyncReview';
 
 interface NutritionPlannerModalProps {
   isOpen: boolean;
@@ -66,28 +57,17 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
   showToast,
 }) => {
   const dialogRef = useModalA11y({ isOpen, onClose });
-  // Plan activo en edición (con recuperación instantánea de borrador si existe)
-  const [plan, setPlan] = useState<NutritionPlan>(() => {
-    if (atleta?.id) {
-      const draft = getNutritionDraft(atleta.id);
-      if (draft?.plan) {
-        return healPlanFoodItems(draft.plan);
-      }
-    }
-    return healPlanFoodItems(createPlanFromValuation(atleta.id, initialValuation, trainerProfile?.id));
-  });
-
-  const [activeDayKey, setActiveDayKey] = useState<DayOfWeek>(() => {
-    if (atleta?.id) {
-      const draft = getNutritionDraft(atleta.id);
-      if (draft?.activeDayKey) {
-        return draft.activeDayKey;
-      }
-    }
-    return 'lunes';
-  });
-  const [loading, setLoading] = useState<boolean>(false);
-  const [saving, setSaving] = useState<boolean>(false);
+  const { plan, setPlan, activeDayKey, setActiveDayKey, loading, syncState, dirty, review, save, sync, resolvedValuation } =
+    useNutritionPlanEditor(isOpen, atleta, trainerProfile?.id || '', initialValuation, showToast);
+  const saving = syncState === 'syncing';
+  const syncMessage = {
+    idle: dirty ? 'Borrador guardado en este dispositivo' : plan.id ? 'Sincronizado con la nube' : 'Nuevo plan local',
+    pending: 'Guardado en este dispositivo · Pendiente de sincronizar',
+    syncing: 'Guardado en este dispositivo · Sincronizando…',
+    conflict: 'Pendiente de sincronizar · Revisa los cambios de otro dispositivo',
+    error: 'Guardado en este dispositivo · Pendiente de sincronizar',
+    'storage-error': 'No se pudo guardar en este dispositivo. Reintenta antes de cerrar.',
+  }[syncState];
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
   const [sharingWhatsapp, setSharingWhatsapp] = useState<boolean>(false);
   const [syncedValuationDate, setSyncedValuationDate] = useState<string | null>(
@@ -185,157 +165,6 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
       (opts) => Array.isArray(opts) && opts.some((o) => o.activo !== false)
     ).length;
   }, [plan.datos_plan?.equivalencias]);
-
-  // Referencias a los valores más recientes para sincronización instantánea y ciclo de vida móvil
-  const latestPlanRef = useRef<NutritionPlan>(plan);
-  const latestActiveDayKeyRef = useRef<DayOfWeek>(activeDayKey);
-  const resolvedValuationRef = useRef<ValoracionAntropometrica | null>(initialValuation || null);
-
-  useEffect(() => {
-    latestPlanRef.current = plan;
-  }, [plan]);
-
-  useEffect(() => {
-    latestActiveDayKeyRef.current = activeDayKey;
-  }, [activeDayKey]);
-
-  // Autoguardado con debounce de 250ms cada vez que cambie el plan o el día activo
-  useEffect(() => {
-    if (!isOpen || !atleta.id || !plan) return;
-
-    const timer = setTimeout(() => {
-      saveNutritionDraft(atleta.id, plan, activeDayKey);
-    }, 250);
-
-    return () => clearTimeout(timer);
-  }, [plan, activeDayKey, atleta.id, isOpen]);
-
-  // Persistencia inmediata al cambiar de app, minimizar navegador, bloquear pantalla o salir
-  useEffect(() => {
-    if (!isOpen || !atleta.id) return;
-
-    const flushDraft = () => {
-      saveNutritionDraft(atleta.id, latestPlanRef.current, latestActiveDayKeyRef.current);
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        flushDraft();
-      }
-    };
-
-    window.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pagehide', flushDraft);
-    window.addEventListener('beforeunload', flushDraft);
-
-    return () => {
-      window.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pagehide', flushDraft);
-      window.removeEventListener('beforeunload', flushDraft);
-      flushDraft();
-    };
-  }, [isOpen, atleta.id]);
-
-  // Cargar plan existente desde Supabase o IndexedDB al abrir, o resolver última valoración
-  useEffect(() => {
-    if (!isOpen || !atleta?.id) return;
-
-    let isMounted = true;
-    const loadPlan = async () => {
-      setLoading(true);
-      try {
-        // Resolver la valoración más reciente del atleta (autónomamente si no vino por props)
-        let resolvedValuation = initialValuation || null;
-        try {
-          const { data: valData } = await supabase
-            .from('valoraciones_antropometricas')
-            .select('*')
-            .eq('cliente_id', atleta.id)
-            .order('fecha', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          if (valData) {
-            resolvedValuation = valData as ValoracionAntropometrica;
-            resolvedValuationRef.current = resolvedValuation;
-          }
-        } catch (valErr) {
-          console.warn('No se pudo verificar valoración en Supabase:', valErr);
-        }
-
-        if (resolvedValuation?.fecha && isMounted) {
-          setSyncedValuationDate(resolvedValuation.fecha);
-        }
-
-        // Revisar si existe un borrador local reciente para este atleta
-        const localDraft = getNutritionDraft(atleta.id);
-
-        // 1. Intentar cargar plan guardado desde Supabase
-        const { data: remotePlan, error } = await supabase
-          .from('planes_nutricionales')
-          .select('*')
-          .eq('cliente_id', atleta.id)
-          .eq('activo', true)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (remotePlan && !error && isMounted) {
-          const remoteTimestamp = remotePlan.updated_at
-            ? new Date(remotePlan.updated_at).getTime()
-            : (remotePlan.created_at ? new Date(remotePlan.created_at).getTime() : 0);
-
-          // Si el borrador local es más reciente que el plan guardado en la nube, conservar el borrador local
-          if (localDraft && localDraft.plan && localDraft.timestamp >= remoteTimestamp) {
-            setPlan(healPlanFoodItems(localDraft.plan));
-            if (localDraft.activeDayKey) {
-              setActiveDayKey(localDraft.activeDayKey);
-            }
-            return;
-          }
-
-          // Si la versión en la nube es más reciente, usar la de la nube y limpiar borrador obsoleto
-          if (localDraft && remoteTimestamp > localDraft.timestamp) {
-            clearNutritionDraft(atleta.id);
-          }
-
-          setPlan(healPlanFoodItems(remotePlan as unknown as NutritionPlan));
-          return;
-        }
-
-        // Si no hay remotePlan pero sí borrador local, usar el borrador
-        if (localDraft && localDraft.plan && isMounted) {
-          setPlan(healPlanFoodItems(localDraft.plan));
-          if (localDraft.activeDayKey) {
-            setActiveDayKey(localDraft.activeDayKey);
-          }
-          return;
-        }
-
-        // 2. Fallback a IndexedDB
-        const offlinePlan = await getPlanOffline(atleta.id);
-        if (offlinePlan && isMounted) {
-          setPlan(healPlanFoodItems(offlinePlan));
-          return;
-        }
-
-        // 3. Si no hay plan previo guardado ni borrador, inicializar con la valoración resuelta
-        if (isMounted) {
-          setPlan(healPlanFoodItems(createPlanFromValuation(atleta.id, resolvedValuation, trainerProfile?.id)));
-        }
-      } catch (err) {
-        console.error('Error al cargar plan nutricional:', err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    loadPlan();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isOpen, atleta?.id, initialValuation, trainerProfile?.id]);
 
   const currentDay: NutritionDay = useMemo(() => {
     return plan.datos_plan.days[activeDayKey] || Object.values(plan.datos_plan.days)[0];
@@ -661,84 +490,13 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
     showToast?.(`✅ Menú de ${sourceLabel} copiado a ${formattedTargets}`, 'success');
   };
 
-  // Guardar en Supabase e IndexedDB
-  const handleSavePlan = async () => {
-    setSaving(true);
-    try {
-      // Normalizar orden cronológico en cada día antes de persistir
-      const normalizedDays = { ...plan.datos_plan.days };
-      for (const k of Object.keys(normalizedDays) as DayOfWeek[]) {
-        if (normalizedDays[k]?.meals) {
-          normalizedDays[k] = {
-            ...normalizedDays[k],
-            meals: sortMealsChronologically(normalizedDays[k].meals),
-          };
-        }
-      }
-      const planToPersist: NutritionPlan = {
-        ...plan,
-        datos_plan: {
-          ...plan.datos_plan,
-          days: normalizedDays,
-        },
-      };
-
-      // 1. Guardar primero en IndexedDB (offline-first garantizado)
-      await savePlanOffline(planToPersist);
-
-      // 2. Persistir en Supabase
-      const payload = {
-        cliente_id: planToPersist.cliente_id,
-        entrenador_id: planToPersist.entrenador_id,
-        valoracion_id: planToPersist.valoracion_id,
-        nombre: planToPersist.nombre,
-        activo: true,
-        modo: planToPersist.modo,
-        objetivo: planToPersist.objetivo,
-        target_calorias: planToPersist.target_calorias,
-        target_proteina_g: planToPersist.target_proteina_g,
-        target_carbohidratos_g: planToPersist.target_carbohidratos_g,
-        target_grasa_g: planToPersist.target_grasa_g,
-        ajuste_calorico_pct: planToPersist.ajuste_calorico_pct,
-        datos_plan: planToPersist.datos_plan,
-        recomendaciones: planToPersist.recomendaciones,
-        updated_at: new Date().toISOString(),
-      };
-
-      if (plan.id) {
-        const { error } = await supabase
-          .from('planes_nutricionales')
-          .update(payload)
-          .eq('id', plan.id);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase
-          .from('planes_nutricionales')
-          .insert([payload])
-          .select('id')
-          .single();
-        if (error) throw error;
-        if (data?.id) {
-          setPlan((prev) => ({ ...prev, id: data.id }));
-        }
-      }
-
-      showToast?.('🎉 ¡Plan nutricional guardado exitosamente!', 'success');
-      clearNutritionDraft(atleta.id);
-    } catch (err: any) {
-      console.error('Error al guardar plan nutricional:', err);
-      showToast?.('Error al sincronizar con la nube: ' + (err.message || err), 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   // Generar y descargar PDF
   const handleDownloadPDF = async () => {
     setDownloadingPdf(true);
     try {
       const scopeSuffix = pdfScope === 'all' ? 'Semana_Completa' : (currentDay?.nombre || activeDayKey);
       const filename = `Plan_Nutricional_${atleta.nombre.replace(/\s+/g, '_')}_${scopeSuffix}.pdf`;
+      const { generateNutritionPDF } = await import('../../lib/nutritionPdf');
       await generateNutritionPDF('nutrition-pdf-content', filename);
       showToast?.('📄 PDF descargado correctamente.', 'success');
     } catch (err: any) {
@@ -838,6 +596,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
     try {
       const scopeSuffix = pdfScope === 'all' ? 'Semanal' : (currentDay?.nombre || activeDayKey);
       const filename = `Plan_Nutricional_${atleta.nombre.replace(/\s+/g, '_')}_${scopeSuffix}.pdf`;
+      const { sharePlanWithPdfViaWhatsapp } = await import('../../lib/nutritionWhatsapp');
       const result = await sharePlanWithPdfViaWhatsapp({
         plan,
         dayKey: activeDayKey,
@@ -882,7 +641,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
           </div>
         </header>
 
-        <div className="nutrition-modal-content-area">
+        <div className="nutrition-modal-content-area" {...(loading || saving ? { inert: '' } : {})}>
           <div className="nutrition-header-top">
             <div className="nutrition-planner-quick-actions">
               <button
@@ -1001,7 +760,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
 
             {showPlannerTools && (
               <div className="nutrition-planner-tools" id={controlsId + "-tools"}>
-                {syncedValuationDate && (
+                {(syncedValuationDate || resolvedValuation?.fecha) && (
                   <span
                     style={{
                       fontSize: '12px',
@@ -1011,12 +770,12 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
                       padding: '2px 8px',
                       borderRadius: '12px',
                     }}
-                    title={`Macros cargados desde la valoración antropométrica del ${syncedValuationDate}`}
+                    title={`Macros cargados desde la valoración antropométrica del ${syncedValuationDate || resolvedValuation?.fecha}`}
                   >
-                    🎯 Valoración Antropométrica ({syncedValuationDate})
+                    🎯 Valoración Antropométrica ({syncedValuationDate || resolvedValuation?.fecha})
                   </span>
                 )}
-                {plan.valoracion_id && !syncedValuationDate && (
+                {plan.valoracion_id && !(syncedValuationDate || resolvedValuation?.fecha) && (
                   <span
                     style={{
                       fontSize: '12px',
@@ -1216,6 +975,8 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
 
         {/* CONTENIDO SCROLLEABLE: LISTADO DE COMIDAS O VISTA PREVIA PDF */}
         <div className="nutrition-editor-body">
+          {review && <NutritionSyncReview id={controlsId + '-sync'} key={review.remote.updated_at || review.remote.id} conflicts={review.conflicts}
+            onResolve={choices => void sync(choices, review.remote)} />}
           {showPdfView ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
               {/* SELECTOR DE ALCANCE DEL PDF: SEMANA COMPLETA VS DÍA ACTUAL */}
@@ -1390,11 +1151,11 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
                       activeDayKey={pdfScope === 'all' ? 'todos' : activeDayKey}
                       aguaRecomendada={
                         plan.datos_plan?.aguaRecomendada ||
-                        resolvedValuationRef.current?.agua_recomendada_l ||
-                        (resolvedValuationRef.current?.peso
+                        resolvedValuation?.agua_recomendada_l ||
+                        (resolvedValuation?.peso
                           ? calculateWaterRequirement(
-                              resolvedValuationRef.current.peso,
-                              resolvedValuationRef.current.frecuencia_entreno || '3-4'
+                              resolvedValuation.peso,
+                              resolvedValuation.frecuencia_entreno || '3-4'
                             ).rangoStr
                           : undefined)
                       }
@@ -1849,11 +1610,11 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
             activeDayKey={pdfScope === 'all' ? 'todos' : activeDayKey}
             aguaRecomendada={
               plan.datos_plan?.aguaRecomendada ||
-              resolvedValuationRef.current?.agua_recomendada_l ||
-              (resolvedValuationRef.current?.peso
+              resolvedValuation?.agua_recomendada_l ||
+              (resolvedValuation?.peso
                 ? calculateWaterRequirement(
-                    resolvedValuationRef.current.peso,
-                    resolvedValuationRef.current.frecuencia_entreno || '3-4'
+                    resolvedValuation.peso,
+                    resolvedValuation.frecuencia_entreno || '3-4'
                   ).rangoStr
                 : undefined)
             }
@@ -1862,8 +1623,18 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
 
         {/* FOOTER DE ACCIONES */}
         <div className="nutrition-footer-bar">
-          <div style={{ fontSize: '12px', color: '#a4b0a8', lineHeight: 1.2 }}>
-            Estado: {plan.id ? 'Sincronizado con Supabase' : 'Nuevo plan local'}
+          <div className="nutrition-save-status">
+            <span role="status" aria-live="polite">{syncMessage}</span>
+            {(syncState === 'error' || syncState === 'pending') && (
+              <button className="btn btn-ghost" type="button" onClick={() => void sync()}>Reintentar sincronización</button>
+            )}
+            {review && (
+              <button className="btn btn-ghost" type="button" onClick={() => {
+                const panel = document.getElementById(controlsId + '-sync');
+                panel?.focus({ preventScroll: true });
+                panel?.scrollIntoView({ block: 'start' });
+              }}>Revisar cambios</button>
+            )}
           </div>
 
           <div className="nutrition-footer-actions">
@@ -1894,8 +1665,8 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleSavePlan}
-              disabled={saving}
+              onClick={() => void save()}
+              disabled={saving || loading || Boolean(review)}
               className="nutrition-footer-btn-save"
               style={{
                 cursor: saving ? 'wait' : 'pointer',

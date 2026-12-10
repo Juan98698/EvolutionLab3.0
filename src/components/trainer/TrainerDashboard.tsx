@@ -17,6 +17,7 @@ import { useConfirm } from '../../context/ConfirmDialogContext';
 
 import TrainerClientsTab from './tabs/TrainerClientsTab';
 import { clearLegacyNutritionSession } from '../../lib/nutritionDraftStore';
+import { listNutritionWork, NUTRITION_WORK_EVENT } from '../../lib/nutritionOfflineStore';
 
 // Lazy Loaded Modals
 const RegisterClientModal = lazyWithRetry(() => import('./modals/RegisterClientModal'));
@@ -89,6 +90,24 @@ export const TrainerDashboard: React.FC = () => {
     valuation: ValoracionAntropometrica | null;
   } | null>(null);
   const nutritionRequest = useRef(0);
+  const [nutritionWork, setNutritionWork] = useState<Awaited<ReturnType<typeof listNutritionWork>>>([]);
+
+  useEffect(() => {
+    let stopped = false;
+    const refresh = () => {
+      if (!profile?.id) return;
+      void listNutritionWork(profile.id).then(entries => { if (!stopped) setNutritionWork(entries); });
+    };
+    setNutritionWork([]);
+    refresh();
+    window.addEventListener(NUTRITION_WORK_EVENT, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      stopped = true;
+      window.removeEventListener(NUTRITION_WORK_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, [profile?.id]);
 
   useEffect(() => { clearLegacyNutritionSession(); }, []);
 
@@ -113,7 +132,7 @@ export const TrainerDashboard: React.FC = () => {
     }
     const request = ++nutritionRequest.current;
     let resolvedValuation = valuation ?? null;
-    if (!resolvedValuation) {
+    if (!resolvedValuation && navigator.onLine) {
       try {
         const { data, error } = await supabase
           .from('valoraciones_antropometricas')
@@ -465,6 +484,19 @@ export const TrainerDashboard: React.FC = () => {
 
         {activeSubTab === 'atletas' ? (
           <ErrorBoundary label="Tab Atletas">
+            {!!nutritionWork.length && <section className="studio-details" aria-label="Dietas guardadas en este dispositivo">
+              <h2>Dietas guardadas en este dispositivo</h2>
+              <ul>{nutritionWork.map(entry => (
+                <li key={entry.athleteId}>
+                  <button type="button" className="btn btn-ghost" onClick={() => {
+                    const athlete = clientes.find(item => item.id === entry.athleteId)
+                      || { id: entry.athleteId, nombre: entry.athleteName, rol: 'cliente', email: '' };
+                    void handleOpenNutritionModal(athlete);
+                  }}>Abrir dieta de {entry.athleteName}</button>
+                  {' · '}{entry.pending ? 'Pendiente de sincronizar' : 'Borrador local'}
+                </li>
+              ))}</ul>
+            </section>}
             <TrainerClientsTab
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}

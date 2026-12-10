@@ -471,7 +471,7 @@ test('Las tostadas Natri se escanean y se guardan por unidades o gramos', async 
     if (route.request().method() === 'GET') return route.fulfill({ json: saved ? [saved] : [] });
     const body = route.request().postDataJSON();
     saved = { ...(Array.isArray(body) ? body[0] : body), id: 'c1662186-e1e0-4a08-a63e-f331812132ea' };
-    return route.fulfill({ status: 201, json: { id: saved?.id } });
+    return route.fulfill({ status: 201, json: saved });
   });
   await page.goto('/trainer?preview=trainer');
   const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });

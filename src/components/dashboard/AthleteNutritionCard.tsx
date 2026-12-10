@@ -15,6 +15,7 @@ import { useSupabase } from '../../context/SupabaseContext';
 import { AthleteFoodSubstitutionModal } from '../nutrition/AthleteFoodSubstitutionModal';
 import { FoodEquivalentOption, MealFoodItem } from '../../types/nutrition.types';
 import { getAutomaticEquivalents, normalizeFoodSearchText } from '../../lib/nutritionEngine';
+import { syncFoodCompletion } from '../../lib/nutritionPlanSync';
 
 interface AthleteNutritionCardProps {
   clienteId: string;
@@ -330,16 +331,10 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
     setPlan(updatedPlan);
     await savePlanOffline(updatedPlan);
 
-    // Intentar sincronizar en Supabase si hay conexión
-    if (plan.id) {
-      supabase
-        .from('planes_nutricionales')
-        .update({
-          datos_plan: updatedPlan.datos_plan,
-          updated_at: updatedPlan.updated_at,
-        })
-        .eq('id', plan.id)
-        .then();
+    const food = targetMeal.foods[foodIndex];
+    if (plan.id && food && navigator.onLine) {
+      void syncFoodCompletion(clienteId, plan.id, selectedDayKey, mealId, food.id, Boolean(food.completado))
+        .catch(error => console.warn('No se pudo sincronizar el registro de consumo:', error));
     }
   };
 

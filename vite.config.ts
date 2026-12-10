@@ -144,7 +144,7 @@ export default defineConfig({
         // cacheando bajo demanda vía runtimeCaching más abajo, así que la
         // experiencia offline no cambia — solo dejan de descargarse para TODOS
         // los usuarios apenas instalan la PWA.
-        globIgnores: ['**/jspdf*.js', '**/html2canvas*.js', '**/AdminDashboard*.js', '**/nutritionPdf*.js', '**/NutritionReportPDF*.js',
+        globIgnores: ['**/jspdf*.js', '**/html2canvas*.js', '**/AdminDashboard*.js', '**/nutritionPdf*.js',
           '**/foodBarcodeCamera*.js', '**/foodLabelOcr*.js', '**/tesseract-core*.js', '**/worker.min*.js', 'stats.html'],
         skipWaiting: true,
         clientsClaim: true,

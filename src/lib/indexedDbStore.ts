@@ -58,6 +58,12 @@ export async function idbDelete(key: string): Promise<void> {
   await db.delete(STORE_NAME, key);
 }
 
+export async function idbValuesWithPrefix<T>(prefix: string): Promise<T[]> {
+  if (!isIndexedDbAvailable()) return [];
+  const db = await getDb();
+  return db.getAll(STORE_NAME, IDBKeyRange.bound(prefix, prefix + '\uffff'));
+}
+
 /** Solo para tests: cierra la conexión actual (si existe) y fuerza que la próxima operación abra una nueva. */
 export async function __resetIndexedDbConnectionForTests(): Promise<void> {
   if (dbPromise) {

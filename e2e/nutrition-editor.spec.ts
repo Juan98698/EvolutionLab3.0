@@ -34,7 +34,7 @@ test('El entrenador vuelve a Mi equipo y recupera el borrador al abrir Nutrició
   const firstMeal = planner.getByTitle('Haz clic para cambiar el nombre de la comida').first();
   const draftMealName = 'Desayuno guardado en borrador';
   await firstMeal.fill(draftMealName);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('evolution_nutrition_draft_athlete-valeria'))).toContain(draftMealName);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('evolution_nutrition_work_test-trainer-id:athlete-valeria'))).toContain(draftMealName);
 
   await page.goto('/?preview=trainer');
   await expect(team).toBeVisible({ timeout: 20_000 });

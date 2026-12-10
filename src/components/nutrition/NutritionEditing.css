@@ -182,3 +182,49 @@
   .nutrition-header-top { padding: 8px 10px; }
   .nutrition-editor-body { padding: 10px 12px; }
 }
+.nutrition-save-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .75rem;
+  font-size: .78rem;
+  color: var(--studio-muted, #a4b0a8);
+}
+
+.nutrition-save-status button {
+  min-height: 36px;
+  font-size: inherit;
+}
+
+.nutrition-sync-review {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--studio-border, #58645e);
+  border-radius: .75rem;
+  background: var(--studio-surface, #1b2420);
+}
+
+.nutrition-sync-review h3,
+.nutrition-sync-review p {
+  margin: 0 0 .65rem;
+}
+
+.nutrition-sync-review fieldset {
+  min-width: 0;
+  margin: 0 0 .75rem;
+  border: 1px solid var(--studio-border, #58645e);
+}
+
+.nutrition-sync-review fieldset label {
+  display: flex;
+  align-items: start;
+  gap: .6rem;
+  padding: .55rem;
+}
+
+.nutrition-sync-review label span {
+  display: block;
+  max-height: 11rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}

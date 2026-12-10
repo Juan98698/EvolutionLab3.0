@@ -33,7 +33,7 @@ beforeAll(async () => {
     CREATE TABLE dias_plan(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), plan_id uuid);
     CREATE TABLE ejercicios_plan(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), dia_id uuid);
     CREATE TABLE valoraciones_antropometricas(id uuid PRIMARY KEY, cliente_id uuid);
-    CREATE TABLE planes_nutricionales(id uuid PRIMARY KEY, cliente_id uuid);
+    CREATE TABLE planes_nutricionales(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), cliente_id uuid, activo boolean NOT NULL DEFAULT true, updated_at timestamptz);
     CREATE TABLE suscripciones(cliente_id uuid PRIMARY KEY, tipo text, estado text CHECK(estado IN ('activa','cancelada','expirada')), fecha_inicio timestamptz, fecha_expiracion timestamptz);
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated, service_role;
     INSERT INTO profiles(id, nombre, rol) VALUES ('${coachA}','Coach A','entrenador'),('${coachB}','Coach B','entrenador');
@@ -49,11 +49,27 @@ beforeAll(async () => {
   await db.exec('REVOKE SELECT, DELETE ON sesiones_historial, sesiones_ejercicios FROM service_role');
   await db.exec(migration('20261113090300_service_session_maintenance.sql'));
   await db.exec(migration('20261204120000_save_trainer_plan_atomically.sql'));
+  await db.exec(migration('20261210120000_nutrition_plan_sync.sql'));
   await db.exec('CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user()');
 }, 60000);
 afterAll(async () => { await db?.close(); });
 
 describe('PostgreSQL authorization and transactions', () => {
+  it('versiona las dietas en el servidor, evita dos dietas activas y rechaza sobrescribir una revisión anterior', async () => {
+    await identity(coachA);
+    type Row = { id: string; updated_at: string };
+    const statement = 'INSERT INTO planes_nutricionales(cliente_id) VALUES ($1) RETURNING id, updated_at::text';
+    const [first] = (await db.query<Row>(statement, [athleteA])).rows;
+    await expect(db.query(statement, [athleteA])).rejects.toMatchObject({ code: '23505' });
+    await expect(db.query(statement, [athleteB])).rejects.toMatchObject({ code: '42501' });
+    const [remote] = (await db.query<Row>(
+      "UPDATE planes_nutricionales SET updated_at = '2000-01-01' WHERE id = $1 RETURNING id, updated_at::text", [first.id],
+    )).rows;
+    expect(remote.updated_at).not.toBe(first.updated_at);
+    const stale = await db.query('UPDATE planes_nutricionales SET activo=false WHERE id = $1 AND updated_at = $2 RETURNING id',
+      [first.id, first.updated_at]);
+    expect(stale.rows).toEqual([]);
+  });
   it('restores server-only session maintenance grants on legacy deployments', async () => {
     await identity('', 'service_role');
     expect((await db.query('SELECT * FROM sesiones_historial')).rows).toHaveLength(0);

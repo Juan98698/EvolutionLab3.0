@@ -21,9 +21,12 @@ vi.mock('../../../lib/supabaseClient', () => {
     obj.eq = vi.fn().mockReturnValue(obj);
     obj.order = vi.fn().mockReturnValue(obj);
     obj.limit = vi.fn().mockReturnValue(obj);
-    obj.insert = vi.fn().mockReturnValue(obj);
+    obj.insert = vi.fn().mockImplementation((plans: any[]) => {
+      mockSupabaseData.remotePlan = { ...plans[0], id: 'plan-new-id' };
+      return obj;
+    });
     obj.update = vi.fn().mockReturnValue(obj);
-    obj.single = vi.fn().mockImplementation(() => Promise.resolve({ data: { id: 'plan-new-id' }, error: null }));
+    obj.single = vi.fn().mockImplementation(() => Promise.resolve({ data: mockSupabaseData.remotePlan, error: null }));
     obj.maybeSingle = vi.fn().mockImplementation(() => {
       const data = currentTable === 'valoraciones_antropometricas' ? mockSupabaseData.remoteValuation : mockSupabaseData.remotePlan;
       return Promise.resolve({ data, error: null });
@@ -267,6 +270,7 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
     );
 
     const saveButton = screen.getByText(/GUARDAR PLAN\b/i);
+    await waitFor(() => expect(saveButton).toBeEnabled());
     fireEvent.click(saveButton);
 
     await waitFor(() => {
