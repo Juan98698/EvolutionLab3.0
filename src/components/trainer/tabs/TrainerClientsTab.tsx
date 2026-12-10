@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Profile } from '../../../types/database.types';
 
 interface TrainerClientsTabProps {
@@ -6,6 +6,8 @@ interface TrainerClientsTabProps {
   filterModalidad: string; setFilterModalidad: (val: string) => void;
   setRegisterOpen: (val: boolean) => void; loading: boolean;
   filteredClientes: Profile[]; updatingVigenciaId: string | null;
+  athleteToFocus: string | null;
+  onAthleteFocused: (found: boolean) => void;
   handleVigenciaLocalChange: (id: string, value: string) => void;
   handleVigenciaSave: (id: string, value: number) => void;
   clientesRachas: Record<string, { actual: number; maxima: number }>;
@@ -21,6 +23,16 @@ interface TrainerClientsTabProps {
 }
 
 const TrainerClientsTab: React.FC<TrainerClientsTabProps> = (props) => {
+  const { athleteToFocus, loading, onAthleteFocused } = props;
+  const alertAthleteRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!athleteToFocus || loading) return;
+    const card = alertAthleteRef.current;
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: 'center' });
+    onAthleteFocused(Boolean(card));
+  }, [athleteToFocus, loading, onAthleteFocused]);
+
   const paid = Boolean((props.trainerSubscription?.plan && props.trainerSubscription.plan !== 'free') || (props.trainerProfile?.suscripcion_plan && props.trainerProfile.suscripcion_plan !== 'free'));
   const premium = (action: (() => void) | undefined) => {
     if (paid) action?.();
@@ -35,7 +47,13 @@ const TrainerClientsTab: React.FC<TrainerClientsTabProps> = (props) => {
       <button className="btn btn-primary" onClick={() => props.setRegisterOpen(true)}>Registrar nuevo atleta</button>
     </div>
     {props.loading ? <p className="studio-empty" role="status">Cargando atletas vinculados...</p> : !props.filteredClientes.length ? <div className="studio-empty"><h3>Tu equipo empieza aquí</h3><p>{props.searchQuery ? 'No se encontraron atletas con esa búsqueda.' : 'Registra un atleta o envía una invitación para empezar a planificar.'}</p></div> :
-      <div className="studio-client-list">{props.filteredClientes.map(athlete => <article key={athlete.id} className="studio-client-row" aria-label={`Atleta ${athlete.nombre}`}>
+      <div className="studio-client-list">{props.filteredClientes.map(athlete => <article
+        key={athlete.id}
+        ref={athlete.id === athleteToFocus ? alertAthleteRef : undefined}
+        tabIndex={-1}
+        className="studio-client-row"
+        aria-label={`Atleta ${athlete.nombre}`}
+      >
         <div className="studio-client-identity"><span className="studio-client-avatar" aria-hidden="true">{athlete.nombre.split(' ').map(word => word[0]).join('').slice(0, 2)}</span><div><h3>{athlete.nombre}</h3><p>{athlete.email}</p></div></div>
         <p className="studio-client-meta">{athlete.objetivo || 'Objetivo por definir'}<br />{athlete.modalidad === 'presencial' ? 'Presencial' : 'Remoto'}</p>
         <button className="btn btn-ghost studio-client-plan-button" onClick={() => props.navigate(`/trainer/plan/${athlete.id}`)}>Planificar <span aria-hidden="true">→</span></button>

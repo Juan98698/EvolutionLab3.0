@@ -16,7 +16,8 @@ vi.mock('../../../lib/supabaseClient', () => ({
     from: vi.fn(() => ({
       select: vi.fn().mockReturnThis(),
       eq:     vi.fn().mockReturnThis(),
-      order:  vi.fn().mockResolvedValue({ data: [], error: null }),
+      order: vi.fn().mockReturnThis(),
+      abortSignal: vi.fn().mockResolvedValue({ data: [], error: null }),
     })),
   },
 }));
@@ -136,7 +137,8 @@ describe('EvolutionModal — selector de rango de fechas para PDF', () => {
     vi.mocked(supabase.from).mockReturnValue({
       select: vi.fn().mockReturnThis(),
       eq:     vi.fn().mockReturnThis(),
-      order:  vi.fn().mockResolvedValue({
+      order: vi.fn().mockReturnThis(),
+      abortSignal: vi.fn().mockResolvedValue({
         data: [{
           id: 'ses-1',
           fecha: '2024-01-15',
@@ -220,7 +222,8 @@ describe('EvolutionModal — gate de suscripción (free vs premium)', () => {
     vi.mocked(supabase.from).mockReturnValue({
       select: vi.fn().mockReturnThis(),
       eq:     vi.fn().mockReturnThis(),
-      order:  vi.fn().mockResolvedValue({
+      order: vi.fn().mockReturnThis(),
+      abortSignal: vi.fn().mockResolvedValue({
         data: [{
           id: 'ses-1',
           fecha: '2024-01-15',

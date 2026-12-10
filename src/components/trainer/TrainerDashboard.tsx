@@ -70,12 +70,13 @@ export const TrainerDashboard: React.FC = () => {
   } = useTrainerAudits(profile, showToast, activeSubTab === 'auditoria');
 
   const [filterModalidad, setFilterModalidad] = useState<string>('all');
+  const [athleteToFocus, setAthleteToFocus] = useState<string | null>(null);
   // null keeps the tool unmounted until first use; false preserves its form when closed.
   const [registerOpen, setRegisterOpen] = useState<boolean | null>(null);
   const [updatingVigenciaId, setUpdatingVigenciaId] = useState<string | null>(null);
   
   const [isEvolutionModalOpen, setIsEvolutionModalOpen] = useState<boolean | null>(null);
-  const [selectedAthleteForEvolution, setSelectedAthleteForEvolution] = useState<Profile | null>(null);
+  const [evolutionTarget, setEvolutionTarget] = useState<{ athlete: Profile; exercise?: string } | null>(null);
 
   const [isRegisterSessionModalOpen, setIsRegisterSessionModalOpen] = useState<boolean | null>(null);
   const [selectedAthleteForSession, setSelectedAthleteForSession] = useState<Profile | null>(null);
@@ -236,9 +237,30 @@ export const TrainerDashboard: React.FC = () => {
     }
   };
 
-  const handleOpenEvolutionModal = (atleta: Profile) => {
-    setSelectedAthleteForEvolution(atleta);
+  const handleOpenEvolutionModal = (atleta: Profile, exercise?: string) => {
+    setEvolutionTarget({ athlete: atleta, exercise });
     setIsEvolutionModalOpen(true);
+  };
+
+  const handleOpenAlertAthlete = (athleteId: string) => {
+    setShowAlertsHub(false);
+    setActiveSubTab('atletas');
+    setSearchQuery('');
+    setFilterModalidad('all');
+    setAthleteToFocus(athleteId);
+    if (!loading && !clientes.some(athlete => athlete.id === athleteId)) void fetchClientes(true);
+  };
+
+  const handleAlertAthleteFocused = useCallback((found: boolean) => {
+    setAthleteToFocus(null);
+    if (!found) showToast('El atleta no está disponible en tu equipo.', 'info');
+  }, [showToast]);
+
+  const handleOpenAlertExercise = (athleteId: string, athleteName: string, exercise: string) => {
+    const athlete = clientes.find(client => client.id === athleteId)
+      ?? { id: athleteId, nombre: athleteName, email: '', rol: 'cliente' };
+    setShowAlertsHub(false);
+    handleOpenEvolutionModal(athlete, exercise);
   };
 
   const handleOpenRegisterSessionModal = (atleta: Profile) => {
@@ -465,7 +487,12 @@ export const TrainerDashboard: React.FC = () => {
         {showAlertsHub && (
           <ErrorBoundary label="Central de Alertas">
             <Suspense fallback={<p role="status">Cargando alertas…</p>}>
-              <TrainerAlertsHub visible onClose={() => setShowAlertsHub(false)} />
+              <TrainerAlertsHub
+                visible
+                onClose={() => setShowAlertsHub(false)}
+                onOpenAthlete={handleOpenAlertAthlete}
+                onOpenExercise={handleOpenAlertExercise}
+              />
             </Suspense>
           </ErrorBoundary>
         )}
@@ -505,6 +532,8 @@ export const TrainerDashboard: React.FC = () => {
               setRegisterOpen={setRegisterOpen}
               loading={loading}
               filteredClientes={finalFilteredClientes}
+              athleteToFocus={athleteToFocus}
+              onAthleteFocused={handleAlertAthleteFocused}
               updatingVigenciaId={updatingVigenciaId}
               handleVigenciaLocalChange={handleVigenciaLocalChange}
               handleVigenciaSave={handleVigenciaSave}
@@ -569,11 +598,12 @@ export const TrainerDashboard: React.FC = () => {
             />
           )}
 
-          {isEvolutionModalOpen !== null && (
+          {isEvolutionModalOpen !== null && evolutionTarget && (
             <EvolutionModal
               isOpen={isEvolutionModalOpen}
               onClose={() => setIsEvolutionModalOpen(false)}
-              selectedAthleteForEvolution={selectedAthleteForEvolution}
+              selectedAthleteForEvolution={evolutionTarget.athlete}
+              initialExercise={evolutionTarget.exercise}
               trainerSubscription={trainerSubscription}
               profile={profile}
               showToast={showToast}

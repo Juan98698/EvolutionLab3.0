@@ -102,6 +102,29 @@
 .trainer-alerts-hub__badges > span { white-space: nowrap; }
 .trainer-alerts-hub__badges:empty { display: none; }
 
+.trainer-alerts-hub__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.trainer-alerts-hub__actions:not(:last-child) { margin-bottom: 10px; }
+
+.trainer-alerts-hub__actions > button {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.trainer-alerts-hub__actions > button:hover { background: rgba(255, 255, 255, 0.06); }
+
 .trainer-alerts-hub__details {
   display: grid;
   gap: 6px;
@@ -115,10 +138,22 @@
   grid-template-columns: 8px minmax(0, 1fr);
   align-items: start;
   gap: 10px;
+  width: 100%;
+  min-height: 44px;
   padding: 9px 10px;
+  border: 0;
   border-radius: 8px;
+  font: inherit;
   font-size: 0.875rem;
   line-height: 1.45;
+  text-align: start;
+  cursor: pointer;
+}
+
+.trainer-alerts-hub__actions > button:focus-visible,
+.trainer-alerts-hub__alert:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
 }
 
 .trainer-alerts-hub__dot {
@@ -135,18 +170,16 @@
   word-break: normal;
 }
 
-.trainer-alerts-hub__exercise { display: block; }
-
-.trainer-alerts-hub__message {
-  margin: 3px 0 0;
-  color: #c4ccc7;
+.trainer-alerts-hub__exercise {
+  display: block;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
 }
 
-.trainer-alerts-hub__remaining {
-  margin: 8px 0 0;
-  color: #a4b0a8;
-  font-size: 0.75rem;
-  text-align: end;
+.trainer-alerts-hub__message {
+  display: block;
+  margin: 3px 0 0;
+  color: #c4ccc7;
 }
 
 @media (max-width: 480px) {

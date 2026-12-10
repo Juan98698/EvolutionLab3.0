@@ -71,7 +71,7 @@ describe('TrainerAlertsHub', () => {
       return Response.json([]);
     });
 
-    render(<TrainerAlertsHub visible onClose={vi.fn()} />);
+    render(<TrainerAlertsHub visible onClose={vi.fn()} onOpenAthlete={vi.fn()} onOpenExercise={vi.fn()} />);
     const updated = await screen.findByText(/203 sesiones · Hace 1d · Última sesión/);
     expect(updated.querySelector('time')?.dateTime).toBe('2026-11-29');
     const today = screen.getByText(/1 sesión · Activo hoy · Última sesión/);

@@ -7,6 +7,7 @@ interface EvolutionModalProps {
   isOpen: boolean;
   onClose: () => void;
   selectedAthleteForEvolution: Profile | null;
+  initialExercise?: string;
   trainerSubscription: { plan: string; estado: string; expira_at: string | null } | null;
   profile: Profile | null;
   showToast: (msg: string, type: 'success' | 'error' | 'info') => void;
@@ -16,6 +17,7 @@ const EvolutionModal: React.FC<EvolutionModalProps> = ({
   isOpen,
   onClose,
   selectedAthleteForEvolution,
+  initialExercise,
   trainerSubscription,
   profile,
   showToast
@@ -36,12 +38,15 @@ const EvolutionModal: React.FC<EvolutionModalProps> = ({
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
 
   const pdfReportRef = useRef<HTMLDivElement>(null);
+  const athleteId = selectedAthleteForEvolution?.id;
+  const requestedExercise = initialExercise?.trim();
 
   useEffect(() => {
-    if (isOpen && selectedAthleteForEvolution) {
+    if (isOpen && athleteId) {
+      const controller = new AbortController();
       const loadEvolutionData = async () => {
         setEvolutionExercises([]);
-        setSelectedEvolutionExercise('all');
+        setSelectedEvolutionExercise(requestedExercise || 'all');
         setEvolutionHistoryData([]);
         setEvolutionSessions([]);
         setPdfFeedbackText('');
@@ -58,9 +63,11 @@ const EvolutionModal: React.FC<EvolutionModalProps> = ({
               express_blocks,
               sesiones_ejercicios(*)
             `)
-            .eq('cliente_id', selectedAthleteForEvolution.id)
-            .order('fecha', { ascending: true });
+            .eq('cliente_id', athleteId)
+            .order('fecha', { ascending: true })
+            .abortSignal(controller.signal);
 
+          if (controller.signal.aborted) return;
           if (error) throw error;
           setEvolutionSessions(data || []);
 
@@ -91,20 +98,23 @@ const EvolutionModal: React.FC<EvolutionModalProps> = ({
           setEvolutionExercises(exerciseList);
           setEvolutionHistoryData(rows);
 
-          if (exerciseList.length > 0) {
+          if (!requestedExercise && exerciseList.length > 0) {
             setSelectedEvolutionExercise(exerciseList[0]);
           }
         } catch (err: any) {
+          if (controller.signal.aborted) return;
           console.error('Error al cargar evolución:', err);
           showToast('Error al cargar datos de evolución: ' + err.message, 'error');
         } finally {
-          setLoadingEvolution(false);
+          if (!controller.signal.aborted) setLoadingEvolution(false);
         }
       };
 
-      loadEvolutionData();
+      void loadEvolutionData();
+      return () => controller.abort();
     }
-  }, [isOpen, selectedAthleteForEvolution, showToast]);
+    return undefined;
+  }, [isOpen, athleteId, requestedExercise, showToast]);
 
   const chartPoints = useMemo(() => {
     if (selectedEvolutionExercise === 'all' || !selectedEvolutionExercise) return [];
@@ -345,7 +355,7 @@ const EvolutionModal: React.FC<EvolutionModalProps> = ({
             <h3 id="evolution-modal-title" style={{ margin: 0, fontFamily: "'Inter', sans-serif", color: 'var(--theme-primary)', fontSize: '1.05rem', letterSpacing: '0' }}>
               📈 EVOLUCIÓN Y REPORTES
             </h3>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#a4b0a8', fontSize: '20px', cursor: 'pointer' }}>&times;</button>
+            <button type="button" onClick={onClose} aria-label="Cerrar evolución" style={{ background: 'none', border: 'none', color: '#a4b0a8', fontSize: '20px', cursor: 'pointer' }}>&times;</button>
           </div>
 
           <div style={{ fontSize: '12px', color: '#a4b0a8', marginBottom: '15px' }}>
@@ -358,19 +368,25 @@ const EvolutionModal: React.FC<EvolutionModalProps> = ({
             </div>
           ) : evolutionHistoryData.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '40px', color: '#a4b0a8', fontSize: '12px', background: 'rgba(255,255,255,0.01)', border: '1px dashed rgba(255,255,255,0.1)', borderRadius: '10px' }}>
-              El atleta aún no tiene sesiones registradas. Registra entrenamientos para ver las métricas de evolución.
+              {requestedExercise
+                ? <>No hay registros de <strong>{requestedExercise}</strong> para este atleta.</>
+                : 'El atleta aún no tiene sesiones registradas. Registra entrenamientos para ver las métricas de evolución.'}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '20px' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', background: 'rgba(255,255,255,0.01)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.04)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#a4b0a8', fontFamily: "'Inter', sans-serif", letterSpacing: '0' }}>AUDITAR EJERCICIO</span>
+                    <label htmlFor="evolution-exercise" style={{ fontSize: '12px', fontWeight: 700, color: '#a4b0a8', fontFamily: "'Inter', sans-serif", letterSpacing: '0' }}>Auditar ejercicio</label>
                     <select
+                      id="evolution-exercise"
                       value={selectedEvolutionExercise}
                       onChange={(e) => setSelectedEvolutionExercise(e.target.value)}
-                      style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--theme-border)', borderRadius: '6px', color: 'white', padding: '6px 12px', fontSize: '12px', outline: 'none' }}
+                      style={{ maxWidth: '100%', background: 'rgba(0,0,0,0.35)', border: '1px solid var(--theme-border)', borderRadius: '6px', color: 'white', padding: '6px 12px', fontSize: '12px' }}
                     >
+                      {requestedExercise && !evolutionExercises.includes(requestedExercise) && (
+                        <option value={requestedExercise}>{requestedExercise}</option>
+                      )}
                       {evolutionExercises.map(exName => (
                         <option key={exName} value={exName}>🏋️ {exName}</option>
                       ))}
@@ -379,7 +395,7 @@ const EvolutionModal: React.FC<EvolutionModalProps> = ({
 
                   {chartPoints.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '30px', color: '#a4b0a8', fontSize: '12px' }}>
-                      Selecciona un ejercicio válido del historial.
+                      No hay registros para el ejercicio seleccionado.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>

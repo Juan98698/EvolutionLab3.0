@@ -54,6 +54,7 @@ html[data-design="studio"] .studio-membership-bar { background:transparent!impor
 html[data-design="studio"] .studio-client-plan-button { border-color:transparent; color:var(--studio-accent); background:transparent; }
 .studio-client-row { transition:background-color .15s; }
 .studio-client-row:hover { background:rgba(143,185,161,.025); }
+.studio-client-row:focus { outline:2px solid var(--studio-accent); outline-offset:3px; }
 .studio-tabs button[aria-pressed=true] { background:var(--studio-raised); color:var(--studio-accent); }
 html[data-design="studio"] :is(.day-card,.session-preview-day-card) { background:var(--studio-surface); border-color:var(--studio-border); border-radius:var(--studio-radius); }
 html[data-design="studio"] .session-preview-day-card.selected { border-color:var(--studio-accent); background:var(--studio-raised); }

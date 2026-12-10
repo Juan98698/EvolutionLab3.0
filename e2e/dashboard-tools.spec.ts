@@ -80,6 +80,7 @@ test('Las alertas muestran títulos largos y mensajes completos en el mismo anch
   await page.goto('/trainer?preview=trainer');
   await page.getByRole('button', { name: 'Alertas del equipo', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'HUB DE ALERTAS', exact: true });
+  const valeria = dialog.getByRole('article', { name: 'Valeria Gamboa Hernández de la Torre' });
   const title = dialog.getByText('Extensión de codo con polea por encima de la cabeza', { exact: true });
   const message = dialog.getByText(/^Registraste tu primera sesión de Extensión de codo/);
   await expect(message).toBeVisible();
@@ -93,11 +94,58 @@ test('Las alertas muestran títulos largos y mensajes completos en el mismo anch
   expect(Math.abs(messageBox.x - titleBox.x)).toBeLessThanOrEqual(1);
   expect(messageBox.width).toBeGreaterThanOrEqual(titleBox.width - 1);
   await expect(dialog.getByText('Valeria Gamboa Hernández de la Torre', { exact: true })).toBeVisible();
-  await expect(dialog.locator('time')).toHaveAttribute('datetime', '2026-11-20');
-  expect(await dialog.getByText('Inactivo', { exact: true }).evaluate(badge => {
+  await expect(valeria.locator('time')).toHaveAttribute('datetime', '2026-11-20');
+  expect(await valeria.getByText('Inactivo', { exact: true }).evaluate(badge => {
     const range = document.createRange();
     range.selectNodeContents(badge);
     return range.getClientRects().length;
   })).toBe(1);
   expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('El entrenador despliega las alertas de un atleta y abre su ficha o el ejercicio exacto', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('e2e:trainer-alerts-layout', '1'));
+  await page.goto('/trainer?preview=trainer');
+
+  const search = page.getByRole('searchbox', { name: 'Buscar atleta' });
+  const modality = page.getByRole('combobox', { name: 'Modalidad' });
+  await search.fill('Santiago');
+  await modality.selectOption('presencial');
+  const athleteName = 'Valeria Gamboa Hernández de la Torre';
+  const athlete = page.getByRole('article', { name: `Atleta ${athleteName}` });
+  await expect(athlete).toHaveCount(0);
+
+  const open = page.getByRole('button', { name: 'Alertas del equipo', exact: true });
+  const hub = page.getByRole('dialog', { name: 'HUB DE ALERTAS', exact: true });
+  const valeria = hub.getByRole('article', { name: athleteName });
+  const santiago = hub.getByRole('article', { name: 'Santiago M.' });
+  const expand = valeria.getByRole('button', { name: '+12 alertas más', exact: true });
+  await open.click();
+  await expect(valeria.getByRole('listitem')).toHaveCount(3);
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expand.press('Enter');
+  await expect(valeria.getByRole('listitem')).toHaveCount(15);
+  await expect(santiago.getByRole('listitem')).toHaveCount(3);
+  const collapse = valeria.getByRole('button', { name: 'Ver menos', exact: true });
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  await collapse.click();
+  await expect(valeria.getByRole('listitem')).toHaveCount(3);
+  await expand.click();
+  await valeria.getByRole('button', { name: 'Ver evolución de Sentadilla búlgara' }).click();
+
+  const evolution = page.getByRole('dialog', { name: /evolución y reportes/i });
+  await expect(hub).toBeHidden();
+  await expect(evolution.getByText(athleteName, { exact: true })).toBeVisible();
+  await expect(evolution.getByRole('combobox', { name: 'Auditar ejercicio' })).toHaveValue('Sentadilla búlgara');
+  await expect(evolution.locator('svg circle')).toHaveCount(1);
+  await evolution.getByRole('button', { name: 'Cerrar evolución' }).click();
+
+  await page.getByRole('button', { name: 'Auditoría / Sesiones' }).click();
+  await open.click();
+  await valeria.getByRole('button', { name: 'Ver atleta', exact: true }).click();
+  await expect(hub).toBeHidden();
+  await expect(athlete).toBeFocused();
+  await expect(athlete).toBeInViewport();
+  await expect(search).toHaveValue('');
+  await expect(modality).toHaveValue('all');
 });

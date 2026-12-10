@@ -34,6 +34,17 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   const nutritionPlanPersistence = localStorage.getItem('e2e:nutrition-plan-persistence') === '1';
   const foodCorrections = localStorage.getItem('e2e:food-corrections') === '1';
   const alertSessionDate = '2026-11-20';
+  const alertExercises: Record<string, string[]> = {
+    'athlete-valeria': [
+      'Extensión de codo con polea por encima de la cabeza', 'Remo con mancuerna unilateral', 'Press de banca',
+      ...Array.from({ length: 11 }, (_, index) => `Ejercicio de prueba ${index + 1}`), 'Sentadilla búlgara',
+    ],
+    'athlete-santiago': ['Dominadas', 'Peso muerto', 'Press militar', 'Sentadilla frontal'],
+  };
+  const alertExerciseRows = (athleteId: string) => (alertExercises[athleteId] || []).map((name, index) => ({
+    id: `${athleteId}-alert-exercise-${index}`, nombre_ejercicio: name, sesiones_historial: { fecha: alertSessionDate },
+    peso: 30, rpe_rir: 2, series_reps: [10, 10], descanso: 90, volumen: 600, rm_estimado: 40,
+  }));
   const authListeners = new Set<(...args: any[]) => void>();
   let mockPlanObj: any = null;
   const originalRpc = supabase.rpc.bind(supabase);
@@ -244,25 +255,29 @@ export function installSupabaseMock(supabase: SupabaseClient) {
           return new Promise(resolve => setTimeout(() => resolve({ data: soloCatalog, error: null }), soloCatalogDelay)).then(onfulfilled);
         }
         if (table === 'profiles') {
-          if (trainerAlertsLayout && projection?.includes('latest_session:')) {
-            return Promise.resolve({ data: [{
-              id: 'athlete-valeria', nombre: 'Valeria Gamboa Hernández de la Torre',
-              latest_session: [{ fecha: alertSessionDate }], session_totals: [{ count: 1 }],
-            }], error: null }).then(onfulfilled);
-          }
           const rows = previewRole ? [
-            { id: 'athlete-valeria', nombre: 'Valeria R.', email: 'valeria@example.test', rol: 'cliente', entrenador_id: 'test-trainer-id', objetivo: 'Hipertrofia', modalidad: 'remoto', vigencia_dias: 30 },
+            { id: 'athlete-valeria', nombre: trainerAlertsLayout ? 'Valeria Gamboa Hernández de la Torre' : 'Valeria R.', email: 'valeria@example.test', rol: 'cliente', entrenador_id: 'test-trainer-id', objetivo: 'Hipertrofia', modalidad: 'remoto', vigencia_dias: 30 },
             { id: 'athlete-santiago', nombre: 'Santiago M.', email: 'santiago@example.test', rol: 'cliente', entrenador_id: 'test-trainer-id', objetivo: 'Fuerza', modalidad: 'presencial', vigencia_dias: 30 },
             { id: 'athlete-nicolas', nombre: 'Nicolás C.', email: 'nicolas@example.test', rol: 'cliente', entrenador_id: 'test-trainer-id', objetivo: 'Hipertrofia', modalidad: 'remoto', vigencia_dias: 30 },
           ] : [];
+          if (trainerAlertsLayout && projection?.includes('latest_session:')) {
+            return Promise.resolve({ data: rows.filter(row => alertExercises[row.id]).map(row => ({
+              id: row.id, nombre: row.nombre,
+              latest_session: [{ fecha: alertSessionDate }], session_totals: [{ count: 1 }],
+            })), error: null }).then(onfulfilled);
+          }
           return Promise.resolve({ data: rows, error: null }).then(onfulfilled);
         }
-        if (trainerAlertsLayout && table === 'sesiones_ejercicios' && filters['sesiones_historial.cliente_id'] === 'athlete-valeria') {
-          const rows = ['Extensión de codo con polea por encima de la cabeza', 'Remo con mancuerna unilateral'].map((name, index) => ({
-            id: `test-alert-exercise-${index}`, nombre_ejercicio: name, sesiones_historial: { fecha: alertSessionDate },
-            peso: 30, rpe_rir: 2, series_reps: [10, 10], descanso: 90, volumen: 600, rm_estimado: 40,
-          }));
-          return Promise.resolve({ data: rows, error: null }).then(onfulfilled);
+        if (trainerAlertsLayout && table === 'sesiones_ejercicios') {
+          const data = alertExerciseRows(filters['sesiones_historial.cliente_id']).reverse();
+          return Promise.resolve({ data, error: null }).then(onfulfilled);
+        }
+        if (trainerAlertsLayout && table === 'sesiones_historial' && filters.cliente_id) {
+          const data = [{
+            id: `${filters.cliente_id}-alert-session`, fecha: alertSessionDate, cliente_id: filters.cliente_id,
+            sesiones_ejercicios: alertExerciseRows(filters.cliente_id),
+          }];
+          return Promise.resolve({ data, error: null }).then(onfulfilled);
         }
         if (table === 'sesiones_historial') {
           const sessions = [

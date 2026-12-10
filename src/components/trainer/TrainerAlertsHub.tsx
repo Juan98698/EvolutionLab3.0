@@ -10,8 +10,11 @@ const sessionDate = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', time
 interface TrainerAlertsHubProps {
   visible: boolean;
   onClose: () => void;
+  onOpenAthlete: (athleteId: string) => void;
+  onOpenExercise: (athleteId: string, athleteName: string, exercise: string) => void;
 }
 
+const PREVIEW_ALERT_COUNT = 3;
 const ALERT_PRIORITY: Record<string, number> = {
   error: 0,
   warning: 1,
@@ -26,7 +29,7 @@ const ALERT_STYLES = {
   info: { background: 'rgba(99, 102, 241, 0.1)', color: '#a5b4fc', label: 'Informativa' },
 };
 
-export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onClose }) => {
+export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onClose, onOpenAthlete, onOpenExercise }) => {
   const { user } = useSupabase();
   const trainerId = user?.id;
   const titleId = useId();
@@ -34,6 +37,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [clientAlerts, setClientAlerts] = useState<ClientAlert[]>([]);
+  const [expandedClients, setExpandedClients] = useState<Set<string>>(() => new Set());
   const [filterType, setFilterType] = useState<'todos' | 'criticos' | 'inactivos' | 'positivos'>('todos');
 
   useEffect(() => {
@@ -42,6 +46,7 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
     setLoading(true);
     setLoadError(false);
     setClientAlerts([]);
+    setExpandedClients(new Set());
 
     const load = async () => {
       try {
@@ -218,11 +223,16 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
                 const positiveCount = client.alertas.filter((a) => a.tipo === 'success').length;
                 const isInactive = client.diasInactivo > 7;
                 const latest = client.ultimaSesion;
-                const remainingAlerts = client.alertas.length - 3;
+                const remainingAlerts = client.alertas.length - PREVIEW_ALERT_COUNT;
+                const expanded = expandedClients.has(client.clienteId);
+                const alertsId = `${titleId}-alerts-${client.clienteId}`;
+                const orderedAlerts = client.alertas.slice().sort((a, b) => ALERT_PRIORITY[a.tipo] - ALERT_PRIORITY[b.tipo]);
+                const displayedAlerts = expanded ? orderedAlerts : orderedAlerts.slice(0, PREVIEW_ALERT_COUNT);
 
                 return (
-                  <div
+                  <article
                     key={client.clienteId}
+                    aria-label={client.clienteNombre}
                     className="trainer-alerts-hub__client"
                     style={{ borderColor: criticalCount > 0 ? 'rgba(239, 68, 68, 0.35)' : isInactive ? 'rgba(245, 158, 11, 0.3)' : undefined }}
                   >
@@ -272,34 +282,55 @@ export const TrainerAlertsHub: React.FC<TrainerAlertsHubProps> = ({ visible, onC
                       </div>
                     </div>
 
-                    {client.alertas.length > 0 && (
-                      <ul className="trainer-alerts-hub__details" role="list">
-                        {client.alertas
-                          .slice()
-                          .sort((a, b) => (ALERT_PRIORITY[a.tipo] ?? 3) - (ALERT_PRIORITY[b.tipo] ?? 3))
-                          .slice(0, 3)
-                          .map((alerta, i) => {
-                            const { background, color, label } = ALERT_STYLES[alerta.tipo];
-                            return (
-                              <li
-                                key={`${alerta.id}-${i}`}
+                    <div className="trainer-alerts-hub__actions">
+                      <button type="button" onClick={() => onOpenAthlete(client.clienteId)}>Ver atleta</button>
+                      {remainingAlerts > 0 && (
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-controls={alertsId}
+                          onClick={() => setExpandedClients(previous => {
+                            const next = new Set(previous);
+                            if (next.has(client.clienteId)) next.delete(client.clienteId);
+                            else next.add(client.clienteId);
+                            return next;
+                          })}
+                        >
+                          {expanded ? 'Ver menos' : `+${remainingAlerts} ${remainingAlerts === 1 ? 'alerta más' : 'alertas más'}`}
+                        </button>
+                      )}
+                    </div>
+
+                    {displayedAlerts.length > 0 && (
+                      <ul id={alertsId} className="trainer-alerts-hub__details" role="list">
+                        {displayedAlerts.map((alerta, i) => {
+                          const { background, color, label } = ALERT_STYLES[alerta.tipo];
+                          const alertId = `${alertsId}-${i}`;
+                          return (
+                            <li key={`${alerta.id}-${i}`}>
+                              <button
+                                type="button"
                                 className="trainer-alerts-hub__alert"
                                 style={{ background, color }}
+                                aria-label={`Ver evolución de ${alerta.ejercicio}`}
+                                aria-describedby={`${alertId}-severity ${alertId}-message`}
+                                onClick={() => onOpenExercise(client.clienteId, client.clienteNombre, alerta.ejercicio)}
                               >
-                                <span className="trainer-alerts-hub__dot" role="img" aria-label={label} />
-                                <div className="trainer-alerts-hub__copy">
+                                <span className="trainer-alerts-hub__dot" aria-hidden="true" />
+                                <span id={`${alertId}-severity`} hidden>{label}.</span>
+                                <span className="trainer-alerts-hub__copy">
                                   <strong className="trainer-alerts-hub__exercise">{alerta.ejercicio}</strong>
-                                  <p className="trainer-alerts-hub__message">{alerta.mensaje}</p>
-                                </div>
-                              </li>
-                            );
-                          })}
+                                  <span id={`${alertId}-message`} className="trainer-alerts-hub__message">
+                                    {alerta.mensaje}
+                                  </span>
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
-                    {remainingAlerts > 0 && (
-                      <p className="trainer-alerts-hub__remaining">+{remainingAlerts} {remainingAlerts === 1 ? 'alerta más' : 'alertas más'}</p>
-                    )}
-                  </div>
+                  </article>
                 );
               })}
             </div>
