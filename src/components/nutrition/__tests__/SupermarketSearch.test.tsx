@@ -6,6 +6,7 @@ import { FoodSelectorModal } from '../FoodSelectorModal';
 // Mock catalog
 vi.mock('../../../data/foodCatalog', () => ({
   BASE_FOOD_CATALOG: [],
+  PENDING_FOOD_CATALOG: [],
 }));
 
 // Mock nutritionEngine

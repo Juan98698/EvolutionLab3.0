@@ -70,6 +70,7 @@ const { mockSampleCatalog, mockCustomFoods } = vi.hoisted(() => ({
 // Mock food catalog dynamic import
 vi.mock('../../../data/foodCatalog', () => ({
   BASE_FOOD_CATALOG: mockSampleCatalog,
+  PENDING_FOOD_CATALOG: [],
 }));
 
 // Mock nutritionEngine functions
