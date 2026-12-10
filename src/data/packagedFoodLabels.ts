@@ -44,10 +44,11 @@ export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
     labelSource: 'https://colanta.com/wp-content/uploads/LECHE-EN-POLVO-SLIGHT-380-G-tabla-1252-x-687-px-1.jpg',
   },
   {
-    codigoBarras: '7702129014250', nombre: 'Quesito Colanta al vacío (200 g)', marca: 'Colanta',
+    codigoBarras: '7702129014205', nombre: 'Quesito Colanta al vacío (200 g)', marca: 'Colanta',
     grupo: 'Lácteos y Quesos', unidad: 'gr', cantidadBase: 30, cantidadPorcion: 30, unidadesPorcion: 1,
     caloriasBase: 83, proteinaBase: 5.3, carbohidratosBase: 0, grasaBase: 6.9,
-    fuente: 'Etiqueta del fabricante · 1 tajada (30 g)', barcodeSource: colantaBarcodes,
+    fuente: 'Etiqueta del fabricante · 1 tajada (30 g)',
+    barcodeSource: 'https://colanta.com/wp-content/uploads/Adenda-3-vasos-futboleros.pdf#page=4',
     labelSource: 'https://colanta.com/wp-content/uploads/Quesito-Colanta-al-vacio-x200g.-Tabla-1252-x-687-1-scaled.jpg',
   },
   {
@@ -1615,6 +1616,22 @@ export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
     unidad: 'ml', cantidadBase: 100, cantidadPorcion: 240,
     caloriasBase: 20, proteinaBase: 0, carbohidratosBase: 5, grasaBase: 0,
     fuente: 'Etiqueta del envase · Proteína no significativa',
+  },
+  {
+    codigoBarras: '7700304243495', nombre: 'Tostadas integrales Horneaditos (150 g)', marca: 'Horneaditos',
+    grupo: 'Cereales y Tubérculos', unidad: 'gr', cantidadBase: 32, cantidadPorcion: 32, unidadesPorcion: 2,
+    caloriasBase: 120, proteinaBase: 4.2, carbohidratosBase: 21, grasaBase: 2.4,
+    fuente: 'Etiqueta del envase · 2 tostadas (32 g)',
+    labelSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/198867',
+    barcodeSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/198865',
+  },
+  {
+    codigoBarras: '7700304664917', nombre: 'Lomitos de atún en aceite vegetal Carlo Forte (170 g)', marca: 'Carlo Forte',
+    grupo: 'Pescados y Mariscos', unidad: 'gr', cantidadBase: 60, cantidadPorcion: 60,
+    caloriasBase: 102, proteinaBase: 17, carbohidratosBase: 0.7, grasaBase: 3.5,
+    fuente: 'Etiqueta del envase · ¼ de taza (60 g)',
+    labelSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/206360',
+    barcodeSource: 'https://d1tiendas.vtexassets.com/arquivos/ids/206361',
   },
 ];
 

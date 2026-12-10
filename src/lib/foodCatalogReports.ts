@@ -1,0 +1,56 @@
+import type { FoodItem } from '../types/nutrition.types';
+import { supabase } from './supabaseClient';
+
+export const FOOD_REPORT_TYPES = {
+  macros: 'Calorías o macros',
+  porcion: 'Tamaño de porción',
+  unidad: 'Unidad de medida',
+} as const;
+
+export type FoodReportType = keyof typeof FOOD_REPORT_TYPES;
+
+type FoodSnapshot = Pick<FoodItem, 'nombre' | 'marca' | 'codigoBarras' | 'fuente' | 'unidad' | 'cantidadBase'
+  | 'cantidadPorcion' | 'unidadesPorcion' | 'cucharasPorcion' | 'caloriasBase' | 'proteinaBase' | 'carbohidratosBase' | 'grasaBase'>;
+
+export interface FoodCatalogReport {
+  id: string;
+  alimento_id: string;
+  tipo: FoodReportType;
+  detalle: string;
+  ficha: FoodSnapshot;
+  creado_at: string;
+  revisado: boolean;
+}
+
+const TABLE = 'reportes_alimentos';
+
+export async function reportCatalogFood(food: FoodItem, type: FoodReportType, details: string) {
+  const { nombre, marca, codigoBarras, fuente, unidad, cantidadBase, cantidadPorcion, unidadesPorcion, cucharasPorcion,
+    caloriasBase, proteinaBase, carbohidratosBase, grasaBase } = food;
+  const { error } = await supabase.from(TABLE).insert({
+    alimento_id: String(food.id),
+    tipo: type,
+    detalle: details.trim(),
+    ficha: { nombre, marca, codigoBarras, fuente, unidad, cantidadBase, cantidadPorcion, unidadesPorcion, cucharasPorcion,
+      caloriasBase, proteinaBase, carbohidratosBase, grasaBase },
+  });
+  if (error?.code === '23505') return 'duplicate';
+  if (error) throw error;
+  return 'sent';
+}
+
+export async function getFoodCatalogReports(reviewed: boolean, page: number, pageSize: number) {
+  const { data, error } = await supabase.from(TABLE)
+    .select('id, alimento_id, tipo, detalle, ficha, creado_at, revisado')
+    .eq('revisado', reviewed).order('creado_at', { ascending: false }).order('id')
+    .range(page * pageSize, (page + 1) * pageSize)
+    .overrideTypes<FoodCatalogReport[], { merge: false }>();
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function markFoodCatalogReportReviewed(id: string) {
+  const { data, error } = await supabase.from(TABLE).update({ revisado: true }).eq('id', id)
+    .select('id').single();
+  if (error || !data) throw error ?? new Error('No se pudo marcar el reporte como revisado.');
+}

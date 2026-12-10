@@ -7,6 +7,8 @@ import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
 import { convertFoodAmount, formatFoodUnitServing, getFoodGramsPerUnit, withVerifiedFoodUnits, type FoodMeasurement } from '../../lib/foodUnitPortion';
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
+import { FoodCatalogReportForm } from './FoodCatalogReportForm';
+import { getFoodCatalogReviewReason } from '../../lib/foodCatalogQuality';
 import './NutritionEditing.css';
 import {
   calculatePortionMacros,
@@ -74,9 +76,13 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [customSourceFood, setCustomSourceFood] = useState<FoodItem | null>(null);
   const [libraryNotice, setLibraryNotice] = useState('');
   const [libraryError, setLibraryError] = useState('');
+  const [reportingFood, setReportingFood] = useState<FoodItem | null>(null);
+  const [reportNotice, setReportNotice] = useState('');
+  const reportButton = useRef<HTMLButtonElement>(null);
 
   // Alimento seleccionado para agregar con su porción
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(null);
+  const reviewReason = selectedFood && getFoodCatalogReviewReason(selectedFood);
   const [portionAmount, setPortionAmount] = useState<number>(100);
   const [portionMeasure, setPortionMeasure] = useState<FoodMeasurement>('gr');
   const gramsPerUnit = selectedFood && getFoodGramsPerUnit(selectedFood);
@@ -90,6 +96,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       setCaptureMode(null);
       setLibraryNotice('');
       setLibraryError('');
+      setReportingFood(null);
+      setReportNotice('');
     }
   }, [isOpen]);
 
@@ -99,7 +107,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       setLoadingBase(true);
       import('../../data/foodCatalog')
         .then((mod) => {
-          setBaseCatalog(mod.BASE_FOOD_CATALOG);
+          setBaseCatalog([...mod.BASE_FOOD_CATALOG, ...mod.PENDING_FOOD_CATALOG]);
         })
         .catch((err) => {
           console.error('Error al cargar catálogo de alimentos:', err);
@@ -120,6 +128,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     const selected = withVerifiedFoodUnits(food);
     const supportsUnits = Boolean(getFoodGramsPerUnit(selected));
     setSelectedFood(selected);
+    setReportNotice('');
     setPortionMeasure(supportsUnits ? 'u' : 'gr');
     setPortionAmount(supportsUnits ? 1 : (food.cucharasPorcion && food.cantidadPorcion) || food.cantidadBase || 100);
   };
@@ -425,7 +434,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   // Confirmar y agregar al plan
   const handleConfirmAdd = () => {
-    if (!selectedFood || portionAmount <= 0) return;
+    if (!selectedFood || reviewReason || portionAmount <= 0) return;
 
     const item: MealFoodItem = {
       id: 'item_' + Math.random().toString(36).substring(2, 9),
@@ -451,6 +460,12 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     setSelectedFood(null);
     onClose();
   };
+
+  function closeReport(message = '') {
+    setReportingFood(null);
+    setReportNotice(message);
+    requestAnimationFrame(() => reportButton.current?.focus());
+  }
 
   if (!isOpen) return null;
 
@@ -499,7 +514,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         </div>
 
         {/* SELECTOR DE PESTAÑAS DE FUENTE RESPONSIVO */}
-        <div
+        {!reportingFood && <div
           style={{
             display: 'flex',
             borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
@@ -569,10 +584,11 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
           >
             ✍️ Crear
           </button>
-        </div>
+        </div>}
 
         {/* CUERPO PRINCIPAL */}
         <div className="food-selector-scroll" style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', minHeight: 0 }}>
+          {reportingFood ? <FoodCatalogReportForm food={reportingFood} onBack={closeReport} onSent={closeReport} /> : <>
           {activeSourceTab === 'base' && libraryNotice && <p className="food-selector-library-status" role="status">{libraryNotice}</p>}
           {activeSourceTab === 'openfoodfacts' && libraryError && <p className="food-selector-library-status food-selector-form-error" role="alert">{libraryError}</p>}
           {/* PESTAÑA 1: CATÁLOGO BASE */}
@@ -731,6 +747,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {filteredBaseFoods.map((f) => {
                     const isSelected = selectedFood?.id === f.id;
+                    const needsReview = getFoodCatalogReviewReason(f);
                     return (
                       <div
                         key={f.id}
@@ -809,7 +826,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                             </button>
                           )}
                         </div>
-                        <div className="food-selector-card-bottom">
+                        {needsReview ? <p className="food-catalog-review-note">Ficha por verificar</p> : <div className="food-selector-card-bottom">
                           <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
                             {f.unidadesPorcion && f.cantidadPorcion && f.cantidadPorcion === f.cantidadBase
                               ? formatFoodUnitServing(f.unidadesPorcion, f.cantidadPorcion)
@@ -825,7 +842,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                               <span style={{ color: '#f59e0b' }}>G: {f.grasaBase}g</span>
                             </div>
                           </div>
-                        </div>
+                        </div>}
                       </div>
                     );
                   })}
@@ -1258,11 +1275,13 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
               </button>
             </form>
           )}
+          </>}
         </div>
 
         {/* FOOTER: AJUSTE DE PORCIÓN Y BOTÓN AGREGAR */}
-        {selectedFood && !showSharedCapture && activeSourceTab !== 'custom' && (
+        {selectedFood && !reportingFood && !showSharedCapture && activeSourceTab !== 'custom' && (
           <div className="food-selector-bottom-bar">
+            {reviewReason ? <p className="food-catalog-review-note">{reviewReason} Puedes escoger otra ficha.</p> : <>
             <div className="food-selector-portion-controls">
               <span style={{ fontSize: '12px', fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>
                 Porción:
@@ -1342,6 +1361,14 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
             >
               + AGREGAR A {mealName.toUpperCase()}
             </button>
+            </>}
+            {sharedCatalog && !customCatalog.some(food => food.id === selectedFood.id) && (
+              <button ref={reportButton} type="button" className="btn btn-ghost food-catalog-report-button" onClick={() => {
+                setReportNotice('');
+                setReportingFood(selectedFood);
+              }}>Reportar un error</button>
+            )}
+            {reportNotice && <p className="food-selector-library-status" role="status">{reportNotice}</p>}
           </div>
         )}
       </div>

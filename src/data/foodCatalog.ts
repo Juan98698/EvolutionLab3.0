@@ -1,6 +1,7 @@
 import { FOOD_CATEGORIES, type FoodItem, type FoodGroup } from '../types/nutrition.types';
 import rawFoods from './masterFoodCatalog.json';
 import { VERIFIED_PACKAGED_FOODS } from './packagedFoodLabels';
+import { getFoodCatalogReviewReason } from '../lib/foodCatalogQuality';
 
 export const FOOD_GROUPS: FoodGroup[] = [...FOOD_CATEGORIES, 'Mis Alimentos'];
 
@@ -64,7 +65,11 @@ export type OfficialGroupName = (typeof OFFICIAL_46_GROUPS)[number];
  * Química de alimentos y factores de macronutrientes verificados
  * Fuentes: tablas de composición de alimentos (ICBF / USDA) y etiquetas verificadas.
  */
+const masterFoods = rawFoods as unknown as FoodItem[];
+export const PENDING_FOOD_CATALOG = masterFoods.filter(getFoodCatalogReviewReason);
+const pendingIds = new Set(PENDING_FOOD_CATALOG.map(food => food.id));
+
 export const BASE_FOOD_CATALOG: FoodItem[] = [
-  ...(rawFoods as unknown as FoodItem[]),
+  ...masterFoods.filter(food => !pendingIds.has(food.id)),
   ...VERIFIED_PACKAGED_FOODS,
 ];

@@ -50,6 +50,8 @@ describe('Catálogo de etiquetas verificadas', () => {
     ['7702025148578', 3, 25],   // Tosh: galletas de ajonjolí
     ['7702024086185', 2, 25],   // Nestlé: Mini Cocosette
     ['7702129020350', 1, 30],   // Colanta: queso mozzarella
+    ['7702129014205', 1, 30],   // Colanta: quesito al vacío de 200 g
+    ['7700304243495', 2, 32],   // Horneaditos: tostadas integrales
     ['7700304579181', 2, 33],   // Latti: mozzarella tajado
     ['7700304759651', 1.5, 30], // Latti: mozzarella de búfala
     ['7702001173266', 1, 30],   // Alpina: quesito
@@ -60,6 +62,16 @@ describe('Catálogo de etiquetas verificadas', () => {
     // Las fichas personales guardadas antes del cambio recuperan la equivalencia por código.
     const { food: saved } = await findFoodByBarcode(barcode, [{ ...food!, id: 'personal', unidadesPorcion: undefined }], false);
     expect(saved).toMatchObject({ id: 'personal', unidadesPorcion: pieces, cantidadPorcion: grams });
+  });
+
+  it('usa las calorías y macros impresos en la porción de las fichas revisadas', async () => {
+    const { food: toast } = await findFoodByBarcode('7700304243495', [], false);
+    expect(toast).toMatchObject({ cantidadBase: 32, cantidadPorcion: 32, caloriasBase: 120,
+      proteinaBase: 4.2, carbohidratosBase: 21, grasaBase: 2.4 });
+    const { food: tuna } = await findFoodByBarcode('7700304664917', [], false);
+    expect(tuna).toMatchObject({ cantidadBase: 60, cantidadPorcion: 60, caloriasBase: 102,
+      proteinaBase: 17, carbohidratosBase: 0.7, grasaBase: 3.5 });
+    expect(PACKAGED_FOOD_LABELS.some(food => food.codigoBarras === '7702129014250')).toBe(false);
   });
 
   it('conserva los macros al reabrir y convertir una cantidad guardada en unidades', async () => {

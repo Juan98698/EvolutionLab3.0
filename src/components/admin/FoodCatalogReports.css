@@ -1,0 +1,13 @@
+.food-catalog-reports { display: grid; gap: .75rem; margin-block: .75rem 1.5rem; }
+.food-catalog-reports > label { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.food-catalog-reports > article {
+  min-width: 0;
+  padding: .875rem;
+  border: 1px solid var(--studio-border);
+  border-radius: .75rem;
+  background: var(--studio-surface);
+  overflow-wrap: anywhere;
+}
+.food-catalog-reports h3, .food-catalog-reports p { margin: 0 0 .4rem; }
+.food-catalog-report-details { white-space: pre-wrap; }
+.food-catalog-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }

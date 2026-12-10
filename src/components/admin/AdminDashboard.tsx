@@ -10,6 +10,7 @@ import { useConfirm } from '../../context/ConfirmDialogContext';
 import { useModalA11y } from '../../hooks/useModalA11y';
 
 type RolOption = 'admin' | 'entrenador' | 'cliente';
+const FoodCatalogReports = React.lazy(() => import('./FoodCatalogReports'));
 
 const ROLE_COLORS: Record<RolOption, { bg: string; border: string; text: string; label: string }> = {
   admin: { bg: 'var(--studio-raised)', border: 'var(--studio-border)', text: 'var(--studio-text)', label: 'Administrador' },
@@ -28,6 +29,7 @@ export const AdminDashboard: React.FC = () => {
   const [filterRole, setFilterRole] = useState<RolOption | 'todos'>('todos');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const [showFoodReports, setShowFoodReports] = useState(false);
 
   // Crear Usuario Modal State
   const [createOpen, setCreateOpen] = useState(false);
@@ -365,6 +367,10 @@ export const AdminDashboard: React.FC = () => {
   return (
     <div className="studio-admin-dashboard" style={{ background: 'transparent', minHeight: '100vh', color: 'var(--studio-text)', paddingBottom: '60px', width: '100%', maxWidth: '100vw', overflowX: 'hidden', boxSizing: 'border-box' }}>
       <div className="studio-page-heading"><div><p className="studio-eyebrow">Administración</p><h1>Tu plataforma, en orden.</h1><p>Personas, accesos y suscripciones en un mismo espacio.</p></div></div>
+      <button type="button" className="btn btn-ghost" aria-expanded={showFoodReports} onClick={() => setShowFoodReports(open => !open)}>
+        Reportes de alimentos
+      </button>
+      {showFoodReports && <React.Suspense fallback={<p role="status">Cargando reportes…</p>}><FoodCatalogReports /></React.Suspense>}
       {/* HEADER */}
       <div className="top-bar studio-legacy-nav" style={{ marginBottom: '10px', padding: '12px 0', width: '100%', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', maxWidth: '1200px', margin: '0 auto', padding: isMobile ? '0 12px' : '0 20px', width: '100%', boxSizing: 'border-box' }}>

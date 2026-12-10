@@ -150,6 +150,9 @@
 
 .food-selector-custom-form { display: grid; gap: 12px; }
 .food-selector-custom-form :is(input, select) { min-width: 0; min-height: 44px; }
+.food-catalog-report-form :is(select, textarea) { display: block; width: 100%; margin-top: 6px; }
+.food-catalog-review-note { color: var(--studio-accent, #c8e78d); margin: 0; overflow-wrap: anywhere; }
+.food-catalog-report-button { justify-self: start; align-self: flex-start; min-height: 44px; }
 
 .food-selector-custom-category {
   display: grid;

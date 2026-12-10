@@ -1,5 +1,31 @@
 import { expect, test } from '@playwright/test';
 
+test('El entrenador puede reportar una ficha dudosa desde una pantalla estrecha', async ({ page }) => {
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width < 768) await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByPlaceholder('Buscar alimento por nombre, marca o código').fill('salsa de tomate frito receta');
+  const sauce = selector.getByRole('button', { name: /Salsa de tomate frito Receta/ });
+  await expect(sauce).toContainText('Ficha por verificar');
+  await sauce.click();
+  await expect(selector.getByRole('button', { name: /agregar a/i })).toHaveCount(0);
+  await selector.getByRole('button', { name: 'Reportar un error' }).click();
+  await selector.getByLabel('¿Qué dato está mal?').selectOption('unidad');
+  await selector.getByLabel('Detalles (opcional)').fill('Confirmar la unidad en la etiqueta.');
+  const send = selector.getByRole('button', { name: 'Enviar reporte' });
+  await send.scrollIntoViewIfNeeded();
+  await expect(send).toBeInViewport();
+  await send.click();
+  await expect(selector.getByText('Reporte enviado para revisión.')).toBeVisible();
+});
+
 test('El entrenador vuelve a Mi equipo y recupera el borrador al abrir Nutrición', async ({ page }) => {
   test.setTimeout(75_000);
   await page.addInitScript(() => {

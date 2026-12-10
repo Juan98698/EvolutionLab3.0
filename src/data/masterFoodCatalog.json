@@ -519,17 +519,19 @@
   },
   {
     "id": "evo_custom_0038",
-    "nombre": "quesito colanta",
+    "nombre": "Quesito Colanta al vacío",
     "grupo": "Lácteos y Quesos",
     "subgrupo": "Personalizados EvolutionLab",
     "cantidadBase": 30,
     "unidad": "gr",
+    "cantidadPorcion": 30,
+    "unidadesPorcion": 1,
     "caloriasBase": 83,
     "proteinaBase": 5.3,
     "carbohidratosBase": 0,
     "grasaBase": 6.9,
     "esPersonalizado": true,
-    "fuente": "Alimento Personalizado"
+    "fuente": "Etiqueta Colanta · 1 tajada (30 g)"
   },
   {
     "id": "evo_custom_0039",
@@ -2649,7 +2651,7 @@
     "proteinaBase": 33.2,
     "carbohidratosBase": 0.4,
     "grasaBase": 4.5,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "fuente": "ICBF · TCAC 2018 · F104"
   },
   {
     "id": "evo_food_0163",
@@ -3819,7 +3821,7 @@
     "proteinaBase": 29.7,
     "carbohidratosBase": 0.2,
     "grasaBase": 4.9,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "fuente": "ICBF · TCAC 2018 · F086"
   },
   {
     "id": "evo_food_0253",
@@ -8980,7 +8982,7 @@
     "proteinaBase": 2.3,
     "carbohidratosBase": 32.5,
     "grasaBase": 2.1,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "fuente": "ICBF · TCAC 2018 · A009"
   },
   {
     "id": "evo_food_0650",
@@ -10748,7 +10750,7 @@
     "proteinaBase": 2.3,
     "carbohidratosBase": 21,
     "grasaBase": 0.1,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "fuente": "ICBF · TCAC 2018 · B064"
   },
   {
     "id": "evo_food_0786",
@@ -11905,7 +11907,7 @@
     "proteinaBase": 0.8,
     "carbohidratosBase": 30.1,
     "grasaBase": 0.2,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "fuente": "ICBF · TCAC 2018 · B088"
   },
   {
     "id": "evo_food_0875",
@@ -12893,7 +12895,7 @@
     "proteinaBase": 1.3,
     "carbohidratosBase": 13.5,
     "grasaBase": 16.4,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "fuente": "ICBF · TCAC 2018 · C001"
   },
   {
     "id": "evo_food_0951",
