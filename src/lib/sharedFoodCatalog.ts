@@ -1,5 +1,6 @@
 import { normalizeFoodBarcode } from './foodBarcode';
 import { correctedFood, getFoodCatalogCorrection } from './foodCatalogCorrections';
+import { getFoodCatalogReviewReason } from './foodCatalogQuality';
 import { getVerifiedPackagedFood, VERIFIED_PACKAGED_FOODS } from '../data/packagedFoodLabels';
 import type { SharedFoodLabel } from './nutritionLabel';
 import { lookupOpenFoodFactsBarcode, normalizeFoodSearchText } from './openFoodFacts';
@@ -42,7 +43,8 @@ export function toSharedFood(row: SharedFoodLabel): FoodItem {
 export function hasBarcodeMacros(food: FoodItem): boolean {
   return (food.unidad === 'ml' || food.unidad === 'gr' || Boolean(food.correccionCatalogoVersion)) &&
     Number.isFinite(food.cantidadBase) && food.cantidadBase > 0 && food.cantidadBase <= 10_000 &&
-    [food.caloriasBase, food.proteinaBase, food.carbohidratosBase, food.grasaBase].every(value => Number.isFinite(value) && value >= 0);
+    [food.caloriasBase, food.proteinaBase, food.carbohidratosBase, food.grasaBase].every(value => Number.isFinite(value) && value >= 0) &&
+    !getFoodCatalogReviewReason(food);
 }
 
 export function hasBarcodeNutrition(food: FoodItem): boolean {
@@ -79,22 +81,38 @@ export async function searchSharedFoods(term: string): Promise<FoodItem[]> {
   return (data ?? []).map(toSharedFood);
 }
 
-export async function findFoodByBarcode(barcode: string, library: FoodItem[] = [], includeShared = true) {
+export async function findFoodByBarcode(barcode: string, library: FoodItem[] = [], includeShared = true, onExternalLookup?: () => void) {
   const code = normalizeFoodBarcode(barcode);
-  if (code && includeShared) {
+  if (!code) return { identity: null, food: undefined, lookupFailed: false };
+
+  const local = library.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === code && hasBarcodeMacros(food));
+  const label = getVerifiedPackagedFood(code);
+  const verified = local && hasBarcodeNutrition(local) ? withVerifiedFoodUnits(local)
+    : label && hasBarcodeNutrition(label) ? label : undefined;
+  // For an unknown code, check the shared catalog and its corrections together.
+  // The correction always takes precedence, even when the shared row arrives first.
+  const shared = includeShared && !verified ? searchSharedFoods(code).then(
+    foods => ({ food: foods[0], failed: false }),
+    () => ({ food: undefined, failed: true }),
+  ) : undefined;
+  if (includeShared) {
     const correction = await getFoodCatalogCorrection(code).catch(() => null);
-    if (correction) return { identity: null, food: correctedFood(correction, getVerifiedPackagedFood(code)), lookupFailed: false };
+    if (correction) return { identity: null, food: correctedFood(correction, label), lookupFailed: false };
   }
-  const local = code ? library.find(food => normalizeFoodBarcode(food.codigoBarras ?? '') === code && hasBarcodeMacros(food)) : undefined;
-  if (local && hasBarcodeNutrition(local)) return { identity: null, food: withVerifiedFoodUnits(local), lookupFailed: false };
-  const label = getVerifiedPackagedFood(code ?? undefined);
-  if (label && hasBarcodeNutrition(label)) return { identity: null, food: label, lookupFailed: false };
-  const [official, shared] = await Promise.allSettled([lookupOpenFoodFactsBarcode(barcode), includeShared ? searchSharedFoods(barcode) : []]);
-  const identity = official.status === 'fulfilled' ? official.value : null;
-  const existing = shared.status === 'fulfilled' ? shared.value[0] : undefined;
+  if (verified) return { identity: null, food: verified, lookupFailed: false };
+  const sharedResult = await shared;
+  const existing = sharedResult?.food;
+  if (existing && hasBarcodeNutrition(existing)) return { identity: null, food: existing, lookupFailed: false };
+
+  onExternalLookup?.();
+  const official = await lookupOpenFoodFactsBarcode(barcode).then(
+    identity => ({ identity, failed: false }),
+    () => ({ identity: null, failed: true }),
+  );
+  const { identity } = official;
   const choices = [existing, identity?.food, local].filter((food): food is FoodItem => food !== undefined);
   return { identity, food: choices.find(hasBarcodeNutrition) ?? choices.find(hasBarcodeMacros),
-    lookupFailed: official.status === 'rejected' || shared.status === 'rejected' };
+    lookupFailed: official.failed || Boolean(sharedResult?.failed) };
 }
 
 export async function publishSharedFood(label: SharedFoodLabel): Promise<{ food: FoodItem; existing: boolean }> {

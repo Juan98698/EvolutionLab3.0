@@ -21,7 +21,9 @@ export const performanceAthlete = athletes[0];
 export const performanceTeamSize = athletes.length;
 export const performancePlanDay = 'Fuerza prueba de carga';
 export const performanceFood = { barcode: '00209876543219', name: 'Bebida de prueba de rendimiento', calories: 42 };
+export const performanceSharedFood = { barcode: '7701234567897', name: 'Avena verificada', calories: 68, serving: 250 };
 export const fixtureLatencyMs = 150;
+export const externalBarcodeLatencyMs = 1_200;
 export const teamIndicatorsLatencyMs = 1_250;
 
 const plan = {
@@ -60,6 +62,11 @@ function dataFor(url: URL, single: boolean): unknown {
     return single ? rows[0] ?? null : rows;
   }
   if (url.pathname === '/rest/v1/ejercicios_globales') return catalog;
+  if (url.pathname === '/rest/v1/alimentos_compartidos' && url.searchParams.get('codigo_barras') === `eq.0${performanceSharedFood.barcode}`) {
+    return [{ codigo_barras: `0${performanceSharedFood.barcode}`, nombre: performanceSharedFood.name, marca: '', grupo: 'Bebidas y Varios',
+      unidad: 'ml', cantidad_base: 100, cantidad_porcion: performanceSharedFood.serving,
+      calorias: performanceSharedFood.calories, proteina: 3, carbohidratos: 10, grasa: 2 }];
+  }
   return single ? null : [];
 }
 
@@ -75,6 +82,9 @@ export async function prepareAuthenticatedPerformance(context: BrowserContext, p
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin === origin && url.pathname === '/api/food-search') {
+      if (url.searchParams.get('barcode') === performanceSharedFood.barcode) {
+        return fulfillFixture(route, { product: null }, externalBarcodeLatencyMs);
+      }
       if (url.searchParams.get('barcode') !== performanceFood.barcode) return route.fulfill({ status: 404, json: {} });
       return fulfillFixture(route, { product: {
         code: performanceFood.barcode, product_name_es: performanceFood.name, brands: 'Prueba',

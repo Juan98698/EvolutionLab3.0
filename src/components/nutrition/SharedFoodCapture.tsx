@@ -23,7 +23,7 @@ interface SharedFoodCaptureProps {
   savingToLibrary: boolean;
 }
 
-type ProductStep = { name: 'product'; food: FoodItem; published?: boolean; alreadyShared?: boolean };
+type ProductStep = { name: 'product'; food: FoodItem; published?: boolean; alreadyShared?: boolean; lookupStartedAt?: number };
 type IncompleteStep = { name: 'incomplete'; identity: BarcodeFoodLookup; lookupFailed: boolean };
 type ResultStep = ProductStep | IncompleteStep;
 type Step = { name: 'barcode' } | { name: 'label'; lookupFailed?: boolean; previousProduct?: ResultStep } | ResultStep;
@@ -46,7 +46,9 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const [draft, setDraft] = useState<LabelDraft>(() => labelDraft(initialFood, initialIdentity));
   const [catalogDraft, setCatalogDraft] = useState<LabelDraft | null>(() => initialFood || initialIdentity ? labelDraft(initialFood, initialIdentity) : null);
   const [checking, setChecking] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [searchingExternal, setSearchingExternal] = useState(false);
+  const [cameraStatus, setCameraStatus] = useState<'opening' | 'ready' | null>(null);
+  const cameraOpen = cameraStatus !== null;
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState('');
   const [reading, setReading] = useState(false);
@@ -61,6 +63,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const photoInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<AbortController | null>(null);
+  const cameraTiming = useRef<{ startedAt: number; readyAt?: number } | null>(null);
+  const lastMeasuredLookup = useRef<number>();
   const photoRef = useRef<AbortController | null>(null);
   const active = useRef(true);
 
@@ -88,9 +92,28 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     heading?.focus({ preventScroll: true });
   }, [step.name]);
 
+  useEffect(() => {
+    if (step.name !== 'product' || step.lookupStartedAt === undefined || step.lookupStartedAt === lastMeasuredLookup.current) return;
+    lastMeasuredLookup.current = step.lookupStartedAt;
+    performance.measure('nutrition:barcode:product', { start: step.lookupStartedAt });
+  }, [step]);
+
   function closeCamera() {
     cameraRef.current?.abort();
-    setCameraOpen(false);
+    cameraTiming.current = null;
+    setCameraStatus(null);
+  }
+
+  function cameraReady() {
+    const timing = cameraTiming.current;
+    if (!timing || timing.readyAt !== undefined) return;
+    timing.readyAt = performance.now();
+    performance.measure('nutrition:barcode:camera', { start: timing.startedAt, end: timing.readyAt });
+    setCameraStatus('ready');
+  }
+
+  function reportExternalLookup() {
+    if (active.current) setSearchingExternal(true);
   }
 
   function goBack() {
@@ -106,18 +129,19 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     setStep(step.previousProduct);
   }
 
-  async function lookup(input: string) {
+  async function lookup(input: string, lookupStartedAt = performance.now()) {
     if (checking) return;
     const gtin = normalizeFoodBarcode(input);
     if (!gtin) { setError('Revisa los dígitos del código de barras.'); return; }
     closeCamera();
     setCode(input);
     setChecking(true);
+    setSearchingExternal(false);
     setError('');
     try {
-      const match = await findFoodByBarcode(input, library, sharedCatalog);
+      const match = await findFoodByBarcode(input, library, sharedCatalog, reportExternalLookup);
       if (!active.current) return;
-      if (match.food && hasBarcodeMacros(match.food)) setStep({ name: 'product', food: match.food });
+      if (match.food && hasBarcodeMacros(match.food)) setStep({ name: 'product', food: match.food, lookupStartedAt });
       else if (match.identity) setStep({ name: 'incomplete', identity: match.identity, lookupFailed: match.lookupFailed });
       else {
         setDraft(EMPTY_LABEL);
@@ -146,8 +170,9 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     closeCamera();
     changeCode(input);
     setChecking(true);
+    setSearchingExternal(false);
     try {
-      const { identity, food, lookupFailed } = await findFoodByBarcode(input, library, sharedCatalog);
+      const { identity, food, lookupFailed } = await findFoodByBarcode(input, library, sharedCatalog, reportExternalLookup);
       if (!active.current) return;
       if (!identity && !food) {
         setError(lookupFailed ? 'No se pudo consultar este código. Puedes completar la ficha con el envase.'
@@ -183,21 +208,39 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     cameraRef.current?.abort();
     const controller = new AbortController();
     cameraRef.current = controller;
-    setCameraOpen(true);
+    const { signal } = controller;
+    cameraTiming.current = { startedAt: performance.now() };
+    setCameraStatus('opening');
     setError('');
     try {
-      const { scanFoodBarcode } = await import('../../lib/foodBarcodeCamera');
-      if (controller.signal.aborted) return;
-      await scanFoodBarcode(video, controller.signal, scanned => {
+      // Start the camera permission request alongside the decoder download.
+      const preview = navigator.mediaDevices.getUserMedia({
+        audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      }).then(async stream => {
+        const stop = () => {
+          stream.getTracks().forEach(track => track.stop());
+          if (video.srcObject === stream) video.srcObject = null;
+        };
+        if (signal.aborted) { stop(); return; }
+        signal.addEventListener('abort', stop, { once: true });
+        video.srcObject = stream;
+        await video.play();
+      });
+      const [{ scanFoodBarcode }] = await Promise.all([import('../../lib/foodBarcodeCamera'), preview]);
+      if (signal.aborted) return;
+      await scanFoodBarcode(video, signal, scanned => {
+        const readAt = performance.now();
+        const readyAt = cameraTiming.current?.readyAt;
+        if (readyAt !== undefined) performance.measure('nutrition:barcode:decode', { start: readyAt, end: readAt });
         if (step.name === 'label') {
           void identifyLabel(scanned);
         } else {
-          void lookup(scanned);
+          void lookup(scanned, readAt);
         }
       });
     } catch {
-      if (controller.signal.aborted) return;
-      setCameraOpen(false);
+      if (signal.aborted) return;
+      closeCamera();
       setError('No se pudo abrir la cámara. Revisa el permiso o escribe el código del empaque.');
     }
   }
@@ -364,7 +407,11 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     : <button type="button" className="btn btn-ghost" disabled={checking || saving} onClick={() => void openCamera()}>
       {step.name === 'label' ? 'Escanear código de barras' : 'Activar cámara'}
     </button>;
-  const video = <video ref={videoRef} hidden={!cameraOpen} autoPlay muted playsInline aria-label="Vista de la cámara para escanear el código" />;
+  const video = <>
+    <video ref={videoRef} hidden={!cameraOpen} onLoadedData={cameraReady} autoPlay muted playsInline aria-label="Vista de la cámara para escanear el código" />
+    {cameraStatus && <p role="status">{cameraStatus === 'opening' ? 'Abriendo cámara…' : 'Enfoca el código de barras.'}</p>}
+    {checking && <p role="status">{searchingExternal ? 'Consultando Open Food Facts…' : 'Consultando la ficha en el catálogo…'}</p>}
+  </>;
   const barcodeInput = <label>Código de barras del empaque<input value={code} inputMode="numeric" maxLength={24} autoComplete="off"
     onChange={event => changeCode(event.target.value)} required readOnly={step.name === 'label' && Boolean(catalogDraft)} /></label>;
 

@@ -1,6 +1,7 @@
 import { test, expect, type Page, type BrowserContext, type TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { fixtureLatencyMs, performanceAthlete, performanceFood, performancePlanDay, performanceTeamSize, prepareAuthenticatedPerformance, teamIndicatorsLatencyMs } from './support/performanceFixtures';
+import { externalBarcodeLatencyMs, fixtureLatencyMs, performanceAthlete, performanceFood, performancePlanDay, performanceSharedFood, performanceTeamSize, prepareAuthenticatedPerformance, teamIndicatorsLatencyMs } from './support/performanceFixtures';
+import { mockBarcodeCamera } from './support/barcodeCamera';
 
 const profile = 'Pixel 5, CPU ×4, descarga 1,6 Mbps, latencia 150 ms';
 
@@ -54,6 +55,17 @@ async function openTeam(page: Page) {
   await expect(team.getByRole('article', { name: /^Atleta Valeria Rendimiento/ })).toHaveCount(performanceTeamSize, { timeout: 18000 });
   await expect(athlete.getByRole('button', { name: 'Planificar', exact: true })).toBeVisible();
   return athlete;
+}
+
+async function openSupermarket(page: Page) {
+  const athlete = await openTeam(page);
+  await athlete.getByText('Seguimiento y herramientas', { exact: true }).click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: `Plan nutricional de ${performanceAthlete.nombre}`, exact: true });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  return selector;
 }
 
 async function recordFlow(page: Page, testInfo: TestInfo, flow: string, startedAt: number, budgetMs: number, details = {}) {
@@ -125,13 +137,7 @@ test.describe('Flujos autenticados del entrenador', () => {
   });
 
   authenticated('Buscar un código de barras muestra el producto y sus macros', async ({ page }, testInfo) => {
-    const athlete = await openTeam(page);
-    await athlete.getByText('Seguimiento y herramientas', { exact: true }).click();
-    await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
-    const planner = page.getByRole('dialog', { name: `Plan nutricional de ${performanceAthlete.nombre}`, exact: true });
-    await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
-    const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
-    await selector.getByRole('button', { name: /Supermercado/i }).click();
+    const selector = await openSupermarket(page);
 
     await selector.getByRole('textbox', { name: 'Buscar producto en supermercado' }).fill(performanceFood.barcode);
     const start = await page.evaluate(() => performance.now());
@@ -141,5 +147,52 @@ test.describe('Flujos autenticados del entrenador', () => {
     await expect(food).toContainText(`${performanceFood.calories} kcal`);
     await expect(food).toContainText('C: 10.5g');
     await recordFlow(page, testInfo, 'buscar-codigo-barras', start, 5000);
+  });
+
+  authenticated('Mide cámara, lectura y ficha verificada utilizable por separado', async ({ page }, testInfo) => {
+    await mockBarcodeCamera(page, performanceSharedFood.barcode);
+    const selector = await openSupermarket(page);
+    await selector.getByRole('button', { name: 'Escanear código de barras', exact: true }).click();
+    const camera = selector.getByRole('button', { name: 'Activar cámara', exact: true });
+    let externalRequests = 0;
+    page.on('request', request => { if (request.url().includes('/api/food-search?barcode=')) externalRequests++; });
+    await camera.evaluate(button => {
+      const capture = button.closest('section')!;
+      const field = capture.querySelector('input')!;
+      const video = capture.querySelector('video')!;
+      const times = { click: 0, camera: 0, decoded: 0, ready: 0 };
+      Object.assign(window, { __barcodeTimes: times });
+      button.addEventListener('click', () => { times.click = performance.now(); }, { once: true, capture: true });
+      video.addEventListener('loadeddata', () => { times.camera = performance.now(); }, { once: true });
+      const observer = new MutationObserver(() => {
+        if (!times.decoded && field.value) times.decoded = performance.now();
+        if (Array.from(capture.querySelectorAll('button')).some(item => item.textContent === 'Usar producto' && !item.disabled)) {
+          times.ready = performance.now();
+          observer.disconnect();
+        }
+      });
+      observer.observe(capture, { subtree: true, attributes: true, childList: true });
+    });
+    await camera.click();
+    await expect(selector.getByRole('heading', { name: performanceSharedFood.name, exact: true })).toBeVisible({ timeout: 18000 });
+    await expect(selector.getByText(`${performanceSharedFood.calories} kcal · P 3 g · C 10 g · G 2 g`)).toBeVisible();
+    await expect(selector.getByText(`Porción del envase (${performanceSharedFood.serving} ml)`)).toBeVisible();
+    await expect(selector.getByRole('button', { name: 'Usar producto', exact: true })).toBeEnabled();
+
+    const times = await page.evaluate(() => (window as unknown as { __barcodeTimes: Record<string, number> }).__barcodeTimes);
+    expect(times.camera).toBeGreaterThan(times.click);
+    expect(times.decoded).toBeGreaterThanOrEqual(times.camera);
+    expect(times.ready).toBeGreaterThan(times.decoded);
+    const metrics = { cameraMs: Math.round(times.camera - times.click), decodeMs: Math.round(times.decoded - times.camera),
+      productMs: Math.round(times.ready - times.decoded), totalMs: Math.round(times.ready - times.click),
+      externalRequests, fixtureLatencyMs, externalBarcodeLatencyMs };
+    await saveMetrics(testInfo, 'escanear-codigo-barras', metrics);
+    console.log('Barcode scan metrics:', JSON.stringify(metrics));
+    expect(externalRequests).toBe(0);
+    expect(metrics.productMs).toBeLessThan(4000);
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByType('measure')
+      .map(entry => entry.name).filter(name => name.startsWith('nutrition:barcode:')))).toEqual([
+      'nutrition:barcode:camera', 'nutrition:barcode:decode', 'nutrition:barcode:product',
+    ]);
   });
 });
