@@ -77,10 +77,12 @@ export default function FoodCatalogReports() {
                   {typeof food.cucharasPorcion === 'number' && ` (${food.cucharasPorcion} cucharas medidoras)`}
                 </p>
                 {report.detalle && <p className="food-catalog-report-details">{report.detalle}</p>}
-                {editing === report.id ? <FoodCatalogCorrectionForm report={report}
+                {editing === report.id ? <FoodCatalogCorrectionForm foodId={report.alimento_id} snapshot={food}
+                  ownerId={report.autor_id} reportId={report.id}
                   onCancel={() => setEditing(null)} onSaved={() => {
                     setEditing(null);
-                    setNotice('Corrección publicada en el catálogo.');
+                    setNotice(report.alimento_id.startsWith('personal_')
+                      ? 'Corrección guardada en la biblioteca personal.' : 'Corrección publicada en el catálogo.');
                     setRefresh(value => value + 1);
                   }} /> : <div className="food-catalog-pagination">
                   <button type="button" className="btn btn-ghost" disabled={saving !== null || editing !== null} onClick={() => {

@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { FoodSelectorModal } from '../FoodSelectorModal';
 import { reportCatalogFood } from '../../../lib/foodCatalogReports';
 import { BASE_FOOD_CATALOG, PENDING_FOOD_CATALOG } from '../../../data/foodCatalog';
+import { getCustomFoods } from '../../../lib/nutritionEngine';
 
 vi.mock('../../../lib/foodCatalogReports', async importOriginal => ({
   ...await importOriginal<typeof import('../../../lib/foodCatalogReports')>(),
@@ -18,6 +19,7 @@ vi.mock('../../../lib/nutritionEngine', async importOriginal => ({
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  vi.mocked(getCustomFoods).mockResolvedValue([]);
 });
 
 it('mantiene la salsa localizable para reportarla, sin ofrecer sus ceros como valores utilizables', async () => {
@@ -51,4 +53,20 @@ it('conserva las fichas válidas con cero calorías y excluye las dudosas de las
   expect(BASE_FOOD_CATALOG.some(food => food.id === 'evo_food_1143')).toBe(false);
   expect(BASE_FOOD_CATALOG.find(food => food.id === 'evo_food_1189')?.caloriasBase).toBe(0);
   expect(BASE_FOOD_CATALOG.find(food => food.id === 'evo_custom_0039')?.caloriasBase).toBe(0);
+});
+
+it('permite reportar el nombre de una ficha de Mis Alimentos al seleccionarla', async () => {
+  const personal = { id: '55555555-5555-4555-8555-555555555555', nombre: 'Whey Protien', grupo: 'Mis Alimentos',
+    esPersonalizado: true, unidad: 'gr', cantidadBase: 100, caloriasBase: 370, proteinaBase: 78.8,
+    carbohidratosBase: 5.5, grasaBase: 3.6 } as const;
+  vi.mocked(getCustomFoods).mockResolvedValueOnce([personal]);
+  vi.mocked(reportCatalogFood).mockResolvedValueOnce('sent');
+  render(<FoodSelectorModal isOpen sharedCatalog mealName="Desayuno" onAddFood={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.change(screen.getByPlaceholderText(/Buscar alimento/i), { target: { value: 'Whey Protien' } });
+  fireEvent.click(await screen.findByRole('button', { name: /Whey Protien/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reportar un error' }));
+  fireEvent.change(screen.getByLabelText('¿Qué dato está mal?'), { target: { value: 'nombre' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar reporte' }));
+  await screen.findByText('Reporte enviado para revisión.');
+  expect(reportCatalogFood).toHaveBeenCalledWith(expect.objectContaining({ id: personal.id, esPersonalizado: true }), 'nombre', '');
 });

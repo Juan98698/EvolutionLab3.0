@@ -98,6 +98,47 @@ it('guarda reportes de entrenadores y reserva su lectura y revisión a los admin
       { clave: '07702354960315', unidad: 'ml', cantidad_porcion: '240.000', calorias: '84.000', version: 1 },
     );
     await expect(asUser(coach, 'UPDATE public.correcciones_alimentos SET calorias = 0')).rejects.toMatchObject({ code: '42501' });
+
+    await db.exec(`
+      ALTER TABLE public.profiles ADD COLUMN nombre text;
+      UPDATE public.profiles SET nombre = 'Ana' WHERE id = '${coach}';
+      CREATE TABLE public.alimentos_personalizados (
+        id uuid PRIMARY KEY, creador_id uuid REFERENCES public.profiles, nombre text, marca text, grupo text,
+        unidad text, codigo_barras text, cantidad_base numeric, cantidad_porcion numeric, porcion_cucharas numeric,
+        calorias numeric, proteina numeric, carbohidratos numeric, grasa numeric
+      );
+      INSERT INTO public.alimentos_personalizados VALUES
+        ('55555555-5555-4555-8555-555555555555','${coach}','Whey Protien',null,'Mis Alimentos','gr',null,100,33,1,370,78.8,5.5,3.6);
+    `);
+    await db.exec(readFileSync('supabase/migrations/20261212120000_edit_food_catalog_entries.sql', 'utf8'));
+    const personalId = 'personal_55555555-5555-4555-8555-555555555555';
+    const privateReport = 'INSERT INTO public.reportes_alimentos(alimento_id,tipo,ficha) VALUES ($1,\'nombre\',$2)';
+    await asUser(coach, privateReport, [personalId, JSON.stringify({ nombre: 'Whey Protien' })]);
+    await asUser(anotherCoach, privateReport, [personalId, JSON.stringify({ nombre: 'Otro' })]);
+    const reports = (await asUser(admin, 'SELECT id, autor_id FROM public.reportes_alimentos WHERE alimento_id = $1', [personalId])).rows as {id: string; autor_id: string}[];
+    const privateValues = { ...values, nombre: 'Whey Protein', marca: 'Prescience', grupo: 'Suplementación' };
+    await expect(asUser(admin, save, [reports.find(row => row.autor_id === anotherCoach)!.id, 0, privateValues]))
+      .rejects.toMatchObject({ code: '22023' });
+    await asUser(admin, save, [reports.find(row => row.autor_id === coach)!.id, 0, privateValues]);
+
+    const personalRows = 'SELECT nombre, propietario_id, version FROM public.correcciones_alimentos WHERE propietario_id IS NOT NULL';
+    expect((await asUser(coach, personalRows)).rows).toEqual([{ nombre: 'Whey Protein', propietario_id: coach, version: 1 }]);
+    expect((await asUser(anotherCoach, personalRows)).rows).toEqual([]);
+    const search = 'SELECT * FROM public.buscar_alimentos_personales_admin($1, 0)';
+    await expect(asUser(coach, search, ['Whey'])).rejects.toMatchObject({ code: '42501' });
+    expect((await asUser(admin, search, ['Whey Protein'])).rows).toEqual([expect.objectContaining({
+      alimento: expect.objectContaining({ nombre: 'Whey Protein', esPersonalizado: true }), propietario_id: coach, propietario_nombre: 'Ana',
+    })]);
+
+    const edit = 'SELECT public.editar_ficha_alimento($1, $2, $3, $4)';
+    await expect(asUser(coach, edit, [personalId, coach, 1, privateValues])).rejects.toMatchObject({ code: '42501' });
+    await expect(asUser(admin, edit, [personalId, anotherCoach, 1, privateValues])).rejects.toMatchObject({ code: '22023' });
+    await expect(asUser(admin, edit, [personalId, coach, 0, privateValues])).rejects.toMatchObject({ code: '40001' });
+    await asUser(admin, edit, [personalId, coach, 1, { ...privateValues, nombre: 'Proteína de suero' }]);
+    expect((await asUser(coach, personalRows)).rows).toEqual([{ nombre: 'Proteína de suero', propietario_id: coach, version: 2 }]);
+    await asUser(admin, edit, ['evo_food_1189', null, 0, { ...values, nombre: 'Sal de mesa', marca: null }]);
+    expect((await asUser(anotherCoach, 'SELECT nombre FROM public.correcciones_alimentos WHERE clave = $1', ['evo_food_1189'])).rows)
+      .toEqual([{ nombre: 'Sal de mesa' }]);
   } finally {
     await db.close();
   }

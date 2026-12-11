@@ -49,7 +49,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   let mockPlanObj: any = null;
   const originalRpc = supabase.rpc.bind(supabase);
   supabase.rpc = ((name: string, args: Record<string, unknown>) => {
-    if (foodCorrections && name === 'guardar_correccion_alimento') return originalRpc(name, args);
+    if (foodCorrections && ['guardar_correccion_alimento', 'editar_ficha_alimento', 'buscar_alimentos_personales_admin'].includes(name)) return originalRpc(name, args);
     if (name === 'save_trainer_plan') {
       mockPlanObj = { ...mockPlanObj, id: args.p_plan_id, datos_plan: args.p_datos_plan };
       if (localStorage.getItem('e2e:superset-plan')) {

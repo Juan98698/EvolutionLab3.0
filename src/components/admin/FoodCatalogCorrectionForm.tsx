@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { FOOD_CATEGORIES } from '../../types/nutrition.types';
 import {
-  CORRECTION_UNITS, foodCorrectionKey, getFoodCatalogCorrection, saveFoodCatalogCorrection,
+  CORRECTION_UNITS, editCatalogFood, foodCorrectionKey, getFoodCatalogCorrection, saveFoodCatalogCorrection,
   type FoodCatalogCorrection, type FoodCorrectionValues,
 } from '../../lib/foodCatalogCorrections';
-import type { FoodCatalogReport } from '../../lib/foodCatalogReports';
+import type { FoodSnapshot } from '../../lib/foodCatalogReports';
 import { getFoodCatalogReviewReason } from '../../lib/foodCatalogQuality';
 
-type NumericField = Exclude<keyof FoodCorrectionValues, 'grupo' | 'unidad'>;
+type NumericField = Exclude<keyof FoodCorrectionValues, 'nombre' | 'marca' | 'grupo' | 'unidad'>;
+const GROUPS = [...FOOD_CATEGORIES, 'Mis Alimentos'] as const;
 
 const NUTRIENTS = [
   ['calorias', 'Calorías (kcal)', 'caloriasBase'],
@@ -20,12 +21,14 @@ function readNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-export default function FoodCatalogCorrectionForm({ report, onSaved, onCancel }: {
-  report: FoodCatalogReport;
+export default function FoodCatalogCorrectionForm({ foodId, snapshot, ownerId = null, reportId, onSaved, onCancel }: {
+  foodId: string;
+  snapshot: FoodSnapshot;
+  ownerId?: string | null;
+  reportId?: string;
   onSaved: () => void;
   onCancel: () => void;
 }) {
-  const snapshot = report.ficha;
   const [latest, setLatest] = useState<FoodCatalogCorrection | null>(null);
   const [unit, setUnit] = useState('');
   const [loading, setLoading] = useState(true);
@@ -37,7 +40,7 @@ export default function FoodCatalogCorrectionForm({ report, onSaved, onCancel }:
     let active = true;
     setLoading(true);
     setProblem(null);
-    getFoodCatalogCorrection(foodCorrectionKey(report.alimento_id)).then(row => {
+    getFoodCatalogCorrection(foodCorrectionKey(foodId, ownerId)).then(row => {
       if (!active) return;
       setLatest(row);
       const initialUnit = row?.unidad ?? snapshot.unidad;
@@ -45,11 +48,11 @@ export default function FoodCatalogCorrectionForm({ report, onSaved, onCancel }:
     }).catch(() => { if (active) setProblem('load'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [attempt, report.alimento_id, snapshot.unidad]);
+  }, [attempt, foodId, ownerId, snapshot.unidad]);
 
   const candidateGroup = latest?.grupo ?? snapshot.grupo;
-  const grupo = FOOD_CATEGORIES.some(group => group === candidateGroup) ? candidateGroup! : 'Bebidas y Varios';
-  const unverifiedZeros = !latest && getFoodCatalogReviewReason({ ...snapshot, id: report.alimento_id, grupo })
+  const grupo = GROUPS.find(group => group === candidateGroup) ?? 'Bebidas y Varios';
+  const unverifiedZeros = !latest && getFoodCatalogReviewReason({ ...snapshot, id: foodId, grupo })
     && NUTRIENTS.every(([, , field]) => snapshot[field] === 0);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -61,12 +64,15 @@ export default function FoodCatalogCorrectionForm({ report, onSaved, onCancel }:
       return typeof value === 'string' && value.trim() ? Number(value) : null;
     }
     const values: FoodCorrectionValues = {
-      grupo, unidad: unit, cantidad_base: amount('cantidad_base')!,
+      nombre: String(form.get('nombre') ?? '').trim(),
+      marca: String(form.get('marca') ?? '').trim() || null,
+      grupo: GROUPS.find(group => group === form.get('grupo')) ?? grupo,
+      unidad: unit, cantidad_base: amount('cantidad_base')!,
       cantidad_porcion: amount('cantidad_porcion'), unidades_porcion: amount('unidades_porcion'),
       cucharas_porcion: amount('cucharas_porcion'), calorias: amount('calorias')!,
       proteina: amount('proteina')!, carbohidratos: amount('carbohidratos')!, grasa: amount('grasa')!,
     };
-    if ((values.unidades_porcion !== null && values.cucharas_porcion !== null)
+    if (!values.nombre || (values.unidades_porcion !== null && values.cucharas_porcion !== null)
       || ((values.unidades_porcion !== null || values.cucharas_porcion !== null) && values.cantidad_porcion === null)) {
       setProblem('invalid');
       return;
@@ -74,7 +80,8 @@ export default function FoodCatalogCorrectionForm({ report, onSaved, onCancel }:
     setProblem(null);
     setSaving(true);
     try {
-      await saveFoodCatalogCorrection(report.id, latest?.version ?? 0, values);
+      if (reportId) await saveFoodCatalogCorrection(reportId, latest?.version ?? 0, values);
+      else await editCatalogFood(foodId, ownerId, latest?.version ?? 0, values);
       onSaved();
     } catch (error) {
       const code = (error as { code?: string })?.code;
@@ -100,6 +107,17 @@ export default function FoodCatalogCorrectionForm({ report, onSaved, onCancel }:
       <p>Ingresa los macros para la cantidad de referencia en la unidad seleccionada.</p>
       {problem !== 'load' && <fieldset disabled={saving || problem === 'conflict'}>
         <div className="food-catalog-correction-fields">
+          <label>Nombre del alimento
+            <input name="nombre" type="text" required maxLength={240} defaultValue={latest?.nombre ?? snapshot.nombre} />
+          </label>
+          <label>Marca (opcional)
+            <input name="marca" type="text" maxLength={120} defaultValue={(latest ? latest.marca : snapshot.marca) ?? ''} />
+          </label>
+          <label>Categoría
+            <select name="grupo" defaultValue={grupo}>
+              {GROUPS.map(group => <option key={group}>{group}</option>)}
+            </select>
+          </label>
           <label>Unidad de medida
             <select required value={unit} onChange={event => setUnit(event.target.value)}>
               <option value="">Selecciona la unidad</option>
@@ -119,7 +137,7 @@ export default function FoodCatalogCorrectionForm({ report, onSaved, onCancel }:
       {problem && <p role="alert">{{
         load: 'No se pudo cargar la ficha vigente.',
         conflict: 'Otro administrador guardó una corrección. Carga la ficha vigente antes de continuar.',
-        invalid: 'Revisa que los macros correspondan a la cantidad de referencia y que la porción use una sola equivalencia.',
+        invalid: 'Revisa el nombre, los macros para la cantidad de referencia y que la porción use una sola equivalencia.',
         save: 'No se pudo guardar la corrección. Inténtalo de nuevo.',
       }[problem]}</p>}
       <div className="food-catalog-pagination">

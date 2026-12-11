@@ -1683,6 +1683,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
         isOpen={foodModalOpen}
         onClose={() => setFoodModalOpen(false)}
         sharedCatalog={trainerProfile?.rol === 'entrenador' || trainerProfile?.rol === 'admin'}
+        personalOwnerId={trainerProfile?.id}
         mealName={currentDay?.meals[activeMealIndex]?.nombre || 'Comida'}
         onAddFood={handleAddFoodToMeal}
       />

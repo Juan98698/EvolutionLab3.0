@@ -28,6 +28,7 @@ interface FoodSelectorModalProps {
   mealName: string;
   onAddFood: (foodItem: MealFoodItem) => void;
   sharedCatalog?: boolean;
+  personalOwnerId?: string;
 }
 
 const SharedFoodCapture = React.lazy(() => import('./SharedFoodCapture'));
@@ -42,6 +43,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   mealName,
   onAddFood,
   sharedCatalog = false,
+  personalOwnerId,
 }) => {
   const dialogRef = useModalA11y({ isOpen, onClose, preventScroll: true });
   const [activeSourceTab, setActiveSourceTab] = useState<'base' | 'openfoodfacts' | 'custom'>('base');
@@ -49,6 +51,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [customCatalog, setCustomCatalog] = useState<FoodItem[]>([]);
   const [loadingBase, setLoadingBase] = useState<boolean>(false);
   const corrections = useFoodCatalogCorrections(isOpen && sharedCatalog);
+  const correctFood = useCallback((food: FoodItem) => withFoodCatalogCorrection(food, corrections, personalOwnerId),
+    [corrections, personalOwnerId]);
+  const personalFoods = useMemo(() => customCatalog.map(correctFood), [customCatalog, correctFood]);
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -64,11 +69,11 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [captureMode, setCaptureMode] = useState<'barcode' | 'label' | null>(null);
   const showSharedCapture = captureMode !== null;
   const offResults = useMemo(() => {
-    const results = remoteResults.map(food => withFoodCatalogCorrection(food, corrections));
+    const results = remoteResults.map(correctFood);
     const matched = hasSearchedOff && !searchingOff && !normalizeFoodBarcode(offQuery)
       ? searchCorrectedFoods(offQuery, corrections) : [];
     return matched.length ? mergeSupermarketFoods(matched, results) : results;
-  }, [corrections, hasSearchedOff, offQuery, remoteResults, searchingOff]);
+  }, [correctFood, corrections, hasSearchedOff, offQuery, remoteResults, searchingOff]);
 
   // Formulario de alimento personalizado
   const [customNombre, setCustomNombre] = useState<string>('');
@@ -134,18 +139,18 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   // Al seleccionar un alimento, inicializar la cantidad con su porción base
   const handleSelectFood = useCallback((food: FoodItem) => {
-    const selected = withVerifiedFoodUnits(withFoodCatalogCorrection(food, corrections));
+    const selected = withVerifiedFoodUnits(correctFood(food));
     const supportsUnits = Boolean(getFoodGramsPerUnit(selected));
     setSelectedFood(selected);
     setReportNotice('');
     setPortionMeasure(supportsUnits ? 'u' : 'gr');
     setPortionAmount(supportsUnits ? 1 : ((selected.cucharasPorcion || selected.correccionCatalogoVersion) && selected.cantidadPorcion)
       || selected.cantidadBase || 100);
-  }, [corrections]);
+  }, [correctFood]);
 
   useEffect(() => {
-    if (selectedFood && withFoodCatalogCorrection(selectedFood, corrections) !== selectedFood) handleSelectFood(selectedFood);
-  }, [corrections, handleSelectFood, selectedFood]);
+    if (selectedFood && correctFood(selectedFood) !== selectedFood) handleSelectFood(selectedFood);
+  }, [correctFood, handleSelectFood, selectedFood]);
 
   const handleChangePortionMeasure = (measure: FoodMeasurement) => {
     if (!gramsPerUnit || measure === portionMeasure) return;
@@ -161,8 +166,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   // Lista combinada de catálogo base + personalizados locales
   const combinedCatalog = useMemo(() => {
-    return [...customCatalog, ...baseCatalog.map(food => withFoodCatalogCorrection(food, corrections))];
-  }, [customCatalog, baseCatalog, corrections]);
+    return [...personalFoods, ...baseCatalog.map(correctFood)];
+  }, [personalFoods, baseCatalog, correctFood]);
 
   // Categorías y grupos disponibles calculados dinámicamente con sus conteos
   const availableCategories = useMemo(() => {
@@ -270,7 +275,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       let failed = false;
       let identity: BarcodeFoodLookup | null = null;
       if (normalizeFoodBarcode(term)) {
-        const match = await findFoodByBarcode(term, customCatalog, sharedCatalog);
+        const match = await findFoodByBarcode(term, personalFoods, sharedCatalog);
         items = match.food ? [match.food] : [];
         failed = match.lookupFailed;
         identity = match.identity;
@@ -298,7 +303,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
         setSearchingOff(false);
       }
     }
-  }, [offQuery, sharedCatalog, customCatalog]);
+  }, [offQuery, sharedCatalog, personalFoods]);
 
   // Debounce automático al escribir (requiere mínimo 3 caracteres para no disparar búsquedas de 2 letras como "To")
   useEffect(() => {
@@ -350,7 +355,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
   function findInLibrary(food: FoodItem) {
     const barcode = normalizeFoodBarcode(food.codigoBarras ?? '');
-    return barcode ? customCatalog.find(item => normalizeFoodBarcode(item.codigoBarras ?? '') === barcode) : undefined;
+    return barcode ? personalFoods.find(item => normalizeFoodBarcode(item.codigoBarras ?? '') === barcode) : undefined;
   }
 
   function openLibraryFood(food: FoodItem, notice: string) {
@@ -449,7 +454,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   // Confirmar y agregar al plan
   const handleConfirmAdd = () => {
     if (!selectedFood || reviewReason || portionAmount <= 0) return;
-    if (withFoodCatalogCorrection(selectedFood, corrections) !== selectedFood) {
+    if (correctFood(selectedFood) !== selectedFood) {
       handleSelectFood(selectedFood);
       return;
     }
@@ -877,7 +882,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 initialMode={captureMode}
                 initialFood={captureMode === 'label' ? recognizedFood : undefined}
                 initialIdentity={captureMode === 'label' && barcodeQuery ? offIdentity : undefined}
-                library={customCatalog}
+                library={personalFoods}
                 sharedCatalog={sharedCatalog}
                 onBack={() => setCaptureMode(null)}
                 onSelect={food => {
@@ -1380,7 +1385,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
               + AGREGAR A {mealName.toUpperCase()}
             </button>
             </>}
-            {sharedCatalog && !customCatalog.some(food => food.id === selectedFood.id) && (
+            {sharedCatalog && (
               <button ref={reportButton} type="button" className="btn btn-ghost food-catalog-report-button" onClick={() => {
                 setReportNotice('');
                 setReportingFood(selectedFood);

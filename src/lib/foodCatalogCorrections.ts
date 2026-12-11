@@ -11,6 +11,8 @@ export const CORRECTION_UNITS = [
 ] as const;
 
 export interface FoodCorrectionValues {
+  nombre: string;
+  marca: string | null;
   grupo: FoodItem['grupo'];
   unidad: string;
   cantidad_base: number;
@@ -26,16 +28,15 @@ export interface FoodCorrectionValues {
 export interface FoodCatalogCorrection extends FoodCorrectionValues {
   clave: string;
   alimento_id: string;
-  nombre: string;
-  marca: string | null;
   version: number;
 }
 
 const TABLE = 'correcciones_alimentos';
 const COLUMNS = 'clave,alimento_id,nombre,marca,grupo,unidad,cantidad_base,cantidad_porcion,unidades_porcion,cucharas_porcion,calorias,proteina,carbohidratos,grasa,version';
 
-export function foodCorrectionKey(id: string | number): string {
+export function foodCorrectionKey(id: string | number, ownerId?: string | null): string {
   const key = String(id);
+  if (ownerId && key.startsWith('personal_')) return `${ownerId}:${key}`;
   const barcode = /^(?:label|shared|off)_(\d+)$/.exec(key)?.[1];
   return (barcode && normalizeFoodBarcode(barcode)) || key;
 }
@@ -47,10 +48,11 @@ export async function getFoodCatalogCorrection(key: string): Promise<FoodCatalog
   return data;
 }
 
-export async function listFoodCatalogCorrections(): Promise<FoodCatalogCorrection[]> {
+export async function listFoodCatalogCorrections(publicOnly = false): Promise<FoodCatalogCorrection[]> {
   const corrections: FoodCatalogCorrection[] = [];
   for (;;) {
     let query = supabase.from(TABLE).select(COLUMNS).order('clave').limit(200);
+    if (publicOnly) query = query.is('propietario_id', null);
     if (corrections.length) query = query.gt('clave', corrections[corrections.length - 1].clave);
     const { data, error } = await query.overrideTypes<FoodCatalogCorrection[], { merge: false }>();
     if (error) throw error;
@@ -65,11 +67,22 @@ export async function saveFoodCatalogCorrection(reportId: string, version: numbe
   if (error) throw error;
 }
 
+export async function editCatalogFood(id: string, ownerId: string | null, version: number, values: FoodCorrectionValues) {
+  const { error } = await supabase.rpc('editar_ficha_alimento', {
+    p_alimento_id: id, p_propietario_id: ownerId, p_version: version, p_ficha: values,
+  });
+  if (error) throw error;
+}
+
 export function correctedFood(correction: FoodCatalogCorrection, original?: FoodItem): FoodItem {
   const { clave, alimento_id, nombre, marca, grupo } = correction;
   return {
-    ...(original ?? { id: alimento_id, nombre, marca: marca ?? undefined, grupo,
+    ...(original ?? { id: alimento_id,
       codigoBarras: /^\d{14}$/.test(clave) ? clave : undefined }),
+    nombre,
+    marca: marca ?? undefined,
+    grupo,
+    subgrupo: original?.grupo === grupo ? original.subgrupo : undefined,
     unidad: correction.unidad,
     cantidadBase: correction.cantidad_base,
     cantidadPorcion: correction.cantidad_porcion ?? undefined,
@@ -84,8 +97,9 @@ export function correctedFood(correction: FoodCatalogCorrection, original?: Food
   };
 }
 
-export function withFoodCatalogCorrection(food: FoodItem, corrections: ReadonlyMap<string, FoodCatalogCorrection>): FoodItem {
-  const correction = corrections.get(foodCorrectionKey(food.id));
+export function withFoodCatalogCorrection(food: FoodItem, corrections: ReadonlyMap<string, FoodCatalogCorrection>, ownerId?: string): FoodItem {
+  if (food.esPersonalizado && !ownerId) return food;
+  const correction = corrections.get(foodCorrectionKey(food.esPersonalizado ? `personal_${food.id}` : food.id, ownerId));
   return correction && correction.version > (food.correccionCatalogoVersion ?? 0) ? correctedFood(correction, food) : food;
 }
 
