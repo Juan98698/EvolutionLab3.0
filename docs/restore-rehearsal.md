@@ -41,3 +41,11 @@ La API de Storage actualiza versiones y fechas de sus metadatos al subir archivo
 8. Ejecutar `node scripts/verify-remote.mjs --restore --integration` y comprobar que la limpieza termina correctamente. No usar datos de clientes para probar escrituras.
 
 Los respaldos y manifiestos se cifran con AES-256-GCM y se verifican con SHA-256. Los directorios `scratch/recovery-backups/` y `scratch/recovery-keys/` están excluidos de Git; cada clave se guarda separada de su copia. No publicar respaldos, claves ni archivos `.env.local`. Este ensayo valida la recuperación; no instala una tarea automática de respaldo ni configura por sí solo SMTP, Google o Mercado Pago en el destino.
+
+## Operación de la copia diaria
+
+En el Programador de tareas de Windows, la tarea `Evolution Lab - Respaldo diario` usa el directorio de este repositorio y ejecuta Node con `scripts/backup-scheduled.mjs --project <referencia-de-producción>`. Debe ejecutarse con la cuenta de Windows que tiene instalado WSL Ubuntu y configuradas las credenciales de respaldo. El horario es las 03:00 de Bogotá, con recuperación de una ejecución omitida cuando Windows vuelve a estar disponible y la sesión está iniciada.
+
+La tarea realiza y verifica las dos copias de manera independiente. Si una falla, Windows muestra el componente afectado en el centro de notificaciones y el Programador de tareas registra un error. Para probar el aviso sin copiar datos, ejecutar `node scripts/backup-scheduled.mjs --test-alert` desde esa misma cuenta.
+
+`scratch/backup-runs/latest.json` contiene el resultado de la última ejecución, las rutas de las copias verificadas y sus claves. La tarea conserva también un registro por ejecución. Los archivos cifrados y las claves se guardan en este equipo. La copia se detiene y emite un aviso cuando quedan menos de 2 GiB libres.
