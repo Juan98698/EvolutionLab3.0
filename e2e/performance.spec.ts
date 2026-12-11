@@ -90,13 +90,38 @@ test.describe('Flujos autenticados del entrenador', () => {
 
   authenticated('Abrir una rutina guardada carga sus días y ejercicios', async ({ page }, testInfo) => {
     const athlete = await openTeam(page);
+    let catalogRequests = 0;
+    let historyRequests = 0;
+    page.on('request', request => {
+      if (request.method() !== 'GET') return;
+      const url = new URL(request.url());
+      if (url.pathname === '/rest/v1/ejercicios_globales') catalogRequests += 1;
+      if (url.pathname === '/rest/v1/planes' && url.searchParams.has('creador_id')) historyRequests += 1;
+    });
     const start = await page.evaluate(() => performance.now());
     await athlete.getByRole('button', { name: 'Planificar', exact: true }).click();
     await expect(page.getByRole('button', { name: `${performancePlanDay} 1`, exact: true })).toBeVisible({ timeout: 18000 });
     const firstExercise = page.getByRole('textbox', { name: 'Nombre del ejercicio 1', exact: true });
     await expect(firstExercise).toBeVisible();
     await expect(firstExercise).toHaveValue('Press de banca');
-    await recordFlow(page, testInfo, 'abrir-rutina', start, 10000);
+    await recordFlow(page, testInfo, 'abrir-rutina', start, 10000, { catalogRequests, historyRequests });
+    expect({ catalogRequests, historyRequests }).toEqual({ catalogRequests: 0, historyRequests: 0 });
+
+    await firstExercise.focus();
+    await expect(page.getByRole('button').filter({ has: page.getByText('Press de banca', { exact: true }) })).toBeVisible();
+    await firstExercise.fill('Elevación de prueba 7');
+    const remoteSuggestion = page.getByRole('button').filter({ has: page.getByText('Elevación de prueba 7', { exact: true }) });
+    await expect(remoteSuggestion).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => ({ catalogRequests, historyRequests })).toEqual({ catalogRequests: 1, historyRequests: 1 });
+    await remoteSuggestion.click();
+    await expect(page.getByText('Vinculado a: Elevación de prueba 7', { exact: true })).toBeVisible();
+
+    await page.goBack();
+    await athlete.getByRole('button', { name: 'Planificar', exact: true }).click();
+    await expect(firstExercise).toHaveValue('Press de banca');
+    await firstExercise.fill('Elevación de prueba 7');
+    await expect(remoteSuggestion).toBeVisible();
+    expect({ catalogRequests, historyRequests }).toEqual({ catalogRequests: 1, historyRequests: 1 });
   });
 
   authenticated('Buscar un código de barras muestra el producto y sus macros', async ({ page }, testInfo) => {

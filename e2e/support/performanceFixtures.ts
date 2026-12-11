@@ -39,6 +39,11 @@ const plan = {
   },
 };
 
+const catalog = Array.from({ length: 160 }, (_, index) => ({
+  id: `catalog-${index}`, nombre: `Elevación de prueba ${index + 1}`, grupo_muscular: 'Hombros',
+  descripcion: 'Controla el movimiento durante el recorrido y mantén la técnica.'.repeat(4),
+}));
+
 function dataFor(url: URL, single: boolean): unknown {
   if (url.pathname === '/rest/v1/profiles') {
     const id = url.searchParams.get('id');
@@ -47,10 +52,14 @@ function dataFor(url: URL, single: boolean): unknown {
     return single ? profile ?? null : profile ? [profile] : [];
   }
   if (url.pathname === '/rest/v1/planes') {
+    if (url.searchParams.get('creador_id') === `eq.${trainer.id}`) {
+      return athletes.map(() => ({ datos_plan: plan.datos_plan }));
+    }
     const client = url.searchParams.get('cliente_id');
     const rows = client?.includes(performanceAthlete.id) ? [plan] : [];
     return single ? rows[0] ?? null : rows;
   }
+  if (url.pathname === '/rest/v1/ejercicios_globales') return catalog;
   return single ? null : [];
 }
 

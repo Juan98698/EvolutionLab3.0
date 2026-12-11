@@ -16,6 +16,8 @@ interface Props {
   trainingDays: TrainingDay[];
   activeTab: number;
   globalCatalog: EjercicioGlobal[];
+  loadingCatalog: boolean;
+  onSearchExercises: () => void;
   globalVariables: GlobalVariable[];
   periodizationConfig?: PeriodizationConfig;
   weeklyTargets: Record<string, number>;
@@ -37,7 +39,7 @@ interface Props {
 }
 
 export function PlanDaysEditor({
-  trainingDays, activeTab, globalCatalog, globalVariables, periodizationConfig, weeklyTargets, exerciseHistory,
+  trainingDays, activeTab, globalCatalog, loadingCatalog, onSearchExercises, globalVariables, periodizationConfig, weeklyTargets, exerciseHistory,
   onSelectDay, onAddDay, onRenameDay, onRemoveDay, onAddExercise, onRemoveExercise, onExerciseChange, onVariableChange,
   onUpload, onOpenProgression, onRevertProgression, onLink, onUngroup, onAdjustRest,
 }: Props) {
@@ -235,6 +237,8 @@ export function PlanDaysEditor({
                     tag={blockTags[ex.id]}
                     isFirstInBlock={isFirstInBlock}
                     globalCatalog={globalCatalog}
+                    loadingCatalog={loadingCatalog}
+                    onSearchExercises={onSearchExercises}
                     prescription={prescription}
                     progressionOpen={progressionMenuId === ex.id}
                     hasProgressionHistory={Boolean(exerciseHistory[day.id + '_' + ex.id])}

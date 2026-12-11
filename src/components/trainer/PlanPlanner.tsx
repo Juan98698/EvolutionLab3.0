@@ -1,30 +1,36 @@
 import { createPlanVariables, PLAN_VARIABLE_DEFINITIONS, normalizeMuscleGroup, updatePlanDay } from '../../lib/planEditing';
 import { PlannerRMCalculator } from './PlannerRMCalculator';
 import { PlanCoverEditor } from './PlanCoverEditor';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { useSupabase } from '../../context/SupabaseContext';
 import { useConfirm } from '../../context/ConfirmDialogContext';
-import { Profile, PlanData, TrainingDay, Exercise, GlobalVariable, EjercicioGlobal, PeriodizationConfig } from '../../types/database.types';
+import { Profile, PlanData, TrainingDay, Exercise, GlobalVariable, PeriodizationConfig } from '../../types/database.types';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 import Toast from '../common/Toast';
 import { InfoTooltip } from '../common/InfoTooltip';
 import { getPrescribedLoadDetailed, mapExerciseToLiftKey, recalculatePlanWeights as recalculatePlanWeightsEngine } from '../../lib/periodizationEngine';
 import { PeriodizationHelpModal } from '../common/PeriodizationHelpModal';
 import { VolumeThresholdsTable } from './VolumeThresholdsTable';
-import { VolumeDistributorWizard } from './VolumeDistributorWizard';
 import { GuidedPlanSetup, GuidedPlanParams } from './GuidedPlanSetup';
-import { ProtocolSelectorModal } from './ProtocolSelectorModal';
 import { SaveTemplateModal } from './SaveTemplateModal';
 import { getProtocolsForContext } from '../../lib/protocols';
 import { VolumeTracker } from './VolumeTracker';
 import { PeriodizationPanel } from './PeriodizationPanel';
-import { SmartBlockBuilderModal, ProgModalState, ExerciseHistoryEntry } from './SmartBlockBuilderModal';
+import type { ProgModalState, ExerciseHistoryEntry } from './SmartBlockBuilderModal';
 import { getDefaultParamsForTemplate } from '../../lib/progressionTemplates';
 import { GeneratedSession } from '../../lib/sessionDistributor';
 import { mergeSkeletonIntoExistingPlan, mergeProtocolIntoExistingPlan } from '../../lib/planMerger';
 import { ungroupBlock, updateBlockSettings, linkExercisesWithReorder } from '../../lib/exerciseBlockUtils';
 import { PlanDaysEditor } from './plan-editor/PlanDaysEditor';
+import { readPlanExerciseLibrary, rememberPlanExercises, usePlanExerciseSuggestions } from './plan-editor/usePlanExerciseSuggestions';
+
+const SmartBlockBuilderModal = lazyWithRetry(() => import('./SmartBlockBuilderModal').then(module => ({ default: module.SmartBlockBuilderModal })));
+const VolumeDistributorWizard = lazyWithRetry(() => import('./VolumeDistributorWizard').then(module => ({ default: module.VolumeDistributorWizard })));
+const ProtocolSelectorModal = lazyWithRetry(() => import('./ProtocolSelectorModal').then(module => ({ default: module.ProtocolSelectorModal })));
+
 export const PlanPlanner: React.FC = () => {
   const { clienteId } = useParams<{ clienteId: string }>();
   const navigate = useNavigate();
@@ -177,9 +183,8 @@ export const PlanPlanner: React.FC = () => {
       .join(' ');
   };
 
-  // Estado: catalogo global de ejercicios (Supabase)
-  const [globalCatalog, setGlobalCatalog] = useState<EjercicioGlobal[]>([]);
-  const [globalCatalogNames, setGlobalCatalogNames] = useState<string[]>([]);
+  const trainerId = profile?.id || 'default';
+  const { catalog: globalCatalog, suggestions, library: suggestionLibrary, openSuggestions, refreshCatalog, loadingCatalog } = usePlanExerciseSuggestions(trainerId);
   
   const [protocolModalOpen, setProtocolModalOpen] = useState(false);
   const [saveTemplateModalOpen, setSaveTemplateModalOpen] = useState(false);
@@ -252,71 +257,6 @@ export const PlanPlanner: React.FC = () => {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
-
-  // Cargar catalogo global de ejercicios una sola vez
-  useEffect(() => {
-    const fetchGlobalCatalog = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('ejercicios_globales')
-          .select('id, nombre, grupo_muscular, imagen_url, video_url, descripcion, gif_url, categoria, subcategoria_funcional, tipo_metrica, musculos_secundarios')
-          .order('nombre');
-        if (!error && data) {
-          const normalized = (data as any[]).map((e: any) => ({
-            ...e,
-            grupo_muscular: normalizeMuscleGroup(e.grupo_muscular)
-          }));
-          setGlobalCatalog(normalized as EjercicioGlobal[]);
-          setGlobalCatalogNames(normalized.map((e: any) => capitalizarEspanol(e.nombre)));
-        }
-      } catch (e) {
-        console.warn('No se pudo cargar el catalogo global de ejercicios:', e);
-      }
-    };
-    fetchGlobalCatalog();
-  }, []);
-
-  // Opciones de autocompletado recopiladas del plan actual, localStorage y catalogo global
-  const computedExerciseOptions = useMemo(() => {
-    try {
-      const setNames = new Set<string>();
-      
-      // 1. Catalogo global de ejercicios (Supabase)
-      globalCatalogNames.forEach(name => setNames.add(name));
-
-      // 2. Dias del plan actual
-      if (Array.isArray(trainingDays)) {
-        trainingDays.forEach(day => {
-          if (day && Array.isArray(day.exercises)) {
-            day.exercises.forEach(ex => {
-              if (ex && typeof ex.nombre === 'string' && ex.nombre.trim()) {
-                const pretty = capitalizarEspanol(ex.nombre);
-                if (pretty) setNames.add(pretty);
-              }
-            });
-          }
-        });
-      }
-      
-      // 3. Biblioteca local en localStorage (aislada por entrenador)
-      const trainerId = profile?.id || 'default';
-      const libraryStr = localStorage.getItem(`evolution_exercise_library_${trainerId}`);
-      if (libraryStr) {
-        const library = JSON.parse(libraryStr);
-        Object.keys(library).forEach(name => {
-          if (name && typeof name === 'string') {
-            const pretty = capitalizarEspanol(name);
-            if (pretty) setNames.add(pretty);
-          }
-        });
-      }
-      
-      return Array.from(setNames).sort();
-    } catch (e) {
-      console.error('Error al generar opciones de autocompletado:', e);
-      return [];
-    }
-  }, [trainingDays, globalCatalogNames, profile?.id]);
 
   // Estados de variables temporales para agregar
   const [newVarLabel, setNewVarLabel] = useState<string>('');
@@ -409,76 +349,6 @@ export const PlanPlanner: React.FC = () => {
       setLoading(true);
 
       try {
-        // La sincronización de biblioteca de ejercicios (autocompletado local)
-        // no bloquea el render del plan — se dispara en paralelo sin esperarla.
-        const trainerId = profile?.id;
-        if (trainerId) {
-          (async () => {
-            try {
-              const { data: plansData } = await supabase
-                .from('planes')
-                .select('datos_plan')
-                .eq('creador_id', trainerId);
-
-              if (plansData) {
-                const libraryKey = `evolution_exercise_library_${trainerId}`;
-                const library = JSON.parse(localStorage.getItem(libraryKey) || '{}');
-                let updated = false;
-
-                plansData.forEach(p => {
-                  const dp = p.datos_plan as any;
-                  if (dp && Array.isArray(dp.trainingDays)) {
-                    dp.trainingDays.forEach((day: any) => {
-                      if (day && Array.isArray(day.exercises)) {
-                        day.exercises.forEach((ex: any) => {
-                          if (ex && ex.nombre) {
-                            const nameClean = ex.nombre.trim().toLowerCase();
-                            const imageVal = ex.image_url || ex.imageData || '';
-                            const gifVal = ex.gif_url || ex.gifData || '';
-                            const videoVal = ex.video_url || ex.videoUrl || '';
-                            const descVal = ex.description || '';
-                            const origVal = ex.nombre_original || '';
-                            const gmVal = normalizeMuscleGroup(ex.grupo_muscular || '');
-
-                            if (nameClean && (imageVal || gifVal || videoVal || descVal || origVal || gmVal)) {
-                              if (
-                                !library[nameClean] ||
-                                (imageVal && library[nameClean].imageData !== imageVal) ||
-                                (gifVal && library[nameClean].gifData !== gifVal) ||
-                                (videoVal && library[nameClean].videoUrl !== videoVal) ||
-                                (descVal && library[nameClean].description !== descVal) ||
-                                (origVal && library[nameClean].nombreOriginal !== origVal) ||
-                                (gmVal && library[nameClean].grupoMuscular !== gmVal)
-                              ) {
-                                library[nameClean] = {
-                                  imageData: imageVal || library[nameClean]?.imageData || '',
-                                  gifData: gifVal || library[nameClean]?.gifData || '',
-                                  videoUrl: videoVal || library[nameClean]?.videoUrl || '',
-                                  description: descVal || library[nameClean]?.description || '',
-                                  nombreOriginal: origVal || library[nameClean]?.nombreOriginal || '',
-                                  grupoMuscular: gmVal || library[nameClean]?.grupoMuscular || ''
-                                };
-                                updated = true;
-                              }
-                            }
-                          }
-                        });
-                      }
-                    });
-                  }
-                });
-
-                if (updated) {
-                  localStorage.setItem(libraryKey, JSON.stringify(library));
-                  console.log(`✨ [Biblioteca de Ejercicios] Biblioteca local del entrenador ${trainerId} sincronizada desde Supabase:`, library);
-                }
-              }
-            } catch (e) {
-              console.error('Error al sincronizar biblioteca de ejercicios desde Supabase:', e);
-            }
-          })();
-        }
-
         // 1 y 2: perfil del cliente y plan activo son independientes entre sí
         // (ninguno depende del resultado del otro) — antes se esperaban en
         // serie, ahora van en paralelo.
@@ -773,9 +643,7 @@ export const PlanPlanner: React.FC = () => {
                 // Si cambiamos el nombre, verificar si podemos auto-rellenar multimedia desde la biblioteca local o global
                 if (field === 'nombre') {
                   try {
-                    const trainerId = profile?.id || 'default';
-                    const libraryKey = `evolution_exercise_library_${trainerId}`;
-                    const library = JSON.parse(localStorage.getItem(libraryKey) || '{}');
+                    const library = suggestionLibrary ?? readPlanExerciseLibrary(trainerId);
                     const key = (val || '').trim().toLowerCase();
 
                     const foundLocal = library[key];
@@ -1028,15 +896,7 @@ export const PlanPlanner: React.FC = () => {
             }
           }
 
-          // Recargar catálogo global en el estado
-          const { data: updatedCatalog } = await supabase
-            .from('ejercicios_globales')
-            .select('id, nombre, grupo_muscular, imagen_url, video_url, descripcion, gif_url, categoria, subcategoria_funcional, tipo_metrica, musculos_secundarios')
-            .order('nombre');
-          if (updatedCatalog) {
-            setGlobalCatalog(updatedCatalog as EjercicioGlobal[]);
-            setGlobalCatalogNames(updatedCatalog.map((e: any) => capitalizarEspanol(e.nombre)));
-          }
+          await refreshCatalog();
         } catch (errGlobal) {
           console.warn('Error al sincronizar ejercicio en catálogo global:', errGlobal);
         }
@@ -1273,46 +1133,7 @@ export const PlanPlanner: React.FC = () => {
         console.warn('El plan se guardó, pero no se pudo enviar el aviso al atleta:', error);
       }
 
-      // 4. Guardar ejercicios en la biblioteca local del entrenador para autocompletado posterior
-      try {
-        const trainerId = profile?.id || 'default';
-        const libraryKey = `evolution_exercise_library_${trainerId}`;
-        const library = JSON.parse(localStorage.getItem(libraryKey) || '{}');
-        let updated = false;
-        for (const day of trainingDays) {
-          for (const ex of day.exercises) {
-            const nameClean = ex.nombre.trim().toLowerCase();
-            const gmVal = normalizeMuscleGroup(ex.grupo_muscular || '');
-            if (nameClean && (ex.image_url || ex.gif_url || ex.video_url || (ex as any).description || ex.nombre_original || gmVal)) {
-              if (
-                !library[nameClean] ||
-                (ex.image_url && library[nameClean].imageData !== ex.image_url) ||
-                (ex.gif_url && library[nameClean].gifData !== ex.gif_url) ||
-                (ex.video_url && library[nameClean].videoUrl !== ex.video_url) ||
-                ((ex as any).description && library[nameClean].description !== (ex as any).description) ||
-                (ex.nombre_original && library[nameClean].nombreOriginal !== ex.nombre_original) ||
-                (gmVal && library[nameClean].grupoMuscular !== gmVal)
-              ) {
-                library[nameClean] = {
-                  imageData: ex.image_url || library[nameClean]?.imageData || '',
-                  gifData: ex.gif_url || library[nameClean]?.gifData || '',
-                  videoUrl: ex.video_url || library[nameClean]?.videoUrl || '',
-                  description: (ex as any).description || library[nameClean]?.description || '',
-                  nombreOriginal: ex.nombre_original || library[nameClean]?.nombreOriginal || '',
-                  grupoMuscular: gmVal || library[nameClean]?.grupoMuscular || ''
-                };
-                updated = true;
-              }
-            }
-          }
-        }
-        if (updated) {
-          localStorage.setItem(libraryKey, JSON.stringify(library));
-          console.log(`✨ [Biblioteca de Ejercicios] Biblioteca local del entrenador ${trainerId} sincronizada:`, library);
-        }
-      } catch (e) {
-        console.error('Error al actualizar biblioteca de ejercicios:', e);
-      }
+      rememberPlanExercises(trainerId, trainingDays);
 
       showToast('¡Plan guardado con éxito!', 'success');
       return true;
@@ -1779,7 +1600,9 @@ export const PlanPlanner: React.FC = () => {
         <PlanDaysEditor
           trainingDays={trainingDays}
           activeTab={activeTab}
-          globalCatalog={globalCatalog}
+          globalCatalog={suggestions}
+          loadingCatalog={loadingCatalog}
+          onSearchExercises={() => openSuggestions(trainingDays)}
           globalVariables={globalVariables}
           periodizationConfig={periodizationConfig}
           weeklyTargets={weeklyTargets}
@@ -1801,25 +1624,6 @@ export const PlanPlanner: React.FC = () => {
         />
       </div>
 
-      {/* DATALIST DE AUTOCOMPLETADO GLOBAL */}
-      <datalist id="evolution-exercise-list">
-        {computedExerciseOptions.map(name => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
-
-      {/* La tarjeta del ejercicio abre el modal. El plan conserva el historial para revertir cambios. */}
-      <SmartBlockBuilderModal
-        progModal={progModal}
-        setProgModal={setProgModal}
-        trainingDays={trainingDays}
-        setTrainingDays={setTrainingDays}
-        setExerciseHistory={setExerciseHistory}
-        showToast={showToast}
-        periodizationConfig={periodizationConfig}
-        setPeriodizationConfig={setPeriodizationConfig}
-      />
-
       <Toast message={toastState.message} type={toastState.type} visible={toastState.visible} />
       <PeriodizationHelpModal isOpen={isHelpModalOpen} onClose={() => setIsHelpModalOpen(false)} />
 
@@ -1827,6 +1631,21 @@ export const PlanPlanner: React.FC = () => {
         <VolumeThresholdsTable
           onClose={() => setThresholdsTableOpen(false)}
           defaultMode={periodizationConfig?.objetivo === 'fuerza' ? 'fuerza' : 'hipertrofia'}
+        />
+      )}
+
+      <ErrorBoundary label="Herramientas de la rutina">
+      <Suspense fallback={<p role="status">Cargando herramienta…</p>}>
+      {progModal?.isOpen && (
+        <SmartBlockBuilderModal
+          progModal={progModal}
+          setProgModal={setProgModal}
+          trainingDays={trainingDays}
+          setTrainingDays={setTrainingDays}
+          setExerciseHistory={setExerciseHistory}
+          showToast={showToast}
+          periodizationConfig={periodizationConfig}
+          setPeriodizationConfig={setPeriodizationConfig}
         />
       )}
 
@@ -1850,9 +1669,7 @@ export const PlanPlanner: React.FC = () => {
           client1RM={periodizationConfig?.marcas_1rm || {}}
           showToast={showToast}
           onApplyProtocol={(newDays: TrainingDay[], recommendedSchedule?: number[]) => {
-            const trainerId = profile?.id || 'default';
-            const libraryKey = `evolution_exercise_library_${trainerId}`;
-            const localLibrary = JSON.parse(localStorage.getItem(libraryKey) || '{}');
+            const localLibrary = suggestionLibrary ?? readPlanExerciseLibrary(trainerId);
             
             const enrichedDays = newDays.map((day: TrainingDay) => ({
               ...day,
@@ -1897,6 +1714,9 @@ export const PlanPlanner: React.FC = () => {
           }}
         />
       )}
+
+      </Suspense>
+      </ErrorBoundary>
 
       {/* Save Template Modal */}
       {saveTemplateModalOpen && (

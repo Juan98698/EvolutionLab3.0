@@ -9,10 +9,12 @@ interface Props {
   index: number;
   tag?: string;
   globalCatalog: EjercicioGlobal[];
+  loadingCatalog: boolean;
+  onSearch: () => void;
   onChange: (field: keyof Exercise, value: string) => void;
 }
 
-export function PlanExerciseNameField({ ex, dayId, index, tag, globalCatalog, onChange }: Props) {
+export function PlanExerciseNameField({ ex, dayId, index, tag, globalCatalog, loadingCatalog, onSearch, onChange }: Props) {
   const [focused, setFocused] = useState(false);
   const suggestions = useMemo(() => focused ? filterExercisesByQuery(globalCatalog, ex.nombre || '', 25) : [], [focused, globalCatalog, ex.nombre]);
 
@@ -49,12 +51,14 @@ export function PlanExerciseNameField({ ex, dayId, index, tag, globalCatalog, on
           className="exercise-name-input"
           value={ex.nombre}
           onChange={e => onChange('nombre', e.target.value)}
-          onFocus={() => setFocused(true)}
+          onFocus={() => { setFocused(true); onSearch(); }}
           placeholder={`Ejercicio ${index + 1}`}
           style={{ width: '100%' }}
           autoComplete="off"
         />
       </div>
+
+      {focused && loadingCatalog && suggestions.length === 0 && <span role="status">Cargando sugerencias de ejercicios…</span>}
 
       {/* Dropdown de Sugerencias Visuales */}
       {suggestions.length > 0 && (

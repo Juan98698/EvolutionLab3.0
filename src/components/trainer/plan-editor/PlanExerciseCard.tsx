@@ -13,6 +13,8 @@ interface Props {
   tag?: string;
   isFirstInBlock: boolean;
   globalCatalog: EjercicioGlobal[];
+  loadingCatalog: boolean;
+  onSearchExercises: () => void;
   prescription: PlanPrescriptionContext;
   progressionOpen: boolean;
   hasProgressionHistory: boolean;
@@ -27,7 +29,7 @@ interface Props {
 }
 
 export function PlanExerciseCard({
-  ex, dayId, index, tag, isFirstInBlock, globalCatalog, prescription,
+  ex, dayId, index, tag, isFirstInBlock, globalCatalog, loadingCatalog, onSearchExercises, prescription,
   progressionOpen, hasProgressionHistory, supersetPicker,
   onField, onVariable, onFile, onToggleProgression, onSelectProgression, onRevertProgression, onRemove,
 }: Props) {
@@ -49,7 +51,8 @@ export function PlanExerciseCard({
     >
       <div className="exercise-header">
         <div className="exercise-checkbox client-only-checkbox" data-ex-id={ex.id} data-day-id={dayId}></div>
-        <PlanExerciseNameField ex={ex} dayId={dayId} index={index} tag={tag} globalCatalog={globalCatalog} onChange={onField} />
+        <PlanExerciseNameField ex={ex} dayId={dayId} index={index} tag={tag} globalCatalog={globalCatalog}
+          loadingCatalog={loadingCatalog} onSearch={onSearchExercises} onChange={onField} />
         <div className="img-zone">
           <div className="img-preview-container">
             {imageUrl ? (
