@@ -772,100 +772,83 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                     const isSelected = selectedFood?.id === f.id;
                     const needsReview = getFoodCatalogReviewReason(f);
                     return (
-                      <div
-                        key={f.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handleSelectFood(f)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            handleSelectFood(f);
-                          }
-                        }}
-                        className="food-selector-item-card"
-                        style={{
-                          background: isSelected ? 'rgba(145, 182, 161, 0.15)' : 'rgba(255, 255, 255, 0.03)',
-                          border: isSelected ? '1px solid #91b6a1' : '1px solid rgba(255, 255, 255, 0.06)',
-                        }}
-                      >
-                        <div className="food-selector-card-top">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '13px', fontWeight: 600, color: isSelected ? '#91b6a1' : '#ffffff' }}>
-                              {f.nombre}
-                            </span>
-                            {f.esPersonalizado && (
-                              <span
-                                style={{
-                                  fontSize: '12px',
-                                  padding: '1px 5px',
-                                  borderRadius: '4px',
-                                  background: 'rgba(145, 182, 161, 0.15)',
-                                  color: '#91b6a1',
-                                  border: '1px solid rgba(145, 182, 161, 0.3)',
-                                  fontWeight: 700,
-                                }}
-                                title="Alimento personalizado sincronizado en la nube"
-                              >
-                                ☁️ Mi Alimento
+                      <div key={f.id} className="food-selector-catalog-row" data-selected={isSelected}>
+                        <div
+                          role="button"
+                          aria-pressed={isSelected}
+                          tabIndex={0}
+                          onClick={() => handleSelectFood(f)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleSelectFood(f);
+                            }
+                          }}
+                          className="food-selector-item-card"
+                        >
+                          <div className="food-selector-card-top">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span style={{ fontSize: '13px', fontWeight: 600, color: isSelected ? '#91b6a1' : '#ffffff' }}>
+                                {f.nombre}
                               </span>
-                            )}
-                            {f.subgrupo && !f.esPersonalizado && (
-                              <span
-                                style={{
-                                  fontSize: '12px',
-                                  padding: '1px 5px',
-                                  borderRadius: '4px',
-                                  background: 'rgba(255, 255, 255, 0.06)',
-                                  color: '#a4b0a8',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                }}
-                              >
-                                {f.subgrupo}
-                              </span>
-                            )}
-                          </div>
-                          {f.esPersonalizado && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteCustomFood(f.id, f.nombre);
-                              }}
-                              style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: 'rgba(239, 68, 68, 0.5)',
-                                cursor: 'pointer',
-                                padding: '4px',
-                                fontSize: '12px',
-                                transition: 'color 0.2s',
-                              }}
-                              onMouseEnter={(e) => (e.currentTarget.style.color = '#f87171')}
-                              onMouseLeave={(e) => (e.currentTarget.style.color = 'rgba(239, 68, 68, 0.5)')}
-                              title={`Eliminar «${f.nombre}» de mi catálogo`}
-                            >
-                              🗑️
-                            </button>
-                          )}
-                        </div>
-                        {needsReview ? <p className="food-catalog-review-note">Ficha por verificar</p> : <div className="food-selector-card-bottom">
-                          <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
-                            {f.unidadesPorcion && f.cantidadPorcion && f.cantidadPorcion === f.cantidadBase
-                              ? formatFoodUnitServing(f.unidadesPorcion, f.cantidadPorcion)
-                              : `Base: ${f.cantidadBase} ${f.unidad}`} • {f.grupo}
-                          </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <span style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
-                              {f.caloriasBase} kcal
-                            </span>
-                            <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '2px' }}>
-                              <span style={{ color: '#3b82f6' }}>P: {f.proteinaBase}g</span> •{' '}
-                              <span style={{ color: '#10b981' }}>C: {f.carbohidratosBase}g</span> •{' '}
-                              <span style={{ color: '#f59e0b' }}>G: {f.grasaBase}g</span>
+                              {f.esPersonalizado && (
+                                <span
+                                  style={{
+                                    fontSize: '12px',
+                                    padding: '1px 5px',
+                                    borderRadius: '4px',
+                                    background: 'rgba(145, 182, 161, 0.15)',
+                                    color: '#91b6a1',
+                                    border: '1px solid rgba(145, 182, 161, 0.3)',
+                                    fontWeight: 700,
+                                  }}
+                                  title="Alimento personalizado sincronizado en la nube"
+                                >
+                                  ☁️ Mi Alimento
+                                </span>
+                              )}
+                              {f.subgrupo && !f.esPersonalizado && (
+                                <span
+                                  style={{
+                                    fontSize: '12px',
+                                    padding: '1px 5px',
+                                    borderRadius: '4px',
+                                    background: 'rgba(255, 255, 255, 0.06)',
+                                    color: '#a4b0a8',
+                                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                                  }}
+                                >
+                                  {f.subgrupo}
+                                </span>
+                              )}
                             </div>
                           </div>
-                        </div>}
+                          {needsReview ? <p className="food-catalog-review-note">Ficha por verificar</p> : <div className="food-selector-card-bottom">
+                            <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
+                              {f.unidadesPorcion && f.cantidadPorcion && f.cantidadPorcion === f.cantidadBase
+                                ? formatFoodUnitServing(f.unidadesPorcion, f.cantidadPorcion)
+                                : `Base: ${f.cantidadBase} ${f.unidad}`} • {f.grupo}
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <span style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
+                                {f.caloriasBase} kcal
+                              </span>
+                              <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '2px' }}>
+                                <span style={{ color: '#3b82f6' }}>P: {f.proteinaBase}g</span> •{' '}
+                                <span style={{ color: '#10b981' }}>C: {f.carbohidratosBase}g</span> •{' '}
+                                <span style={{ color: '#f59e0b' }}>G: {f.grasaBase}g</span>
+                              </div>
+                            </div>
+                          </div>}
+                        </div>
+                        {f.esPersonalizado && (
+                          <button type="button" className="food-selector-item-delete"
+                            aria-label={`Eliminar «${f.nombre}» de mi catálogo`}
+                            title={`Eliminar «${f.nombre}» de mi catálogo`}
+                            onClick={() => void handleDeleteCustomFood(f.id, f.nombre)}>
+                            <span aria-hidden="true">🗑️</span>
+                          </button>
+                        )}
                       </div>
                     );
                   })}

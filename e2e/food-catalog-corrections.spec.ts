@@ -160,9 +160,10 @@ test('Administración busca y corrige un alimento personal aunque no exista un r
     .getByRole('button', { name: /Agregar alimento/i }).first().click();
   const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
   await selector.getByPlaceholder('Buscar alimento por nombre, marca o código').fill('Whey Protein');
-  const food = selector.getByRole('button', { name: /Whey Protein/ });
+  const food = selector.getByRole('button', { name: /^Whey Protein\b/ });
   await expect(food).toContainText('79g');
   await food.click();
+  await expect(food).toHaveAttribute('aria-pressed', 'true');
   await selector.getByRole('button', { name: 'Reportar un error' }).click();
   await selector.getByLabel('¿Qué dato está mal?').selectOption('nombre');
   await expect(selector.getByRole('button', { name: 'Enviar reporte' })).toBeVisible();

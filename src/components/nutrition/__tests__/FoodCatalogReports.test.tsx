@@ -63,7 +63,11 @@ it('permite reportar el nombre de una ficha de Mis Alimentos al seleccionarla', 
   vi.mocked(reportCatalogFood).mockResolvedValueOnce('sent');
   render(<FoodSelectorModal isOpen sharedCatalog mealName="Desayuno" onAddFood={vi.fn()} onClose={vi.fn()} />);
   fireEvent.change(screen.getByPlaceholderText(/Buscar alimento/i), { target: { value: 'Whey Protien' } });
-  fireEvent.click(await screen.findByRole('button', { name: /Whey Protien/ }));
+  const card = await screen.findByRole('button', { name: /^Whey Protien/ });
+  expect(screen.getByRole('button', { name: /^Eliminar «Whey Protien»/ })).toBeTruthy();
+  expect(within(card).queryByRole('button', { name: /Eliminar/ })).toBeNull();
+  fireEvent.click(card);
+  expect(card.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Reportar un error' }));
   fireEvent.change(screen.getByLabelText('¿Qué dato está mal?'), { target: { value: 'nombre' } });
   fireEvent.click(screen.getByRole('button', { name: 'Enviar reporte' }));
