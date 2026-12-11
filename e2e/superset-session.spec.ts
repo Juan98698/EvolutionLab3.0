@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { PlanData } from '../src/types/database.types';
-import type { WorkoutDraft } from '../src/lib/workoutDraft';
+import { readWorkoutDraft } from '../src/lib/workoutDraft';
 
 const A = 'Press de banca';
 const B = 'Remo con mancuerna';
@@ -102,7 +102,9 @@ test('Atleta: guarda tres parejas exactas y las recupera al reabrir el modo inme
     await expect(dialog.getByRole('region', { name: /^Bloque / })).toHaveCount(index + 1);
   }
 
-  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem('evolution:workout-draft:v1:test-client-id') || '{}') as WorkoutDraft);
+  const stored = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)
+    .filter(([key]) => key.startsWith('evolution:workout-draft:'))));
+  const draft = readWorkoutDraft('test-client-id', { getItem: key => stored[key] ?? null })!;
   expect(new Set(draft.exercises.map(exercise => exercise.id)).size).toBe(names.length);
   const blocks = new Set<string>();
   for (const [index, pair] of pairs.entries()) {

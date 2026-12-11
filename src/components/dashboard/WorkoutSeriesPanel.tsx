@@ -33,8 +33,9 @@ export function WorkoutSeriesPanel({ exercise, nextSetIndex, unit, saving, onUni
         <span className="active-session-col-label">{functional ? 'Trabajo / Reps' : 'Repeticiones'}</span>
         <span className="active-session-col-label">Lista</span>
       </div>
+      {/* Each row is controlled by the current exercise and represents a fixed set number. */}
       {exercise.series.map((series, index) => (
-        <SessionSeriesRow key={exercise.id + '-' + index} exerciseId={exercise.id} index={index} series={series}
+        <SessionSeriesRow key={index} exerciseId={exercise.id} index={index} series={series}
           next={index === nextSetIndex} functional={functional} unit={unit} suggestedWeight={exercise.suggestedPeso}
           suggestedReps={exercise.suggestedReps} saving={saving} onChange={onChange} onDone={onDone} />
       ))}

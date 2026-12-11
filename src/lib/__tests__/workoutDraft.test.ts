@@ -16,6 +16,8 @@ const draft: WorkoutDraft = {
   }],
 };
 
+const key = `evolution:workout-draft:v1:${draft.ownerId}`;
+
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
@@ -43,8 +45,56 @@ describe('local workout drafts', () => {
     expect(discardWorkoutDraft(draft.ownerId, draft.operationId, 1)).toBe(false);
     expect(readWorkoutDraft(draft.ownerId)?.notes).toBe('latest');
     expect(discardWorkoutDraft(draft.ownerId, draft.operationId, 2)).toBe(true);
+    expect(localStorage.length).toBe(0);
     expect(writeWorkoutDraft({ ...draft, revision: 3 })).toBe('changed');
     expect(readWorkoutDraft(draft.ownerId)).toBeNull();
+  });
+
+  it('keeps the exercise baseline and atomically saves a small checkpoint with the exact block order and sets', () => {
+    const press = { ...draft.exercises[0], description: 'Mantén el control durante toda la serie. '.repeat(80),
+      block_id: 'pair', block_rest: 90, transition_rest: 8, block_tag: 'A1' };
+    const row = { ...press, id: 'row', nombre: 'Remo', block_tag: 'A2' };
+    const standalone = { ...press, id: 'pull', nombre: 'Jalón' };
+    const initial = { ...draft, exercises: [press, row, standalone] };
+    expect(writeWorkoutDraft(initial)).toBe('saved');
+
+    const { baseId } = JSON.parse(localStorage.getItem(key)!);
+    const baseKey = `evolution:workout-draft:base:${draft.ownerId}:${baseId}`;
+    const baseline = localStorage.getItem(baseKey);
+    const saved = vi.spyOn(localStorage, 'setItem');
+    const next: WorkoutDraft = {
+      ...initial,
+      revision: 2,
+      currentIdx: 1,
+      exercises: [row, { ...press, series: [{ reps: 9, peso: '82.5', done: true }, press.series[1]], descansosReales: [42] },
+        { ...standalone, block_id: undefined, block_rest: undefined, transition_rest: undefined, block_tag: undefined }],
+      pendingFeedbackIds: [row.id],
+      restStartedAt: { [row.id]: 1_722_000 },
+    };
+    expect(writeWorkoutDraft(next)).toBe('saved');
+    expect(saved.mock.calls.map(([storageKey]) => storageKey)).toEqual([key]);
+    expect(localStorage.getItem(baseKey)).toBe(baseline);
+    expect(localStorage.getItem(key)!.length).toBeLessThan(JSON.stringify(next).length / 5);
+    expect(readWorkoutDraft(draft.ownerId)).toEqual(JSON.parse(JSON.stringify(next)));
+    expect(readWorkoutDraft(draft.ownerId)?.exercises[2]).not.toHaveProperty('block_id');
+  });
+
+  it('reads an existing v1 draft and leaves it intact if writing the new checkpoint fails', () => {
+    localStorage.setItem(key, JSON.stringify(draft));
+    expect(readWorkoutDraft(draft.ownerId)).toEqual(draft);
+    const setItem = localStorage.setItem.bind(localStorage);
+    const saved = vi.spyOn(localStorage, 'setItem').mockImplementation((storageKey, value) => {
+      if (storageKey === key) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      setItem(storageKey, value);
+    });
+    const next = { ...draft, revision: 2, notes: 'Conserva mi sesión' };
+    expect(writeWorkoutDraft(next)).toBe('unavailable');
+    expect(localStorage.length).toBe(1);
+    expect(readWorkoutDraft(draft.ownerId)).toEqual(draft);
+    saved.mockRestore();
+    expect(writeWorkoutDraft(next)).toBe('saved');
+    expect(readWorkoutDraft(draft.ownerId)).toEqual(next);
+    expect(writeWorkoutDraft({ ...next, notes: 'pestaña anterior' })).toBe('changed');
   });
 
   it('restores duplicate legacy exercise IDs as distinct exercises with their original sets', () => {

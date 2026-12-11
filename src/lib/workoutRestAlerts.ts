@@ -1,3 +1,22 @@
+let restAudio: AudioContext | undefined;
+
+function restAudioContext() {
+  const Audio = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Audio) return;
+  if (!restAudio || restAudio.state === 'closed') restAudio = new Audio();
+  return restAudio;
+}
+
+export function prepareRestAudio() {
+  try { restAudioContext(); } catch { /* Audio is optional and can be restricted by the browser. */ }
+}
+
+function audioForAlert() {
+  const audio = restAudioContext();
+  if (audio?.state === 'suspended') void audio.resume().catch(() => {});
+  return audio;
+}
+
 // ─── Rest timer audio & vibration alert ────────────────────────────────────
 // Una transición dentro de una Súper Serie es un cambio de estación, no un
 // descanso — la señal debe sentirse breve y urgente, nunca como la fanfarria
@@ -16,9 +35,8 @@ export const playRestTimerStartAlert = (type: 'transition' | 'round' | 'standard
     // distinto de la fanfarria de 4 notas del descanso completo) es la
     // señal real de "cambia ahora" para quien no sienta la vibración.
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      const ctx = audioForAlert();
+      if (!ctx) return;
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -56,9 +74,8 @@ export const playRestTimerEndAlert = (type: 'transition' | 'round' | 'standard' 
 
   // 2. Sonido audible deportivo LOUD sintetizado con Web Audio API (100% nativo)
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = audioForAlert();
+    if (!ctx) return;
 
     const now = ctx.currentTime;
     const playBeep = (freq: number, startTime: number, duration: number, type: OscillatorType = 'triangle') => {

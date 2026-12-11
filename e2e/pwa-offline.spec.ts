@@ -1,10 +1,106 @@
-import { expect, test } from '@playwright/test';
-import type { WorkoutDraft } from '../src/lib/workoutDraft';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
+import { readWorkoutDraft } from '../src/lib/workoutDraft';
 import type { NutritionPlan } from '../src/types/nutrition.types';
 
 const press = 'Press de banca';
 const row = 'Remo con mancuerna';
-const draftKey = 'evolution:workout-draft:v1:test-client-id';
+async function storedWorkout(page: Page) {
+  const stored = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)
+    .filter(([key]) => key.startsWith('evolution:workout-draft:'))));
+  return readWorkoutDraft('test-client-id', { getItem: key => stored[key] ?? null });
+}
+
+type WorkoutTouch = { frameMs: number; writtenBytes: number; writeMs: number };
+type MeasuredWindow = Window & { workoutTouch?: Promise<WorkoutTouch> };
+
+async function measureWorkoutTouch(page: Page, button: Locator, target: { selector: string; content: string }, mobile: boolean) {
+  await page.evaluate(({ selector, content }) => {
+    (window as MeasuredWindow).workoutTouch = new Promise(resolve => {
+      document.addEventListener('click', event => {
+        const original = Storage.prototype.setItem;
+        const written: string[] = [];
+        let writeMs = 0;
+        Storage.prototype.setItem = function (key, value) {
+          const start = performance.now();
+          original.call(this, key, value);
+          if (key.includes('evolution:workout-draft:')) {
+            writeMs += performance.now() - start;
+            written.push(value);
+          }
+        };
+        function checkFrame() {
+          const element = document.querySelector(selector);
+          const value = element instanceof HTMLInputElement ? element.value : element?.textContent?.trim();
+          if (value !== content) {
+            requestAnimationFrame(checkFrame);
+            return;
+          }
+          const frameMs = performance.now() - event.timeStamp;
+          Storage.prototype.setItem = original;
+          const writtenBytes = written.reduce((total, value) => total + new TextEncoder().encode(value).length, 0);
+          resolve({ frameMs, writtenBytes, writeMs });
+        }
+        requestAnimationFrame(checkFrame);
+      }, { capture: true, once: true });
+    });
+  }, target);
+  if (mobile) await button.tap(); else await button.click();
+  return await page.evaluate(() => (window as MeasuredWindow).workoutTouch!);
+}
+
+test('Mide el primer fotograma tras cada toque del modo inmersivo sin red', async ({ page, context, isMobile }, testInfo) => {
+  if (isMobile) {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  }
+  await page.addInitScript(({ press, row }) => {
+    localStorage.setItem('pwa_push_prompt_dismissed_test-client-id', 'true');
+    localStorage.setItem('e2e:superset-plan', JSON.stringify({
+      portada: { userName: 'Juan Perez', startDate: new Date().toISOString().slice(0, 10), planVigenciaPlan: '28' },
+      trainingDays: [{ id: 'day-one', name: 'Fuerza', exercises: Array.from({ length: 18 }, (_, index) => ({
+        id: `exercise-${index}`, nombre: [press, row][index] ?? `Estación de fuerza ${index + 1}`, grupo_muscular: 'Espalda',
+        description: 'Controla el movimiento y conserva la técnica durante toda la serie. '.repeat(6),
+        variables: { 'series de trabajo': index < 2 ? '8' : '4', repeticiones: '10', peso: '20' },
+        ...(index < 2 && { block_id: 'block-one', block_rest: 90, transition_rest: 0 }),
+      })) }],
+    }));
+  }, { press, row });
+  await page.goto('/dashboard?preview=coached');
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toMatch(/\/sw\.js$/);
+  await page.getByRole('button', { name: 'Entrenar ahora', exact: true }).click();
+  await page.getByRole('button', { name: 'Empezar Fuerza' }).click();
+  const pressHeading = page.getByRole('heading', { name: press, exact: true });
+  await expect(pressHeading).toBeVisible();
+  const headingSelector = await pressHeading.evaluate(heading => heading.tagName.toLowerCase() + '.' + heading.classList[0]);
+  await context.setOffline(true);
+
+  const samples: Record<'peso' | 'completarSerie' | 'siguienteEjercicio', WorkoutTouch[]> = {
+    peso: [], completarSerie: [], siguienteEjercicio: [],
+  };
+  for (let series = 1; series <= 5; series++) {
+    const weightSelector = `input[aria-label="Peso serie ${series}"]`;
+    const existingWeight = Number(await page.locator(weightSelector).inputValue());
+    samples.peso.push(await measureWorkoutTouch(page, page.getByRole('button', { name: `Aumentar peso serie ${series}`, exact: true }),
+      { selector: weightSelector, content: String(existingWeight + 2.5) }, isMobile));
+    const complete = page.getByRole('button', { name: `Marcar serie ${series} como completada`, exact: true });
+    samples.completarSerie.push(await measureWorkoutTouch(page, complete, { selector: headingSelector, content: row }, isMobile));
+    await complete.click();
+    await expect(pressHeading).toBeVisible();
+  }
+  for (let index = 0; index < 5; index++) {
+    samples.siguienteEjercicio.push(await measureWorkoutTouch(page, page.getByRole('button', { name: 'Siguiente ejercicio', exact: true }),
+      { selector: headingSelector, content: row }, isMobile));
+    await page.getByRole('button', { name: 'Ejercicio anterior', exact: true }).click();
+    await expect(pressHeading).toBeVisible();
+  }
+
+  const report = { project: testInfo.project.name, cpuThrottling: isMobile ? 4 : 1, exercises: 18, samples };
+  const output = testInfo.outputPath('metricas-modo-inmersivo.json');
+  await writeFile(output, JSON.stringify(report, null, 2));
+  await testInfo.attach('metricas-modo-inmersivo', { path: output, contentType: 'application/json' });
+  console.log('Workout touch metrics:', JSON.stringify(report));
+});
 
 test('La PWA reabre una superserie desde el descanso y la serie guardados sin red', async ({ page, context }) => {
   await page.addInitScript(({ press, row }) => {
@@ -35,7 +131,7 @@ test('La PWA reabre una superserie desde el descanso y la serie guardados sin re
   await expect(page.getByRole('heading', { name: row, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Marcar serie 1 como completada', exact: true }).click();
   await expect(page.getByText(/Descanso de ronda/)).toBeVisible();
-  const rest = await page.evaluate(key => (JSON.parse(localStorage.getItem(key)!) as WorkoutDraft).rest, draftKey);
+  const rest = (await storedWorkout(page))?.rest;
   expect(rest).toMatchObject({ type: 'round', seconds: 90 });
 
   // Simulate the auth session being unavailable on cold start, with the workout intact.
@@ -56,7 +152,7 @@ test('La PWA reabre una superserie desde el descanso y la serie guardados sin re
   await expect(reopened.getByRole('textbox', { name: 'Peso serie 1', exact: true })).toHaveValue('82.5');
   await expect(reopened.getByRole('textbox', { name: 'Reps serie 1', exact: true })).toHaveValue('8');
   await expect(reopened.getByText(/Descanso de ronda/)).toBeVisible();
-  expect(await reopened.evaluate(key => (JSON.parse(localStorage.getItem(key)!) as WorkoutDraft).rest, draftKey)).toEqual(rest);
+  expect((await storedWorkout(reopened))?.rest).toEqual(rest);
   await reopened.getByRole('button', { name: 'Marcar serie 2 como completada', exact: true }).click();
   await expect(reopened.getByRole('heading', { name: row, exact: true })).toBeVisible();
 });
