@@ -173,6 +173,6 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     const filter = screen.getByTitle('Filtrar por categoría o grupo de alimentos');
     expect(filter).toHaveValue('Mis Alimentos');
     fireEvent.change(filter, { target: { value: 'Suplementación' } });
-    expect(screen.getByRole('button', { name: /Omega 3 Ultra Puro/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Omega 3 Ultra Puro/i })).toBeInTheDocument();
   });
 });
