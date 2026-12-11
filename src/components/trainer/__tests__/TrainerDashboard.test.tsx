@@ -43,7 +43,7 @@ vi.mock('../../../hooks/trainer/useTrainerClients', () => ({
     filteredClientes: mockClientes,
     clientesLogros: {},
     clientesRachas: {},
-    activePlanDays: '4 Días / Sem',
+    loadingIndicators: false,
     fetchClientes: mockFetchClientes,
   }),
 }));
@@ -54,6 +54,7 @@ vi.mock('../../../hooks/trainer/useTrainerAudits', () => ({
     actividades: [],
     alertasClientes: {},
     loadingAuditoria: false,
+    hasLoadedAudit: false,
     fetchAuditoria: mockFetchAuditoria,
     mostRecentSessionIds: new Set(),
     aplanadosEjercicios: [],
@@ -135,11 +136,17 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('TrainerDashboard — cambio de pestañas Atletas / Auditoría', () => {
-  it('muestra la pestaña de Atletas por defecto, y NO la de Auditoría', async () => {
+  it('muestra Atletas por defecto y espera a que se abra Auditoría para consultar sus sesiones', async () => {
     renderTrainerDashboard();
 
     expect(await screen.findByTestId('mock-clients-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('mock-audits-tab')).not.toBeInTheDocument();
+    expect(mockFetchClientes).toHaveBeenCalled();
+    expect(mockFetchAuditoria).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar seguimiento' }));
+    expect(await screen.findByTestId('mock-audits-tab')).toBeInTheDocument();
+    expect(mockFetchAuditoria).toHaveBeenCalledOnce();
   });
 
   it('al hacer click en "Auditoría / Sesiones", muestra esa pestaña y oculta la de Atletas', async () => {

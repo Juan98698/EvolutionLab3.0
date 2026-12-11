@@ -22,6 +22,7 @@ export const performanceTeamSize = athletes.length;
 export const performancePlanDay = 'Fuerza prueba de carga';
 export const performanceFood = { barcode: '00209876543219', name: 'Bebida de prueba de rendimiento', calories: 42 };
 export const fixtureLatencyMs = 150;
+export const teamIndicatorsLatencyMs = 1_250;
 
 const plan = {
   id: 'f45ccbf8-672e-483a-8d03-776053f04bf2', activo: true, cliente_id: performanceAthlete.id,
@@ -53,12 +54,12 @@ function dataFor(url: URL, single: boolean): unknown {
   return single ? null : [];
 }
 
-async function fulfillFixture(route: Route, json: unknown) {
-  await new Promise(resolve => setTimeout(resolve, fixtureLatencyMs));
+async function fulfillFixture(route: Route, json: unknown, latencyMs = fixtureLatencyMs) {
+  await new Promise(resolve => setTimeout(resolve, latencyMs));
   await route.fulfill({ json, headers: { 'access-control-allow-origin': '*', 'timing-allow-origin': '*' } });
 }
 
-export async function prepareAuthenticatedPerformance(context: BrowserContext, page: Page, baseURL: string) {
+export async function prepareAuthenticatedPerformance(context: BrowserContext, page: Page, baseURL: string, slowTeamIndicators = false) {
   const origin = new URL(baseURL).origin;
   await context.routeWebSocket('**/*', socket => socket.close());
   await context.route('**/*', route => {
@@ -79,7 +80,9 @@ export async function prepareAuthenticatedPerformance(context: BrowserContext, p
       'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? '*',
     } });
     const single = request.headers().accept?.includes('vnd.pgrst.object') ?? false;
-    return fulfillFixture(route, dataFor(url, single));
+    const isTeamIndicator = url.searchParams.get('cliente_id')?.startsWith('in.');
+    const latencyMs = slowTeamIndicators && isTeamIndicator ? teamIndicatorsLatencyMs : fixtureLatencyMs;
+    return fulfillFixture(route, dataFor(url, single), latencyMs);
   });
 
   await page.addInitScript(({ appOrigin, ref, profile, athleteId }) => {

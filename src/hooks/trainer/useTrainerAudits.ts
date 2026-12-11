@@ -13,6 +13,7 @@ export const useTrainerAudits = (
   const [actividades, setActividades] = useState<AuditSession[]>([]);
   const [alertasClientes, setAlertasClientes] = useState<Record<string, Notification[]>>({});
   const [loadingAuditoria, setLoadingAuditoria] = useState(false);
+  const [hasLoadedAudit, setHasLoadedAudit] = useState(false);
   
   const [selectedAnalysisClient, setSelectedAnalysisClient] = useState<string>('all');
   const [selectedAnalysisExercise, setSelectedAnalysisExercise] = useState<string>('all');
@@ -31,6 +32,7 @@ export const useTrainerAudits = (
     setActividades([]);
     setAlertasClientes({});
     setLoadingAuditoria(false);
+    setHasLoadedAudit(false);
     return () => {
       const request = requestRef.current;
       if (request && request.trainerId === trainerId) {
@@ -79,13 +81,11 @@ export const useTrainerAudits = (
 
       const clientIds = Array.from(new Set(actList.map(session => session.cliente_id)));
 
-      if (clientIds.length === 0) {
-        setAlertasClientes({});
-        return;
+      const progress = clientIds.length ? await fetchTrainerProgressAlerts(clientIds, controller.signal) : {};
+      if (!controller.signal.aborted) {
+        setAlertasClientes(progress);
+        setHasLoadedAudit(true);
       }
-
-      const progress = await fetchTrainerProgressAlerts(clientIds, controller.signal);
-      if (!controller.signal.aborted) setAlertasClientes(progress);
     } catch (err: any) {
       if (controller.signal.aborted) return;
       requestRef.current = null;
@@ -135,6 +135,7 @@ export const useTrainerAudits = (
     actividades,
     alertasClientes,
     loadingAuditoria,
+    hasLoadedAudit,
     fetchAuditoria,
     mostRecentSessionIds,
     aplanadosEjercicios,

@@ -54,7 +54,7 @@ export const TrainerDashboard: React.FC = () => {
   
   const {
     clientes, setClientes, loading, searchQuery, setSearchQuery, filteredClientes: baseFilteredClientes,
-    clientesLogros, clientesRachas, fetchClientes
+    clientesLogros, clientesRachas, loadingIndicators, fetchClientes
   } = useTrainerClients(profile, showToast, setTrainerSubscription);
 
   const [activeSubTab, setActiveSubTab] = useState<'atletas' | 'auditoria'>(() =>
@@ -63,7 +63,7 @@ export const TrainerDashboard: React.FC = () => {
   useEffect(() => { setActiveSubTab(new URLSearchParams(location.search).get('view') === 'auditoria' ? 'auditoria' : 'atletas'); }, [location.search]);
 
   const {
-    actividades, alertasClientes, loadingAuditoria, fetchAuditoria, mostRecentSessionIds,
+    actividades, alertasClientes, loadingAuditoria, hasLoadedAudit, fetchAuditoria, mostRecentSessionIds,
     availableExercisesForFilter, filasFiltradasProgresion, selectedAnalysisClient, setSelectedAnalysisClient,
     selectedAnalysisExercise, setSelectedAnalysisExercise, auditViewMode, setAuditViewMode,
     expandedActividades, setExpandedActividades
@@ -162,9 +162,8 @@ export const TrainerDashboard: React.FC = () => {
 
 
   useEffect(() => {
-    fetchClientes();
-    fetchAuditoria();
-  }, [fetchClientes, fetchAuditoria]);
+    void fetchClientes();
+  }, [fetchClientes]);
 
   useEffect(() => {
     if (activeSubTab === 'auditoria') void fetchAuditoria();
@@ -268,6 +267,10 @@ export const TrainerDashboard: React.FC = () => {
     setIsRegisterSessionModalOpen(true);
   };
 
+  const refreshLoadedAudit = (force: boolean) => {
+    if (hasLoadedAudit || activeSubTab === 'auditoria') void fetchAuditoria(force);
+  };
+
   const finalFilteredClientes = baseFilteredClientes.filter(c => {
     if (filterModalidad === 'all') return true;
     return c.modalidad === filterModalidad;
@@ -308,7 +311,11 @@ export const TrainerDashboard: React.FC = () => {
           <button type="button" className="btn btn-ghost studio-standalone-signout" onClick={handleLogout}>Salir</button>
         </div>
       </div>
-      <div className="studio-summary"><div><span>Atletas vinculados</span><strong>{clientes.length}</strong></div><div><span>Sesiones recientes</span><strong>{actividades.length}</strong></div><div><span>Seguimientos disponibles</span><strong>{Object.values(alertasClientes).filter(alerts => alerts.length > 0).length}</strong></div></div>
+      <div className="studio-summary">
+        <div><span>Atletas vinculados</span><strong>{loading ? '—' : clientes.length}</strong></div>
+        <div><span>Sesiones recientes</span><strong>{hasLoadedAudit ? actividades.length : '—'}</strong></div>
+        <div><span>Seguimientos disponibles</span><strong>{hasLoadedAudit ? attentionCount : '—'}</strong></div>
+      </div>
       <section className={`studio-attention${attentionCount ? ' studio-attention--pending' : ''}`} aria-labelledby="studio-attention-title">
         <span className="studio-attention-mark" aria-hidden="true">↗</span>
         <div><h2 id="studio-attention-title">{attentionCount ? `${attentionCount} ${attentionCount === 1 ? 'atleta con seguimiento disponible' : 'atletas con seguimiento disponible'}` : 'Cada atleta, un siguiente paso.'}</h2><p>{attentionAthlete ? `Empieza por revisar el seguimiento de ${attentionAthlete.nombre}.` : 'Consulta las sesiones de tu equipo y acompaña su progreso.'}</p></div>
@@ -539,6 +546,7 @@ export const TrainerDashboard: React.FC = () => {
               handleVigenciaSave={handleVigenciaSave}
               clientesRachas={clientesRachas}
               clientesLogros={clientesLogros}
+              loadingIndicators={loadingIndicators}
               navigate={navigate}
               handleOpenRegisterSessionModal={handleOpenRegisterSessionModal}
               handleOpenEvolutionModal={handleOpenEvolutionModal}
@@ -594,7 +602,7 @@ export const TrainerDashboard: React.FC = () => {
               onClose={() => setIsRegisterSessionModalOpen(false)}
               selectedAthleteForSession={selectedAthleteForSession}
               showToast={showToast}
-              fetchAuditoria={fetchAuditoria}
+              fetchAuditoria={refreshLoadedAudit}
             />
           )}
 

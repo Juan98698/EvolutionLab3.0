@@ -1,6 +1,6 @@
 import { test, expect, type Page, type BrowserContext, type TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { fixtureLatencyMs, performanceAthlete, performanceFood, performancePlanDay, performanceTeamSize, prepareAuthenticatedPerformance } from './support/performanceFixtures';
+import { fixtureLatencyMs, performanceAthlete, performanceFood, performancePlanDay, performanceTeamSize, prepareAuthenticatedPerformance, teamIndicatorsLatencyMs } from './support/performanceFixtures';
 
 const profile = 'Pixel 5, CPU ×4, descarga 1,6 Mbps, latencia 150 ms';
 
@@ -56,7 +56,7 @@ async function openTeam(page: Page) {
   return athlete;
 }
 
-async function recordFlow(page: Page, testInfo: TestInfo, flow: string, startedAt: number, budgetMs: number) {
+async function recordFlow(page: Page, testInfo: TestInfo, flow: string, startedAt: number, budgetMs: number, details = {}) {
   const result = await page.evaluate(start => {
     const resources = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
       .filter(entry => entry.startTime >= start && new URL(entry.name).origin === location.origin);
@@ -65,25 +65,30 @@ async function recordFlow(page: Page, testInfo: TestInfo, flow: string, startedA
       transferBytes: resources.reduce((sum, entry) => sum + entry.transferSize, 0),
     };
   }, startedAt);
-  const metrics = { flow, profile, backend: 'Respuestas de prueba servidas en el navegador', fixtureLatencyMs, budgetMs, ...result };
+  const metrics = { flow, profile, backend: 'Respuestas de prueba servidas en el navegador', fixtureLatencyMs, budgetMs, ...result, ...details };
   await saveMetrics(testInfo, flow, metrics);
   console.log('Production mobile metrics:', JSON.stringify(metrics));
   expect(result.readyMs, `Tiempo hasta que ${flow} esté disponible`).toBeLessThan(budgetMs);
 }
 
 test.describe('Flujos autenticados del entrenador', () => {
-  test.beforeEach(async ({ context, page, baseURL }) => {
+  const authenticated = test.extend<{ slowTeamIndicators: boolean }>({ slowTeamIndicators: [false, { option: true }] });
+  authenticated.beforeEach(async ({ context, page, baseURL, slowTeamIndicators }) => {
     if (!baseURL) throw new Error('La prueba de rendimiento requiere la URL de la vista previa local.');
-    await prepareAuthenticatedPerformance(context, page, baseURL);
+    await prepareAuthenticatedPerformance(context, page, baseURL, slowTeamIndicators);
     await throttle(page, context);
   });
 
-  test('Mi equipo muestra los atletas vinculados y permite planificar', async ({ page }, testInfo) => {
-    await openTeam(page);
-    await recordFlow(page, testInfo, 'mi-equipo', 0, 12000);
+  authenticated.describe('Carga de Mi equipo', () => {
+    authenticated.use({ slowTeamIndicators: true });
+
+    authenticated('Mi equipo muestra los atletas vinculados y permite planificar', async ({ page }, testInfo) => {
+      await openTeam(page);
+      await recordFlow(page, testInfo, 'mi-equipo', 0, 12000, { teamIndicatorsLatencyMs });
+    });
   });
 
-  test('Abrir una rutina guardada carga sus días y ejercicios', async ({ page }, testInfo) => {
+  authenticated('Abrir una rutina guardada carga sus días y ejercicios', async ({ page }, testInfo) => {
     const athlete = await openTeam(page);
     const start = await page.evaluate(() => performance.now());
     await athlete.getByRole('button', { name: 'Planificar', exact: true }).click();
@@ -94,7 +99,7 @@ test.describe('Flujos autenticados del entrenador', () => {
     await recordFlow(page, testInfo, 'abrir-rutina', start, 10000);
   });
 
-  test('Buscar un código de barras muestra el producto y sus macros', async ({ page }, testInfo) => {
+  authenticated('Buscar un código de barras muestra el producto y sus macros', async ({ page }, testInfo) => {
     const athlete = await openTeam(page);
     await athlete.getByText('Seguimiento y herramientas', { exact: true }).click();
     await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();

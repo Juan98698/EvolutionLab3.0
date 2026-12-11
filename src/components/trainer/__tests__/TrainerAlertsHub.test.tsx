@@ -31,12 +31,16 @@ describe('TrainerAlertsHub', () => {
     const sessions = new Map<string, string[]>([
       ['active', [...Array(201).fill('2026-10-01'), '2026-11-29', '2026-11-29']],
       ['empty-details', ['2026-11-30']],
-      ['inactive', ['2026-11-20']],
+      ['inactive', [...Array(204).fill('2026-10-01'), '2026-11-20']],
       ['no-sessions', []],
     ]);
     const exerciseHistory = [
       ...Array.from({ length: 1_020 }, (_, index) => exercise(`old-${index}`, '2026-10-01', '2026-11-30T18:00:00.000Z')),
       exercise('latest-exercise', '2026-11-29', '2026-11-29T16:00:00.000Z', 'Press de la última sesión'),
+    ];
+    const inactiveHistory = [
+      ...Array.from({ length: 204 }, (_, index) => exercise(`inactive-old-${index}`, '2026-10-01', '2026-11-29T18:00:00.000Z')),
+      exercise('inactive-latest', '2026-11-20', '2026-11-20T16:00:00.000Z'),
     ];
     const names = new Map([
       ['active', 'Atleta actualizado'], ['empty-details', 'Atleta sin ejercicios en su sesión'],
@@ -58,8 +62,9 @@ describe('TrainerAlertsHub', () => {
         expect(searchParams.get('order')).toBe('sesiones_historial(fecha).desc,created_at.desc.nullslast,id.desc');
         const limit = Number(searchParams.get('limit'));
         expect(limit).toBe(200);
-        if (searchParams.get('sesiones_historial.cliente_id') !== 'eq.active') return Response.json([]);
-        const recent = [...exerciseHistory].sort((a, b) =>
+        const athlete = searchParams.get('sesiones_historial.cliente_id');
+        const history = athlete === 'eq.active' ? exerciseHistory : athlete === 'eq.inactive' ? inactiveHistory : [];
+        const recent = [...history].sort((a, b) =>
           b.sesiones_historial.fecha.localeCompare(a.sesiones_historial.fecha) || b.created_at.localeCompare(a.created_at),
         );
         return Response.json(recent.slice(0, Math.min(limit, 1_000)));
@@ -83,7 +88,7 @@ describe('TrainerAlertsHub', () => {
     expect(screen.queryByText('Atleta actualizado')).toBeNull();
     expect(screen.queryByText('Atleta sin ejercicios en su sesión')).toBeNull();
     expect(screen.getByText('Atleta nuevo')).toBeTruthy();
-    const inactiveSummary = screen.getByText(/1 sesión · Hace 10d · Última sesión/);
+    const inactiveSummary = screen.getByText(/205 sesiones · Hace 10d · Última sesión/);
     expect(inactiveSummary.querySelector('time')?.dateTime).toBe('2026-11-20');
   });
 });

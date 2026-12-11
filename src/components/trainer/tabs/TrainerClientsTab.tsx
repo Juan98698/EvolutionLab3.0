@@ -11,7 +11,8 @@ interface TrainerClientsTabProps {
   handleVigenciaLocalChange: (id: string, value: string) => void;
   handleVigenciaSave: (id: string, value: number) => void;
   clientesRachas: Record<string, { actual: number; maxima: number }>;
-  clientesLogros: Record<string, { titulo: string; icono: string; tipo: string }[]>;
+  clientesLogros: Record<string, number>;
+  loadingIndicators: boolean;
   navigate: (path: string) => void;
   handleOpenRegisterSessionModal: (atleta: Profile) => void;
   handleOpenEvolutionModal: (atleta: Profile) => void;
@@ -60,7 +61,10 @@ const TrainerClientsTab: React.FC<TrainerClientsTabProps> = (props) => {
         <details className="studio-details"><summary>Seguimiento y herramientas</summary>
           <div className="studio-client-details"><span>Inicio: {athlete.fecha_inicio ? athlete.fecha_inicio.split('-').reverse().join('/') : 'Sin fecha'}</span>
             <label>Vigencia (días)<input type="number" min="1" max="9999" aria-label={`Vigencia de ${athlete.nombre}`} disabled={props.updatingVigenciaId === athlete.id} value={athlete.vigencia_dias ?? ''} onChange={e => props.handleVigenciaLocalChange(athlete.id, e.target.value)} onBlur={e => { const value = Number(e.target.value); if (value >= 1 && value <= 9999) props.handleVigenciaSave(athlete.id, value); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
-            <span>Racha: {props.clientesRachas[athlete.id]?.actual || 0} días</span><span>Logros: {props.clientesLogros[athlete.id]?.length || 0}</span>
+            {props.loadingIndicators ? <span>Cargando racha y logros…</span> : <>
+              <span>Racha: {props.clientesRachas[athlete.id]?.actual ?? 0} días</span>
+              <span>Logros: {props.clientesLogros[athlete.id] ?? 0}</span>
+            </>}
           </div><div className="studio-client-actions">
             <button className="btn" onClick={() => props.handleOpenRegisterSessionModal(athlete)}>Registrar sesión</button>
             <button className="btn" onClick={() => props.handleOpenEvolutionModal(athlete)}>Evolución / PDF</button>
