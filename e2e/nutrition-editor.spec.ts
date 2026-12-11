@@ -121,7 +121,7 @@ test('El entrenador dispone de espacio para agregar alimentos y puede elegir su 
   const filter = selector.getByTitle('Filtrar por categoría o grupo de alimentos');
   await expect(filter).toHaveValue('Mis Alimentos');
   await filter.selectOption('Lácteos y Quesos');
-  await expect(selector.getByRole('button', { name: /Yogur casero QA/ })).toBeVisible();
+  await expect(selector.getByRole('button', { name: /^Yogur casero QA/, pressed: true })).toBeVisible();
   await selector.getByRole('button', { name: /Agregar a/i }).click();
   await expect(planner.locator('.nutrition-editor-body').getByText('Yogur casero QA', { exact: true })).toBeVisible();
 });
