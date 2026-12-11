@@ -102,7 +102,7 @@ test('Mide el primer fotograma tras cada toque del modo inmersivo sin red', asyn
   console.log('Workout touch metrics:', JSON.stringify(report));
 });
 
-test('La PWA reabre una superserie desde el descanso y la serie guardados sin red', async ({ page, context }) => {
+async function loadWorkoutDashboard(page: Page) {
   await page.addInitScript(({ press, row }) => {
     localStorage.setItem('pwa_push_prompt_dismissed_test-client-id', 'true');
     localStorage.setItem('e2e:superset-plan', JSON.stringify({
@@ -120,11 +120,15 @@ test('La PWA reabre una superserie desde el descanso y la serie guardados sin re
 
   await page.goto('/dashboard?preview=coached');
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toMatch(/\/sw\.js$/);
+}
+
+async function startWorkout(page: Page) {
   await page.getByRole('button', { name: 'Entrenar ahora', exact: true }).click();
   await page.getByRole('button', { name: 'Empezar Fuerza' }).click();
   await expect(page.getByRole('heading', { name: press, exact: true })).toBeVisible();
+}
 
-  await context.setOffline(true);
+async function completeFirstRound(page: Page) {
   await page.getByRole('textbox', { name: 'Peso serie 1', exact: true }).fill('82.5');
   await page.getByRole('textbox', { name: 'Reps serie 1', exact: true }).fill('8');
   await page.getByRole('button', { name: 'Marcar serie 1 como completada', exact: true }).click();
@@ -133,6 +137,29 @@ test('La PWA reabre una superserie desde el descanso y la serie guardados sin re
   await expect(page.getByText(/Descanso de ronda/)).toBeVisible();
   const rest = (await storedWorkout(page))?.rest;
   expect(rest).toMatchObject({ type: 'round', seconds: 90 });
+  return rest;
+}
+
+async function cachedPaths(page: Page, prefix: string) {
+  return page.evaluate(async (prefix) => {
+    const names = (await caches.keys()).filter(name => name.startsWith(prefix));
+    const entries = await Promise.all(names.map(async name => (await caches.open(name)).keys()));
+    return entries.flat().map(request => new URL(request.url).pathname);
+  }, prefix);
+}
+
+test('La PWA instala lo necesario para iniciar y reabrir una superserie sin red', async ({ page, context }) => {
+  await loadWorkoutDashboard(page);
+  const precached = await cachedPaths(page, 'workbox-precache');
+  expect(precached.some(path => /\/ActiveSession-.*\.js$/.test(path))).toBe(true);
+  expect(precached.filter(path => /\/(?:NutritionPlannerModal|foodCatalog|PlanPlanner|AdminDashboard|foodBarcodeCamera|foodLabelOcr|jspdf)[.-]/.test(path))).toEqual([]);
+
+  await context.setOffline(true);
+  await startWorkout(page);
+  await page.getByRole('button', { name: 'Súper Serie Activa' }).click();
+  await expect(page.getByRole('dialog', { name: 'Entrenar en Súper Serie' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cerrar configuración de superseries' }).click();
+  const rest = await completeFirstRound(page);
 
   // Simulate the auth session being unavailable on cold start, with the workout intact.
   await page.evaluate(() => localStorage.removeItem('pwa_user_profile'));
@@ -155,6 +182,45 @@ test('La PWA reabre una superserie desde el descanso y la serie guardados sin re
   expect((await storedWorkout(reopened))?.rest).toEqual(rest);
   await reopened.getByRole('button', { name: 'Marcar serie 2 como completada', exact: true }).click();
   await expect(reopened.getByRole('heading', { name: row, exact: true })).toBeVisible();
+});
+
+test('La PWA se actualiza al salir del entrenamiento y conserva el borrador para continuar sin red', async ({ page, context, request }) => {
+  const deployment = (tab: Page) => tab.locator('meta[name="evolution-deployment"]');
+  await loadWorkoutDashboard(page);
+  await expect(deployment(page)).toHaveAttribute('content', 'e2e-release-one');
+  await startWorkout(page);
+  await context.setOffline(true);
+  const rest = await completeFirstRound(page);
+
+  try {
+    await page.evaluate(() => navigator.serviceWorker.addEventListener('controllerchange', () => {
+      sessionStorage.setItem('e2e:worker-updated', '1');
+    }, { once: true }));
+    expect((await request.post('/api/e2e-release')).status()).toBe(204);
+    await context.setOffline(false);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('e2e:worker-updated'))).toBe('1');
+    await expect(deployment(page)).toHaveAttribute('content', 'e2e-release-one');
+    await expect(page.getByText(/Descanso de ronda/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Salir de la sesión' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Salir', exact: true }).click();
+    await expect(deployment(page)).toHaveAttribute('content', 'e2e-release-two');
+    await context.setOffline(true);
+    await page.close();
+
+    const reopened = await context.newPage();
+    expect((await reopened.goto('/'))?.fromServiceWorker()).toBe(true);
+    await expect(deployment(reopened)).toHaveAttribute('content', 'e2e-release-two');
+    await reopened.getByRole('link', { name: 'Continuar entrenamiento', exact: true }).click();
+    await expect(reopened.getByRole('heading', { name: press, exact: true })).toBeVisible();
+    await expect(reopened.getByRole('group', { name: 'Serie 2', exact: true })).toHaveAttribute('data-next-set', 'true');
+    await expect(reopened.getByRole('textbox', { name: 'Peso serie 1', exact: true })).toHaveValue('82.5');
+    await expect(reopened.getByRole('textbox', { name: 'Reps serie 1', exact: true })).toHaveValue('8');
+    await expect(reopened.getByText(/Descanso de ronda/)).toBeVisible();
+    expect((await storedWorkout(reopened))?.rest).toEqual(rest);
+  } finally {
+    await request.delete('/api/e2e-release');
+  }
 });
 
 test('Una dieta pendiente reabre sin red y conserva los cambios de dos dispositivos', async ({ browser, context, page }) => {
@@ -192,6 +258,7 @@ test('Una dieta pendiente reabre sin red y conserva los cambios de dos dispositi
   const save = (device: typeof page) => diet(device).getByRole('button', { name: /guardar plan/i }).click();
   const open = async (device: typeof page) => {
     await device.goto(origin + '/trainer?preview=trainer');
+    await expect.poll(() => device.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(origin + '/sw.js');
     const athlete = device.getByRole('article', { name: 'Atleta Valeria R.' });
     await athlete.getByText('Seguimiento y herramientas').click();
     await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
@@ -204,7 +271,8 @@ test('Una dieta pendiente reabre sin red y conserva los cambios de dos dispositi
     await configure(secondary);
     const other = await secondary.newPage();
     await open(page);
-    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(origin + '/sw.js');
+    await expect.poll(async () => (await cachedPaths(page, 'on-demand-chunks-cache'))
+      .some(path => /\/NutritionPlannerModal-.*\.js$/.test(path))).toBe(true);
     await open(other);
 
     await context.setOffline(true);

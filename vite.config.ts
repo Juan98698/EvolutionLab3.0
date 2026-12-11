@@ -6,9 +6,11 @@ import { visualizer } from 'rollup-plugin-visualizer';
 import { fileURLToPath } from 'node:url';
 import { createReadStream, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 
 import foodSearch from './api/food-search';
-import type { Plugin } from 'vite';
+import type { Manifest, Plugin } from 'vite';
+import type { ManifestTransform } from 'workbox-build';
 import type { VercelResponse } from './api/_lib/types';
 import { FOOD_OCR_LANGUAGE_DIRECTORY } from './src/lib/foodOcrAssets';
 
@@ -55,6 +57,51 @@ function foodSearchDevPlugin(): Plugin {
   };
 }
 
+function offlinePrecache(): { plugin: Plugin; transform: ManifestTransform } {
+  let manifestPath: string;
+  return {
+    plugin: {
+      name: 'evolutionlab-offline-precache',
+      configResolved(config) {
+        manifestPath = resolve(config.root, config.build.outDir, '.vite/manifest.json');
+      },
+    },
+    transform(entries) {
+      const manifest: Manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+      const files = new Set(['index.html', 'boot-guard.js']);
+      const visited = new Set<string>();
+      const include = (key: string) => {
+        if (visited.has(key)) return;
+        visited.add(key);
+        const chunk = manifest[key];
+        if (!chunk) throw new Error(`Offline entry missing from Vite manifest: ${key}`);
+        files.add(chunk.file);
+        chunk.css?.forEach(file => files.add(file));
+        chunk.assets?.forEach(file => files.add(file));
+        chunk.imports?.forEach(include);
+      };
+      [
+        'index.html',
+        'src/components/auth/Login.tsx',
+        'src/components/dashboard/AthleteDashboard.tsx',
+        'src/components/dashboard/PreWorkoutPrompt.tsx',
+        'src/components/dashboard/SessionPreview.tsx',
+        'src/components/dashboard/ActiveSession.tsx',
+        'src/components/dashboard/WorkoutSupersetDialog.tsx',
+        'src/components/dashboard/SessionComplete.tsx',
+        // The trainer home links to locally saved diet drafts.
+        'src/components/trainer/TrainerDashboard.tsx',
+      ].forEach(include);
+
+      const filtered = entries.filter(entry => files.delete(entry.url));
+      if (files.size) throw new Error(`Required offline assets missing from Workbox: ${[...files].join(', ')}`);
+      return { manifest: filtered };
+    },
+  };
+}
+
+const precache = offlinePrecache();
+
 // https://vitejs.dev/config/
 export default defineConfig({
   resolve: {
@@ -87,6 +134,7 @@ export default defineConfig({
     },
     foodSearchDevPlugin(),
     foodOcrModelPlugin(),
+    precache.plugin,
     // Solo se activa con `ANALYZE=true npm run build` -- no corre en builds normales
     // ni en CI, y no afecta el bundle final (solo genera un reporte HTML aparte).
     process.env.ANALYZE && visualizer({
@@ -99,9 +147,6 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false,
-      // NO usar includeAssets — los iconos y fondo ya están cubiertos por globPatterns.
-      // Duplicarlos causa entradas precache duplicadas con revisiones conflictivas
-      // que corrompen la caché del SW en dispositivos móviles.
       manifest: {
         name: 'Evolution Lab',
         short_name: 'Evolution Lab',
@@ -135,17 +180,9 @@ export default defineConfig({
       workbox: {
         // Importar el script de push para que el SW maneje eventos push y notificationclick
         importScripts: ['sw-push.js'],
-        // Solo pre-cachear los bundles generados por Vite (JS, CSS, HTML).
-        // Los iconos y fondo se cargan bajo demanda, no necesitan precache.
-        globPatterns: ['**/*.{js,css,html,woff2}'],
-        // Excluir del precache los chunks pesados y de uso minoritario: jsPDF +
-        // html2canvas (~590KB, solo se usan al exportar un reporte PDF, función
-        // premium) y AdminDashboard (~39KB, solo lo usa el admin). Se siguen
-        // cacheando bajo demanda vía runtimeCaching más abajo, así que la
-        // experiencia offline no cambia — solo dejan de descargarse para TODOS
-        // los usuarios apenas instalan la PWA.
-        globIgnores: ['**/jspdf*.js', '**/html2canvas*.js', '**/AdminDashboard*.js', '**/nutritionPdf*.js',
-          '**/foodBarcodeCamera*.js', '**/foodLabelOcr*.js', '**/tesseract-core*.js', '**/worker.min*.js', 'stats.html'],
+        globPatterns: ['index.html', 'boot-guard.js', 'assets/**/*'],
+        globIgnores: ['**/tesseract-core*.js', '**/ocr/**'],
+        manifestTransforms: [precache.transform],
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
@@ -216,18 +253,16 @@ export default defineConfig({
             }
           },
           {
-            // Los chunks excluidos del precache (jsPDF, html2canvas, AdminDashboard)
-            // se cachean recién cuando alguien los usa de verdad, no en el install.
-            urlPattern: /\/(jspdf|html2canvas|AdminDashboard|nutritionPdf|NutritionReportPDF)[^/]*\.js$/i,
+            urlPattern: ({ sameOrigin, url }) => sameOrigin && /^\/assets\/[^/]+-[\w-]{8}\.(?:js|css|woff2)$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
               cacheName: 'on-demand-chunks-cache',
               expiration: {
-                maxEntries: 6,
+                maxEntries: 100,
                 maxAgeSeconds: 60 * 60 * 24 * 30 // 30 días
               },
               cacheableResponse: {
-                statuses: [0, 200]
+                statuses: [200]
               }
             }
           }
@@ -241,6 +276,7 @@ export default defineConfig({
     setupFiles: ['./src/test-setup.ts']
   },
   build: {
+    manifest: true,
     target: ['es2020', 'safari16'],
     rolldownOptions: {
       output: {
