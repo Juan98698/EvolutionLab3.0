@@ -41,14 +41,13 @@ describe('errorTracking', () => {
   it('envía un error temprano después de que la primera pantalla esté disponible', async () => {
     vi.resetModules();
     vi.useFakeTimers();
-    vi.stubEnv('VITE_SENTRY_DSN', 'https://example.test/1');
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const tracking = await import('../errorTracking');
       const { completeStartup } = await import('../startupPerformance');
       const sentry = await import('@sentry/react');
       const early = new Error('Early error');
-      tracking.initErrorTracking();
+      tracking.initErrorTracking('https://example.test/1');
       tracking.captureException(early, { label: 'Startup' });
       expect(sentry.init).not.toHaveBeenCalled();
 
@@ -59,7 +58,6 @@ describe('errorTracking', () => {
       expect(sentry.captureException).toHaveBeenCalledWith(early);
     } finally {
       consoleErrorSpy.mockRestore();
-      vi.unstubAllEnvs();
       vi.useRealTimers();
     }
   });

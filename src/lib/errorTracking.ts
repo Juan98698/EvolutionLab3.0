@@ -28,6 +28,7 @@ export interface ErrorContext {
 // ---------------------------------------------------------------------------
 
 let _initialized = false;
+let reportingEnabled = false;
 let sdk: SentrySdk | undefined;
 type TrackingUser = { id: string; email?: string; rol?: string };
 let trackingUser: TrackingUser | null = null;
@@ -156,11 +157,9 @@ function scheduleSentry(dsn: string) {
  *
  * Si VITE_SENTRY_DSN no está definida, opera silenciosamente en modo local.
  */
-export function initErrorTracking(): void {
+export function initErrorTracking(dsn: string | undefined = import.meta.env.VITE_SENTRY_DSN): void {
   if (_initialized) return;
   _initialized = true;
-
-  const dsn = (import.meta as any).env?.VITE_SENTRY_DSN as string | undefined;
 
   if (typeof window !== 'undefined') {
     (window as any).captureException = captureException;
@@ -183,6 +182,7 @@ export function initErrorTracking(): void {
   }
 
   if (dsn && typeof window !== 'undefined') {
+    reportingEnabled = true;
     scheduleSentry(dsn);
   } else {
     if ((import.meta as any).env?.DEV) {
@@ -202,17 +202,15 @@ export function captureException(error: Error, context?: ErrorContext): void {
   const prefix = context?.label ? `[ErrorTracking · ${context.label}]` : '[ErrorTracking]';
   console.error(prefix, error, context?.componentStack ?? '');
 
-  const dsn = (import.meta as any).env?.VITE_SENTRY_DSN as string | undefined;
   if (sdk) _captureSentry(sdk, error, context);
-  else if (dsn && _initialized) rememberEarlyError(error, context);
+  else if (reportingEnabled) rememberEarlyError(error, context);
 }
 
 /**
  * Enriquece el contexto global del usuario en Sentry.
  */
 export function setTrackingUser(user: TrackingUser | null): void {
-  const dsn = (import.meta as any).env?.VITE_SENTRY_DSN as string | undefined;
-  if (!dsn || !_initialized) return;
+  if (!reportingEnabled) return;
 
   trackingUser = user;
   if (sdk) applyTrackingUser(sdk);
