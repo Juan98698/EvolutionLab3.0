@@ -21,18 +21,24 @@ import { markStartup } from './lib/startupPerformance';
 // usuarios descargaban chart.js aunque nunca abrieran el historial ni las métricas.
 // El acceso Estudio se carga bajo demanda al visitar una ruta de autenticación.
 const Login            = lazyWithRetry(() => import('./components/auth/Login'));
-const loadAthleteDashboard = () => import('./components/dashboard/AthleteDashboard').then(module => {
-  markStartup('athlete-module');
-  return module;
-});
+const loadAthleteDashboard = () => {
+  markStartup('athlete-module-request');
+  return import('./components/dashboard/AthleteDashboard').then(module => {
+    markStartup('athlete-module');
+    return module;
+  });
+};
 const AthleteDashboard = lazyWithRetry(loadAthleteDashboard);
 const Historial        = lazyWithRetry(() => import('./components/dashboard/Historial'));
 const Analytics        = lazyWithRetry(() => import('./components/metrics/Analytics'));
 
-const loadTrainerDashboard = () => import('./components/trainer/TrainerDashboard').then(module => {
-  markStartup('trainer-module');
-  return module;
-});
+const loadTrainerDashboard = () => {
+  markStartup('trainer-module-request');
+  return import('./components/trainer/TrainerDashboard').then(module => {
+    markStartup('trainer-module');
+    return module;
+  });
+};
 const TrainerDashboard = lazyWithRetry(loadTrainerDashboard);
 const PlanPlanner = lazyWithRetry(() => import('./components/trainer/PlanPlanner'));
 const ConfigRules = lazyWithRetry(() => import('./components/trainer/ConfigRules'));

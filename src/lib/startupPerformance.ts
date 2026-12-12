@@ -23,6 +23,7 @@ export function completeStartup(screen: 'login' | 'athlete' | 'trainer') {
   if (screenReady) return;
   screenReady = true;
   markStartup(`${screen}-ready`);
+  window.dispatchEvent(new Event('evolution:startup:ready'));
   startBackground();
 }
 

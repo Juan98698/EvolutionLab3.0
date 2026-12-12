@@ -25,6 +25,168 @@
 
   if (window.performance && window.performance.mark) window.performance.mark('evolution:startup:html');
 
+  // Runs before React, including when an essential script never finishes.
+  function observeSlowStartup() {
+    var performance = window.performance;
+    var path = window.location.pathname;
+    if (!/^\/(?:dashboard\/?|trainer\/?)?$/.test(path) || document.hidden ||
+        !performance || !performance.getEntriesByType || !window.crypto || !window.crypto.randomUUID || !window.fetch) return;
+
+    var threshold = 8000;
+    var prefix = 'evolution:startup:';
+    var phases = ['html', 'main', 'session-resolved', 'session-timeout', 'profile-request', 'profile-settled',
+      'trainer-module-request', 'trainer-module', 'trainer-roster-request', 'trainer-roster-settled', 'trainer-ready',
+      'athlete-module-request', 'athlete-module', 'athlete-plan-request', 'athlete-plan-settled', 'athlete-ready',
+      'waiting-for-screen', 'monitoring', 'pwa-registration'];
+    var attempt;
+    var pending = [];
+    var observer;
+    var tasks = { count: 0, totalMs: 0, maxMs: 0 };
+    var watchedAssets = {
+      main: /^\/assets\/index-[\w-]+\.js$/,
+      react: /^\/assets\/vendor-react-[\w-]+\.js$/,
+      supabase: /^\/assets\/vendor-supabase-[\w-]+\.js$/,
+      panel: /^\/assets\/(?:Trainer|Athlete)Dashboard-[\w-]+\.js$/,
+      monitoring: /^\/assets\/sentrySdk-[\w-]+\.js$/,
+      worker: /^\/sw\.js$/
+    };
+
+    function panel() {
+      var current = window.location.pathname.replace(/\/$/, '');
+      if (current === '/trainer') return 'trainer';
+      if (current === '/dashboard') return 'athlete';
+      if (current) return;
+      try {
+        var profile = JSON.parse(localStorage.getItem('pwa_user_profile'));
+        if (profile && profile.onboarding_completado !== false) {
+          if (profile.rol === 'entrenador') return 'trainer';
+          if (profile.rol === 'cliente') return 'athlete';
+        }
+      } catch (e) {}
+    }
+
+    function recordTasks(entries) {
+      entries.forEach(function (entry) {
+        tasks.count++;
+        tasks.totalMs += entry.duration;
+        tasks.maxMs = Math.max(tasks.maxMs, entry.duration);
+      });
+    }
+
+    if (window.PerformanceObserver && (window.PerformanceObserver.supportedEntryTypes || []).includes('longtask')) {
+      try {
+        observer = new window.PerformanceObserver(function (list) { recordTasks(list.getEntries()); });
+        observer.observe({ type: 'longtask', buffered: true });
+      } catch (e) { observer = null; }
+    }
+
+    function timing(entry) {
+      return {
+        startMs: Math.round(entry.startTime),
+        requestMs: Math.round(entry.requestStart || 0),
+        firstByteMs: Math.round(entry.responseStart || 0),
+        endMs: Math.round(entry.responseEnd),
+        workerMs: Math.round(entry.workerStart || 0),
+        encodedBytes: entry.encodedBodySize || 0
+      };
+    }
+
+    function send(payload) {
+      window.fetch('/api/startup-diagnostics', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'omit',
+        referrerPolicy: 'origin',
+        priority: 'low',
+        keepalive: true
+      }).then(function (response) {
+        if (response.status === 429 || response.status >= 500) enqueue(payload);
+      }).catch(function () { enqueue(payload); });
+    }
+
+    function enqueue(payload) {
+      pending.push(payload);
+      window.addEventListener('online', flush, { once: true });
+    }
+
+    function flush() {
+      pending.splice(0).forEach(send);
+    }
+
+    function report(outcome, screen, elapsed) {
+      var deployment = document.querySelector('meta[name="evolution-deployment"]');
+      if (!deployment || !deployment.content || !screen) return;
+      attempt = attempt || window.crypto.randomUUID();
+      var marks = {};
+      performance.getEntriesByType('mark').forEach(function (entry) {
+        var phase = entry.name.slice(prefix.length);
+        if (entry.name.startsWith(prefix) && phases.includes(phase)) marks[phase] = Math.round(entry.startTime);
+      });
+      var assets = {};
+      var navigation = performance.getEntriesByType('navigation')[0];
+      if (navigation) assets.document = timing(navigation);
+      performance.getEntriesByType('resource').forEach(function (entry) {
+        var url = new URL(entry.name);
+        if (url.origin !== location.origin) return;
+        Object.keys(watchedAssets).forEach(function (name) {
+          if (watchedAssets[name].test(url.pathname)) assets[name] = timing(entry);
+        });
+      });
+      if (observer) recordTasks(observer.takeRecords());
+      var payload = {
+        attempt: attempt,
+        deployment: deployment.content,
+        panel: screen,
+        outcome: outcome,
+        elapsedMs: Math.ceil(elapsed),
+        mobile: navigator.userAgentData ? navigator.userAgentData.mobile : /Android|iPhone|iPad|iPod|Mobile/.test(navigator.userAgent),
+        standalone: window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
+        connection: (navigator.connection || {}).effectiveType || null,
+        online: navigator.onLine,
+        phases: marks,
+        assets: assets,
+        longTasks: observer ? { count: tasks.count, totalMs: Math.round(tasks.totalMs), maxMs: Math.round(tasks.maxMs) } : null
+      };
+      if (navigator.onLine) send(payload);
+      else enqueue(payload);
+    }
+
+    function stop() {
+      window.clearTimeout(timeout);
+      window.removeEventListener('evolution:startup:ready', onReady);
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (observer) observer.disconnect();
+    }
+
+    function onReady() {
+      var screen = panel();
+      var mark = performance.getEntriesByName(prefix + screen + '-ready', 'mark')[0];
+      if (mark && mark.startTime > threshold && !document.hidden) report('ready', screen, mark.startTime);
+      stop();
+    }
+
+    function onHide() {
+      var elapsed = performance.now();
+      if (!attempt && elapsed > threshold) report('pending', panel(), elapsed);
+      stop();
+    }
+
+    function onVisibility() {
+      if (document.hidden) onHide();
+    }
+
+    window.addEventListener('evolution:startup:ready', onReady);
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onVisibility);
+    var timeout = window.setTimeout(function () {
+      if (!document.hidden) report('pending', panel(), Math.max(threshold + 1, performance.now()));
+    }, Math.max(0, threshold + 1 - performance.now()));
+  }
+
+  observeSlowStartup();
+
   // Dar margen al arranque y a la comprobación inicial de la sesión.
   var BLANK_AFTER_MS = 15000;
   var CHECK_EVERY_MS = 1000;
