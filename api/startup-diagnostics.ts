@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from './_lib/types';
 
 const phases = [
@@ -70,7 +71,47 @@ function parseReport(value: unknown) {
   };
 }
 
-export default function handler(req: VercelRequest, res: VercelResponse) {
+async function storeInSentry(report: NonNullable<ReturnType<typeof parseReport>>) {
+  const config = process.env.VITE_SENTRY_DSN;
+  if (!config) return;
+  try {
+    const dsn = new URL(config);
+    const path = dsn.pathname.match(/^(.*)\/([0-9]+)$/);
+    if (dsn.protocol !== 'https:' || !dsn.username || !path) return;
+
+    // The same browser attempt and outcome get the same event ID on retry.
+    const eventId = createHash('sha256').update(report.attempt + ':' + report.outcome).digest('hex').slice(0, 32);
+    const payload = {
+      event_id: eventId,
+      timestamp: Date.now() / 1000,
+      platform: 'javascript',
+      environment: process.env.VERCEL_ENV ?? 'production',
+      level: 'warning',
+      message: 'slow_dashboard_startup',
+      release: report.deployment,
+      fingerprint: ['slow-dashboard-startup', report.panel],
+      tags: { panel: report.panel, outcome: report.outcome, mobile: String(report.mobile) },
+      extra: { startup: report },
+    };
+    const body = [{ dsn: config, event_id: eventId }, { type: 'event' }, payload]
+      .map(part => JSON.stringify(part)).join('\n') + '\n';
+    const endpoint = new URL(`${path[1]}/api/${path[2]}/envelope/`, dsn.origin);
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      body,
+      headers: { 'Content-Type': 'application/x-sentry-envelope' },
+      signal: AbortSignal.timeout(2500),
+      redirect: 'error',
+    });
+    console.info(JSON.stringify({ event: 'startup_sentry_delivery', attempt: report.attempt, outcome: report.outcome,
+      eventId, status: response.status }));
+  } catch {
+    console.info(JSON.stringify({ event: 'startup_sentry_delivery', attempt: report.attempt, outcome: report.outcome,
+      status: 'unavailable' }));
+  }
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -87,5 +128,6 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
   if (!report) return res.status(400).end();
 
   console.info(JSON.stringify(report));
+  await storeInSentry(report);
   return res.status(204).end();
 }
