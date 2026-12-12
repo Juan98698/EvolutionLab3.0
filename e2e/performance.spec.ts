@@ -193,6 +193,38 @@ test.describe('Flujos autenticados del entrenador', () => {
       expect(trace.phases['trainer-ready']).toBeGreaterThan(trace.phases['session-resolved']);
       await recordFlow(page, testInfo, 'mi-equipo', 0, 12000, { teamIndicatorsLatencyMs, trace });
     });
+
+    authenticated('Mi equipo solicita los atletas antes de montar el panel y reutiliza la lista', async ({ page }) => {
+      let releaseDashboard!: () => void;
+      const dashboardHold = new Promise<void>(resolve => { releaseDashboard = resolve; });
+      await page.route('**/assets/TrainerDashboard-*.js', async route => {
+        await dashboardHold;
+        await route.fallback();
+      });
+      const isRoster = (href: string) => {
+        const url = new URL(href);
+        return url.pathname === '/rest/v1/profiles' && url.searchParams.has('entrenador_id');
+      };
+      let requests = 0;
+      page.on('request', request => { if (request.method() === 'GET' && isRoster(request.url())) requests++; });
+
+      try {
+        await Promise.all([
+          page.waitForResponse(response => response.ok() && response.request().method() === 'GET' && isRoster(response.url())),
+          page.goto('/', { waitUntil: 'commit' }),
+        ]);
+        const phases = await page.evaluate(() => performance.getEntriesByType('mark').map(mark => mark.name));
+        expect(phases).toContain('evolution:startup:profile-settled');
+        expect(phases).not.toContain('evolution:startup:trainer-module');
+      } finally {
+        releaseDashboard();
+      }
+
+      const team = page.getByRole('region', { name: 'Tus atletas', exact: true });
+      const athlete = team.getByRole('article', { name: `Atleta ${performanceAthlete.nombre}`, exact: true });
+      await athlete.getByRole('button', { name: 'Planificar', exact: true }).click({ trial: true });
+      expect(requests).toBe(1);
+    });
   });
 
   authenticated('Abrir una rutina guardada carga sus días y ejercicios', async ({ page }, testInfo) => {

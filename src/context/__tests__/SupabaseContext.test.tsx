@@ -3,6 +3,12 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent, cleanup } from '@testing-library/react';
 import { SupabaseProvider, useSupabase } from '../SupabaseContext';
+import { clearTrainerRosterPreload, preloadTrainerRoster } from '../../lib/trainerRosterQuery';
+
+vi.mock('../../lib/trainerRosterQuery', () => ({
+  clearTrainerRosterPreload: vi.fn(),
+  preloadTrainerRoster: vi.fn(),
+}));
 
 // Mock Supabase Client and Auth listeners
 let authCallback: any = null;
@@ -116,6 +122,8 @@ const TestConsumer = () => {
 describe('SupabaseContext Provider', () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.mocked(preloadTrainerRoster).mockClear();
+    vi.mocked(clearTrainerRosterPreload).mockClear();
     mockSubscription.unsubscribe.mockClear();
     mockProfileResponse = {
       data: { id: 'test-user-id', rol: 'cliente', suscripcion_plan: 'free', entrenador_id: null },
@@ -171,6 +179,28 @@ describe('SupabaseContext Provider', () => {
     expect(screen.getByTestId('profile-role').textContent).toBe('cliente');
     expect(screen.getByTestId('is-solo').textContent).toBe('yes');
     expect(screen.getByTestId('needs-role-selection').textContent).toBe('no');
+    expect(preloadTrainerRoster).not.toHaveBeenCalled();
+  });
+
+  it('precarga Mi equipo una vez, después de confirmar el perfil del entrenador', async () => {
+    const coach = { id: 'coach', rol: 'entrenador', onboarding_completado: true };
+    const session = { user: { id: coach.id } };
+    localStorage.setItem('pwa_user_profile', JSON.stringify(coach));
+    let confirmProfile!: () => void;
+    mockProfileResponse = new Promise(resolve => {
+      confirmProfile = () => resolve({ data: coach, error: null });
+    });
+    render(<SupabaseProvider><TestConsumer /></SupabaseProvider>);
+    await act(async () => { await authCallback('INITIAL_SESSION', session); });
+    expect(preloadTrainerRoster).not.toHaveBeenCalled();
+
+    await act(async () => { confirmProfile(); });
+    expect(preloadTrainerRoster).toHaveBeenCalledExactlyOnceWith(coach.id);
+    await act(async () => { await authCallback('TOKEN_REFRESHED', session); });
+    expect(preloadTrainerRoster).toHaveBeenCalledTimes(1);
+    vi.mocked(clearTrainerRosterPreload).mockClear();
+    await act(async () => { await authCallback('SIGNED_OUT', null); });
+    expect(clearTrainerRosterPreload).toHaveBeenCalledOnce();
   });
 
   it('should flag needsRoleSelection = yes for new Google OAuth user with onboarding_completado = false', async () => {

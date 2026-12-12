@@ -7,6 +7,7 @@ import { Profile } from '../types/database.types';
 import { clearPasswordRecovery } from '../lib/passwordRecovery';
 import { rememberWorkoutOwner } from '../lib/workoutDraft';
 import { markStartup } from '../lib/startupPerformance';
+import { clearTrainerRosterPreload, preloadTrainerRoster } from '../lib/trainerRosterQuery';
 
 interface SupabaseContextType {
   user: User | null;
@@ -45,9 +46,12 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // Ref para evitar doble inicialización de la sesión por la carrera entre initSession y onAuthStateChange
   const initDone = useRef(false);
   const activeUserRef = useRef<string | null>(null);
+  const confirmedInitialProfile = useRef(false);
 
   const bindAccount = (id: string | null) => {
     if (activeUserRef.current !== id) {
+      confirmedInitialProfile.current = false;
+      clearTrainerRosterPreload();
       setProfile(null);
       setNeedsRoleSelection(false);
       // Unscoped legacy plan data must not cross an account boundary.
@@ -90,6 +94,7 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const fetchProfile = async (userId: string, _currentUser?: User | null): Promise<Profile | null> => {
     markStartup('profile-request');
+    let preloadRoster = false;
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -102,6 +107,11 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (activeUserRef.current !== userId) return null;
       if (data) {
         const profileData = data as Profile;
+        const path = window.location.pathname;
+        preloadRoster = !confirmedInitialProfile.current && profileData.id === userId &&
+          profileData.rol === 'entrenador' && profileData.onboarding_completado !== false &&
+          navigator.onLine && (path === '/' || path === '/trainer' || path === '/trainer/');
+        confirmedInitialProfile.current = true;
         setProfile(profileData);
         localStorage.setItem('pwa_user_profile', JSON.stringify(data));
 
@@ -133,6 +143,7 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return null;
     } finally {
       markStartup('profile-settled');
+      if (preloadRoster) preloadTrainerRoster(userId);
     }
   };
 

@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { Profile } from '../../types/database.types';
 import { markStartup } from '../../lib/startupPerformance';
+import { loadTrainerRoster } from '../../lib/trainerRosterQuery';
 
 const FETCH_THROTTLE_MS = 5 * 60 * 1000;
 
@@ -80,14 +81,9 @@ export const useTrainerClients = (
     }
 
     try {
-      markStartup('trainer-roster-request');
-      const { data, error } = await supabase.from('profiles').select('*')
-        .eq('rol', 'cliente').eq('entrenador_id', trainerId)
-        .order('nombre', { ascending: true }).abortSignal(signal);
+      const athletes = await loadTrainerRoster(trainerId, signal, forceRefresh);
       if (signal.aborted) return;
-      if (error) throw error;
 
-      const athletes = data ?? [];
       setClientes(athletes);
       setLoadingIndicators(athletes.length > 0);
       setIndicatorTeam({ trainerId, athleteIds: athletes.map(({ id }) => id) });
