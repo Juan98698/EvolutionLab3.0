@@ -283,7 +283,6 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'vendor-supabase', test: /node_modules[\\/]@supabase[\\/]/ },
-            { name: 'vendor-sentry', test: /node_modules[\\/]@sentry[\\/]/ },
             { name: 'vendor-react', test: /node_modules[\\/](?:react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
           ],
         },

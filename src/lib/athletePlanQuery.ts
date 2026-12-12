@@ -1,8 +1,14 @@
 import { supabase } from './supabaseClient';
+import { markStartup } from './startupPerformance';
 
 async function queryActivePlan(ownerId: string) {
-  return supabase.from('planes').select('*').eq('cliente_id', ownerId).eq('activo', true)
-    .order('created_at', { ascending: false }).limit(1);
+  markStartup('athlete-plan-request');
+  try {
+    return await supabase.from('planes').select('*').eq('cliente_id', ownerId).eq('activo', true)
+      .order('created_at', { ascending: false }).limit(1);
+  } finally {
+    markStartup('athlete-plan-settled');
+  }
 }
 
 let startupPlan: { ownerId: string; expiresAt: number; request: ReturnType<typeof queryActivePlan> } | undefined;

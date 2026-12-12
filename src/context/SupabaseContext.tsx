@@ -6,6 +6,7 @@ import { bindPlanSnapshot } from '../lib/planCache';
 import { Profile } from '../types/database.types';
 import { clearPasswordRecovery } from '../lib/passwordRecovery';
 import { rememberWorkoutOwner } from '../lib/workoutDraft';
+import { markStartup } from '../lib/startupPerformance';
 
 interface SupabaseContextType {
   user: User | null;
@@ -88,7 +89,7 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const fetchProfile = async (userId: string, _currentUser?: User | null): Promise<Profile | null> => {
-
+    markStartup('profile-request');
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -130,6 +131,8 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       } catch {}
       return null;
+    } finally {
+      markStartup('profile-settled');
     }
   };
 
@@ -231,22 +234,23 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // Timeout de seguridad: si la inicialización tarda más de 6 segundos, forzar fin del loading
     // Esto previene el spinner infinito en caso de red lenta o token expirado
     const safetyTimeout = setTimeout(() => {
-      if (loading) {
-        console.warn('⚠️ Timeout de inicialización alcanzado (6s). Finalizando carga...');
-        setLoading(false);
-      }
+      markStartup('session-timeout');
+      console.warn('⚠️ Timeout de inicialización alcanzado (6s). Finalizando carga...');
+      setLoading(false);
     }, 6000);
 
     // Suscribirse a cambios en el estado de autenticación PRIMERO
     // Supabase emite un evento INITIAL_SESSION inmediatamente al suscribirse
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
+        clearTimeout(safetyTimeout);
         console.log(`Supabase Auth Evento: ${event}`);
 
         if (event === 'INITIAL_SESSION') {
           // Este es el primer evento - equivale a lo que antes hacía initSession()
           if (initDone.current) return; // Protección contra doble ejecución
           initDone.current = true;
+          markStartup('session-resolved');
 
           if (session) {
             bindAccount(session.user.id);
@@ -292,7 +296,6 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       clearTimeout(safetyTimeout);
       subscription.unsubscribe();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const isAuthenticated = !!user;

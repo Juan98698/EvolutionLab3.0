@@ -150,6 +150,9 @@ async function cachedPaths(page: Page, prefix: string) {
 
 test('La PWA instala lo necesario para iniciar y reabrir una superserie sin red', async ({ page, context }) => {
   await loadWorkoutDashboard(page);
+  const startup = await page.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').map(entry => [entry.name, entry.startTime])));
+  expect(startup['evolution:startup:athlete-ready']).toBeGreaterThan(0);
+  expect(startup['evolution:startup:pwa-registration']).toBeGreaterThanOrEqual(startup['evolution:startup:athlete-ready']);
   const precached = await cachedPaths(page, 'workbox-precache');
   expect(precached.some(path => /\/ActiveSession-.*\.js$/.test(path))).toBe(true);
   expect(precached.filter(path => /\/(?:NutritionPlannerModal|foodCatalog|PlanPlanner|AdminDashboard|foodBarcodeCamera|foodLabelOcr|jspdf)[.-]/.test(path))).toEqual([]);

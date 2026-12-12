@@ -41,6 +41,7 @@ import { loadBrandFonts } from '../../lib/dynamicFonts';
 import BottomTabBar, { MobileTab } from '../common/BottomTabBar';
 import { AthleteNutritionSection } from './AthleteNutritionSection';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
+import { completeStartup } from '../../lib/startupPerformance';
 
 const AddSesion = lazyWithRetry(() => import('./AddSesion'));
 const PreWorkoutPrompt = lazyWithRetry(() => import('./PreWorkoutPrompt'));
@@ -117,6 +118,22 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
   const { plan, setPlan, loadingPlan, planCreatorId } = useAthletePlan(user?.id, isSoloClient, {
     showToast: (message, type) => showToast(message, type), refreshProfile, onUpdates: () => setShowUpdateModal(true),
   });
+  useEffect(() => {
+    if (plan || !loadingPlan) completeStartup('athlete');
+  }, [plan, loadingPlan]);
+  const [workoutDetailsReady, setWorkoutDetailsReady] = useState(false);
+  const hasPlan = Boolean(plan);
+  useEffect(() => {
+    if (!hasPlan) return;
+    let timer: number | undefined;
+    const frame = window.requestAnimationFrame(() => {
+      timer = window.setTimeout(() => React.startTransition(() => setWorkoutDetailsReady(true)), 0);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [hasPlan]);
 
   const [trainerProfile, setTrainerProfile] = useState<{
     nombre: string;
@@ -1008,7 +1025,8 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
               onStartSession={() => navigate('/session/preview')}
               onScrollToDay={(idx) => {
                 setActiveTab(idx);
-                document.getElementById('workoutCardSection')?.scrollIntoView({ behavior: 'smooth' });
+                setWorkoutDetailsReady(true);
+                window.requestAnimationFrame(() => document.getElementById('workoutCardSection')?.scrollIntoView({ behavior: 'smooth' }));
               }}
             />
             <WeeklyActivity sessions={localSesiones} onViewHistory={() => navigate('/historial')} />
@@ -1112,7 +1130,7 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
         {/* WORKOUT CARD SECTION — inside HOY tab */}
          <div id="workoutCardSection" key={`tab-${activeTab}`} className="tab-content-enter" style={{ contentVisibility: 'auto' }}>
-          {trainingDays.length > 0 ? (
+          {trainingDays.length > 0 ? workoutDetailsReady && (
             <ErrorBoundary label="Entrenamiento de hoy">
               <WorkoutCard
                 day={trainingDays[activeTab] || trainingDays[0]}

@@ -81,7 +81,7 @@ jobs:
       - name: Compilar para medir rendimiento
         run: npm run build
 
-      - name: Rendimiento de acceso, equipo, rutina y búsqueda por código de barras en móvil
+      - name: Rendimiento de acceso, paneles, rutinas y escáner en móvil
         run: npm run test:performance
 
       - name: Conservar métricas de rendimiento

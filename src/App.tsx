@@ -14,18 +14,26 @@ import RoleSelectionModal from './components/auth/RoleSelectionModal';
 import { WorkoutResume } from './components/dashboard/WorkoutResume';
 import { readOfflineWorkout, readWorkoutDraft, watchWorkoutDraft } from './lib/workoutDraft';
 import { preloadAthletePlan } from './lib/athletePlanQuery';
+import { markStartup } from './lib/startupPerformance';
 // Lazy-loaded: AthleteDashboard, Historial y Analytics importan chart.js (~204 KB).
 // Al cargarlos bajo demanda se elimina ese peso del bundle principal (index.js),
 // que bajó de 1,042 KB → ~650 KB. Antes estaban estáticos por error — todos los
 // usuarios descargaban chart.js aunque nunca abrieran el historial ni las métricas.
 // El acceso Estudio se carga bajo demanda al visitar una ruta de autenticación.
 const Login            = lazyWithRetry(() => import('./components/auth/Login'));
-const loadAthleteDashboard = () => import('./components/dashboard/AthleteDashboard');
+const loadAthleteDashboard = () => import('./components/dashboard/AthleteDashboard').then(module => {
+  markStartup('athlete-module');
+  return module;
+});
 const AthleteDashboard = lazyWithRetry(loadAthleteDashboard);
 const Historial        = lazyWithRetry(() => import('./components/dashboard/Historial'));
 const Analytics        = lazyWithRetry(() => import('./components/metrics/Analytics'));
 
-const TrainerDashboard = lazyWithRetry(() => import('./components/trainer/TrainerDashboard'));
+const loadTrainerDashboard = () => import('./components/trainer/TrainerDashboard').then(module => {
+  markStartup('trainer-module');
+  return module;
+});
+const TrainerDashboard = lazyWithRetry(loadTrainerDashboard);
 const PlanPlanner = lazyWithRetry(() => import('./components/trainer/PlanPlanner'));
 const ConfigRules = lazyWithRetry(() => import('./components/trainer/ConfigRules'));
 const AdminDashboard = lazyWithRetry(() => import('./components/admin/AdminDashboard'));
@@ -154,13 +162,18 @@ export const App: React.FC = () => {
   const ownerId = user?.id;
 
   React.useEffect(() => {
-    if (!ownerId || !['/', '/dashboard'].includes(window.location.pathname)) return;
+    const path = window.location.pathname;
+    if (!ownerId || !['/', '/dashboard', '/trainer'].includes(path)) return;
     try {
       const previous = JSON.parse(localStorage.getItem('pwa_user_profile') ?? 'null');
-      if (previous?.id !== ownerId || previous.rol !== 'cliente' || previous.onboarding_completado === false) return;
+      if (previous?.id !== ownerId || previous.onboarding_completado === false) return;
       // The saved role is a preload hint. The existing route checks still control access.
-      void loadAthleteDashboard().catch(() => {});
-      if (navigator.onLine) preloadAthletePlan(ownerId);
+      if (previous.rol === 'cliente' && path !== '/trainer') {
+        void loadAthleteDashboard().catch(() => {});
+        if (navigator.onLine) preloadAthletePlan(ownerId);
+      } else if (previous.rol === 'entrenador' && path !== '/dashboard') {
+        void loadTrainerDashboard().catch(() => {});
+      }
     } catch { /* The regular route still loads if the local profile is unreadable. */ }
   }, [ownerId]);
 

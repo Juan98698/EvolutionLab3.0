@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AuthField } from './AuthField';
 import { useAuthFlow } from '../../hooks/auth/useAuthFlow';
 import { isRealEmailDomain } from '../../lib/validations';
@@ -6,6 +6,7 @@ import { isInAppBrowser } from '../../lib/inAppBrowser';
 import { BootSplash } from '../common/BootSplash';
 import { StudioWelcome } from './StudioWelcome';
 import { StudioBrand } from '../common/StudioBrand';
+import { completeStartup } from '../../lib/startupPerformance';
 
 export function StudioLogin() {
   const auth = useAuthFlow();
@@ -18,6 +19,9 @@ export function StudioLogin() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     formTitle.current?.focus({ preventScroll: true });
   }, [mode]);
+  useEffect(() => {
+    if (!auth.authLoading && !auth.isCheckingRecovery) completeStartup('login');
+  }, [auth.authLoading, auth.isCheckingRecovery]);
   if (auth.authLoading || auth.isCheckingRecovery) return <BootSplash />;
   const recovering = auth.isRecoveryMode || auth.isForgotMode || auth.isCodeMode;
   const title = auth.isRecoveryMode ? 'Elige una nueva contraseña' : auth.isCodeMode ? 'Verifica tu correo' : auth.isForgotMode ? 'Recupera tu acceso' : auth.isRegisterMode ? 'Empieza tu próximo capítulo' : 'Qué bueno verte.';

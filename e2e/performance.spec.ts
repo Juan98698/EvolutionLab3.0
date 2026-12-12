@@ -18,6 +18,37 @@ async function throttle(page: Page, context: BrowserContext) {
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 200_000, uploadThroughput: 100_000 });
 }
 
+async function observeStartup(page: Page) {
+  await page.addInitScript(() => {
+    const tasks: { startMs: number; durationMs: number }[] = [];
+    Object.assign(window, { __startupTasks: tasks });
+    if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+      new PerformanceObserver(list => {
+        for (const entry of list.getEntries()) {
+          if (tasks.length < 40) tasks.push({ startMs: Math.round(entry.startTime), durationMs: Math.round(entry.duration) });
+        }
+      }).observe({ type: 'longtask', buffered: true });
+    }
+  });
+}
+
+async function startupTrace(page: Page) {
+  return page.evaluate(() => {
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+    const prefix = 'evolution:startup:';
+    const phases = Object.fromEntries(performance.getEntriesByType('mark')
+      .filter(entry => entry.name.startsWith(prefix))
+      .map(entry => [entry.name.slice(prefix.length), Math.round(entry.startTime)]));
+    const scripts = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+      .filter(entry => /\/(?:index|vendor-react|vendor-supabase|vendor-sentry|sentrySdk|AthleteDashboard|TrainerDashboard)-[^/]+\.js$/.test(entry.name))
+      .map(entry => ({ file: new URL(entry.name).pathname.split('/').pop(), startMs: Math.round(entry.startTime), endMs: Math.round(entry.responseEnd) }));
+    return {
+      firstResponseMs: Math.round(navigation.responseStart), phases, scripts,
+      longTasks: (window as unknown as { __startupTasks: { startMs: number; durationMs: number }[] }).__startupTasks,
+    };
+  });
+}
+
 test('Portada de producción: Android, CPU ×4 y red limitada', async ({ page, context }, testInfo) => {
   // Use the real production build, no mocked identities or fixture bundle.
   await context.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
@@ -87,6 +118,7 @@ test('Mi entrenamiento deja abrir la sesión en la primera visita y al volver', 
   if (!baseURL) throw new Error('La prueba requiere la URL de la vista previa.');
   await prepareAuthenticatedPerformance(context, page, baseURL, false, 'cliente');
   await throttle(page, context);
+  await observeStartup(page);
 
   const startWorkout = page.getByRole('button', { name: /Entrenar ahora|Elegir entrenamiento/ });
   let planRequests = 0;
@@ -110,7 +142,9 @@ test('Mi entrenamiento deja abrir la sesión en la primera visita y al volver', 
       };
       return { readyMs: Math.round(performance.now()), sessionProfile: timing(profile), dashboard: timing(dashboard), plan: timing(plan) };
     }, performanceAthlete.id);
-    samples.push({ visit, ...sample });
+    const trace = await startupTrace(page);
+    samples.push({ visit, ...sample, trace });
+    expect(trace.phases['athlete-ready']).toBeGreaterThan(trace.phases['session-resolved']);
     expect(sample.dashboard?.startMs).toBeLessThan(sample.sessionProfile?.endMs ?? 0);
     expect(sample.plan?.startMs).toBeLessThan(sample.sessionProfile?.endMs ?? 0);
     await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('pwa_client_plan')))).toBe(true);
@@ -121,6 +155,24 @@ test('Mi entrenamiento deja abrir la sesión en la primera visita y al volver', 
   expect(planRequests).toBe(2);
   await saveMetrics(testInfo, 'entrenar-ahora', { athleteProfileLatencyMs, fixtureLatencyMs, samples });
   console.log('Athlete startup metrics:', JSON.stringify(samples));
+});
+
+test('Traza un arranque lento de Mi equipo mientras responde el perfil', async ({ page, context, baseURL }, testInfo) => {
+  if (!baseURL) throw new Error('La prueba requiere la URL de la vista previa.');
+  const profileDelayMs = 10_000;
+  await prepareAuthenticatedPerformance(context, page, baseURL, false, 'entrenador', profileDelayMs);
+  await throttle(page, context);
+  await observeStartup(page);
+  await page.goto('/', { waitUntil: 'commit' });
+  const plan = page.getByRole('article', { name: `Atleta ${performanceAthlete.nombre}`, exact: true })
+    .getByRole('button', { name: 'Planificar', exact: true });
+  await plan.click({ trial: true, timeout: 22000 });
+  const trace = await startupTrace(page);
+  await saveMetrics(testInfo, 'inicio-lento', { profileDelayMs, ...trace });
+  const phases = trace.phases;
+  expect(phases['trainer-module']).toBeLessThan(phases['waiting-for-screen']);
+  expect(phases['waiting-for-screen']).toBeLessThan(phases['profile-settled']);
+  expect(phases['trainer-ready']).toBeGreaterThanOrEqual(phases['trainer-roster-settled']);
 });
 
 test.describe('Flujos autenticados del entrenador', () => {
@@ -135,8 +187,11 @@ test.describe('Flujos autenticados del entrenador', () => {
     authenticated.use({ slowTeamIndicators: true });
 
     authenticated('Mi equipo muestra los atletas vinculados y permite planificar', async ({ page }, testInfo) => {
+      await observeStartup(page);
       await openTeam(page);
-      await recordFlow(page, testInfo, 'mi-equipo', 0, 12000, { teamIndicatorsLatencyMs });
+      const trace = await startupTrace(page);
+      expect(trace.phases['trainer-ready']).toBeGreaterThan(trace.phases['session-resolved']);
+      await recordFlow(page, testInfo, 'mi-equipo', 0, 12000, { teamIndicatorsLatencyMs, trace });
     });
   });
 

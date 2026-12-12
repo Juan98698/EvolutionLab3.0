@@ -76,7 +76,7 @@ async function fulfillFixture(route: Route, json: unknown, latencyMs = fixtureLa
   await route.fulfill({ json, headers: { 'access-control-allow-origin': '*', 'timing-allow-origin': '*' } });
 }
 
-export async function prepareAuthenticatedPerformance(context: BrowserContext, page: Page, baseURL: string, slowTeamIndicators = false, role: 'entrenador' | 'cliente' = 'entrenador') {
+export async function prepareAuthenticatedPerformance(context: BrowserContext, page: Page, baseURL: string, slowTeamIndicators = false, role: 'entrenador' | 'cliente' = 'entrenador', ownProfileLatencyMs = role === 'cliente' ? athleteProfileLatencyMs : fixtureLatencyMs) {
   const origin = new URL(baseURL).origin;
   const profile = role === 'cliente' ? performanceAthlete : trainer;
   await context.routeWebSocket('**/*', socket => socket.close());
@@ -102,8 +102,8 @@ export async function prepareAuthenticatedPerformance(context: BrowserContext, p
     } });
     const single = request.headers().accept?.includes('vnd.pgrst.object') ?? false;
     const isTeamIndicator = url.searchParams.get('cliente_id')?.startsWith('in.');
-    const isAthleteProfile = role === 'cliente' && url.pathname === '/rest/v1/profiles' && url.searchParams.get('id') === `eq.${profile.id}`;
-    const latencyMs = isAthleteProfile ? athleteProfileLatencyMs : slowTeamIndicators && isTeamIndicator ? teamIndicatorsLatencyMs : fixtureLatencyMs;
+    const isOwnProfile = url.pathname === '/rest/v1/profiles' && url.searchParams.get('id') === `eq.${profile.id}`;
+    const latencyMs = isOwnProfile ? ownProfileLatencyMs : slowTeamIndicators && isTeamIndicator ? teamIndicatorsLatencyMs : fixtureLatencyMs;
     return fulfillFixture(route, dataFor(url, single), latencyMs);
   });
 

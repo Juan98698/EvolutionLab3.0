@@ -18,6 +18,7 @@ import { useConfirm } from '../../context/ConfirmDialogContext';
 import TrainerClientsTab from './tabs/TrainerClientsTab';
 import { clearLegacyNutritionSession } from '../../lib/nutritionDraftStore';
 import { listNutritionWork, NUTRITION_WORK_EVENT } from '../../lib/nutritionOfflineStore';
+import { completeStartup } from '../../lib/startupPerformance';
 
 // Lazy Loaded Modals
 const RegisterClientModal = lazyWithRetry(() => import('./modals/RegisterClientModal'));
@@ -56,6 +57,9 @@ export const TrainerDashboard: React.FC = () => {
     clientes, setClientes, loading, searchQuery, setSearchQuery, filteredClientes: baseFilteredClientes,
     clientesLogros, clientesRachas, loadingIndicators, fetchClientes
   } = useTrainerClients(profile, showToast, setTrainerSubscription);
+  useEffect(() => {
+    if (!loading) completeStartup('trainer');
+  }, [loading]);
 
   const [activeSubTab, setActiveSubTab] = useState<'atletas' | 'auditoria'>(() =>
     new URLSearchParams(location.search).get('view') === 'auditoria' ? 'auditoria' : 'atletas',

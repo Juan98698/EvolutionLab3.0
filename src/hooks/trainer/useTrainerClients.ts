@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { Profile } from '../../types/database.types';
+import { markStartup } from '../../lib/startupPerformance';
 
 const FETCH_THROTTLE_MS = 5 * 60 * 1000;
 
@@ -79,6 +80,7 @@ export const useTrainerClients = (
     }
 
     try {
+      markStartup('trainer-roster-request');
       const { data, error } = await supabase.from('profiles').select('*')
         .eq('rol', 'cliente').eq('entrenador_id', trainerId)
         .order('nombre', { ascending: true }).abortSignal(signal);
@@ -95,7 +97,10 @@ export const useTrainerClients = (
       console.error('Error al cargar clientes:', error);
       showToastRef.current('No se pudo cargar la lista de atletas.', 'error');
     } finally {
-      if (!signal.aborted) setLoading(false);
+      if (!signal.aborted) {
+        markStartup('trainer-roster-settled');
+        setLoading(false);
+      }
     }
   }, [trainerId, setTrainerSubscription]);
 

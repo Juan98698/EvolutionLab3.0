@@ -7,6 +7,7 @@ import { inject } from '@vercel/analytics';
 import { initErrorTracking } from './lib/errorTracking.ts';
 import { registerPwaServiceWorker } from './lib/pwaRegistration.ts';
 import { reloadOnceForStaleChunk } from './lib/chunkRecovery.ts';
+import { afterStartup, markStartup } from './lib/startupPerformance.ts';
 import './index.css';
 import './styles/studio.css';
 import './styles/studio-components.css';
@@ -26,11 +27,14 @@ import './styles/studio-session.css';
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();
   if (!navigator.onLine) return;
+  const payload = (event as Event & { payload?: unknown }).payload;
+  if (/sentrySdk-[^/\s]+\.js/.test(String(payload))) return;
   console.warn('⚠️ Chunk desactualizado detectado, recargando automáticamente...', event);
   if (!reloadOnceForStaleChunk()) {
     console.warn('⚠️ Recarga por chunk desactualizado ya ejecutada recientemente. Evitando bucle infinito.');
   }
 });
+markStartup('main');
 
 // Síncronamente inicializar el tema de enfoque para evitar parpadeos visuales (cero-flicker)
 document.documentElement.setAttribute('data-design', 'studio');
@@ -56,20 +60,27 @@ try {
   console.error('No se pudo inicializar el error tracking:', error);
 }
 
-// Inicializar analíticas de Vercel
-try {
-  inject();
-} catch (error) {
-  console.error('No se pudieron inicializar las analíticas:', error);
-}
+afterStartup(() => {
+  try {
+    inject();
+  } catch (error) {
+    console.error('No se pudieron inicializar las analíticas:', error);
+  }
+});
 
 // The browser replaces the app shell without clearing workout data.
 if (import.meta.env.PROD) {
-  try {
-    registerPwaServiceWorker();
-  } catch (error) {
-    console.warn('No se pudo registrar la PWA:', error);
-  }
+  const registerWorker = () => {
+    try {
+      markStartup('pwa-registration');
+      registerPwaServiceWorker();
+    } catch (error) {
+      console.warn('No se pudo registrar la PWA:', error);
+    }
+  };
+  // Existing installations still check for updates immediately.
+  if (navigator.serviceWorker?.controller) registerWorker();
+  else afterStartup(registerWorker);
 }
 
 const renderGlobalError = (error: Error, reset: () => void) => (

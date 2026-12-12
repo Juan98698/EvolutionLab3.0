@@ -5,7 +5,10 @@
  * Integrated with @sentry/react.
  */
 
-import * as Sentry from '@sentry/react';
+import type * as Sentry from '@sentry/react';
+import { afterStartup, markStartup } from './startupPerformance';
+
+type SentrySdk = typeof import('./sentrySdk');
 
 // ---------------------------------------------------------------------------
 // Tipos públicos
@@ -25,6 +28,14 @@ export interface ErrorContext {
 // ---------------------------------------------------------------------------
 
 let _initialized = false;
+let sdk: SentrySdk | undefined;
+type TrackingUser = { id: string; email?: string; rol?: string };
+let trackingUser: TrackingUser | null = null;
+const earlyErrors: Array<{ error: Error; context?: ErrorContext }> = [];
+
+function rememberEarlyError(error: Error, context?: ErrorContext) {
+  if (earlyErrors.length < 12) earlyErrors.push({ error, context });
+}
 
 /**
  * Filtro `beforeSend` de Sentry (exportado para poder testearlo).
@@ -61,8 +72,8 @@ export function sentryBeforeSend<T extends Sentry.ErrorEvent>(
   return event;
 }
 
-function _initSentry(dsn: string): void {
-  Sentry.init({
+function _initSentry(client: SentrySdk, dsn: string): void {
+  client.init({
     dsn,
     environment: (import.meta as any).env?.MODE || 'development',
     tracesSampleRate: 0.2,
@@ -84,15 +95,54 @@ function _initSentry(dsn: string): void {
   console.info('[ErrorTracking] Sentry inicializado exitosamente.');
 }
 
-function _captureSentry(error: Error, context?: ErrorContext): void {
-  Sentry.withScope((scope) => {
+function _captureSentry(client: SentrySdk, error: Error, context?: ErrorContext): void {
+  client.withScope((scope) => {
     if (context?.label) scope.setTag('boundary', context.label);
     if (context?.componentStack) scope.setExtra('componentStack', context.componentStack);
     if (context?.extra) {
       Object.entries(context.extra).forEach(([k, v]) => scope.setExtra(k, v));
     }
-    Sentry.captureException(error);
+    client.captureException(error);
   });
+}
+
+function applyTrackingUser(client: SentrySdk) {
+  const user = trackingUser;
+  client.setUser(user ? { id: user.id, email: user.email, username: user.rol } : null);
+}
+
+function scheduleSentry(dsn: string) {
+  const onError = (event: ErrorEvent) => {
+    if (event.error instanceof Error) rememberEarlyError(event.error);
+  };
+  const onRejection = (event: PromiseRejectionEvent) => {
+    if (event.reason instanceof Error) rememberEarlyError(event.reason);
+  };
+  window.addEventListener('error', onError);
+  window.addEventListener('unhandledrejection', onRejection);
+
+  function start() {
+    if (!navigator.onLine) {
+      window.addEventListener('online', start, { once: true });
+      return;
+    }
+    markStartup('monitoring');
+    void import('./sentrySdk').then(client => {
+      if (!client?.init) return;
+      _initSentry(client, dsn);
+      sdk = client;
+      applyTrackingUser(client);
+      for (const { error, context } of earlyErrors) _captureSentry(client, error, context);
+    }).catch(error => {
+      console.warn('[ErrorTracking] No se pudo iniciar el monitoreo.', error);
+    }).finally(() => {
+      earlyErrors.length = 0;
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    });
+  }
+
+  afterStartup(start);
 }
 
 // ---------------------------------------------------------------------------
@@ -102,8 +152,7 @@ function _captureSentry(error: Error, context?: ErrorContext): void {
 /**
  * Inicializa el servicio de error tracking.
  *
- * Debe llamarse UNA SOLA VEZ al arrancar la aplicación (en main.tsx), antes
- * de montar el árbol de React.
+ * Instala el puente antes de montar React y carga el SDK después de la primera pantalla.
  *
  * Si VITE_SENTRY_DSN no está definida, opera silenciosamente en modo local.
  */
@@ -133,8 +182,8 @@ export function initErrorTracking(): void {
     }
   }
 
-  if (dsn) {
-    _initSentry(dsn);
+  if (dsn && typeof window !== 'undefined') {
+    scheduleSentry(dsn);
   } else {
     if ((import.meta as any).env?.DEV) {
       console.info('[ErrorTracking] Sin VITE_SENTRY_DSN configurado — operando en modo local (console.error solamente).');
@@ -154,21 +203,17 @@ export function captureException(error: Error, context?: ErrorContext): void {
   console.error(prefix, error, context?.componentStack ?? '');
 
   const dsn = (import.meta as any).env?.VITE_SENTRY_DSN as string | undefined;
-  if (dsn && _initialized) {
-    _captureSentry(error, context);
-  }
+  if (sdk) _captureSentry(sdk, error, context);
+  else if (dsn && _initialized) rememberEarlyError(error, context);
 }
 
 /**
  * Enriquece el contexto global del usuario en Sentry.
  */
-export function setTrackingUser(user: { id: string; email?: string; rol?: string } | null): void {
+export function setTrackingUser(user: TrackingUser | null): void {
   const dsn = (import.meta as any).env?.VITE_SENTRY_DSN as string | undefined;
   if (!dsn || !_initialized) return;
 
-  if (!user) {
-    Sentry.setUser(null);
-  } else {
-    Sentry.setUser({ id: user.id, email: user.email, username: user.rol });
-  }
+  trackingUser = user;
+  if (sdk) applyTrackingUser(sdk);
 }

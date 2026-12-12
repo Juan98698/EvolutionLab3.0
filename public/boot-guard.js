@@ -23,6 +23,8 @@
 (function () {
   'use strict';
 
+  if (window.performance && window.performance.mark) window.performance.mark('evolution:startup:html');
+
   // Dar margen al arranque y a la comprobación inicial de la sesión.
   var BLANK_AFTER_MS = 15000;
   var CHECK_EVERY_MS = 1000;

@@ -37,6 +37,32 @@ describe('errorTracking', () => {
     expect(() => setTrackingUser({ id: 'u123', email: 'test@example.com', rol: 'trainer' })).not.toThrow();
     expect(() => setTrackingUser(null)).not.toThrow();
   });
+
+  it('envía un error temprano después de que la primera pantalla esté disponible', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://example.test/1');
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const tracking = await import('../errorTracking');
+      const { completeStartup } = await import('../startupPerformance');
+      const sentry = await import('@sentry/react');
+      const early = new Error('Early error');
+      tracking.initErrorTracking();
+      tracking.captureException(early, { label: 'Startup' });
+      expect(sentry.init).not.toHaveBeenCalled();
+
+      completeStartup('athlete');
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.dynamicImportSettled();
+      expect(sentry.init).toHaveBeenCalledOnce();
+      expect(sentry.captureException).toHaveBeenCalledWith(early);
+    } finally {
+      consoleErrorSpy.mockRestore();
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('sentryBeforeSend', () => {
