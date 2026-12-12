@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PlanData } from '../../types/database.types';
 import { computeBlockTags } from '../../lib/exerciseBlockUtils';
 import { ExerciseBlockSequence } from '../common/ExerciseBlockSequence';
 import { useSupabase } from '../../context/SupabaseContext';
 import { readWorkoutDraft } from '../../lib/workoutDraft';
 import { WorkoutResume } from './WorkoutResume';
+import { readPlanSnapshot } from '../../lib/planCache';
 
 /**
  * SessionPreview — Day selector + workout preview.
@@ -20,24 +20,11 @@ import { WorkoutResume } from './WorkoutResume';
 const SessionPreview: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useSupabase();
-  const draft = readWorkoutDraft(user?.id);
-  const [plan, setPlan] = useState<PlanData | null>(null);
-  const [selectedDay, setSelectedDay] = useState<number | null>(null);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem('pwa_client_plan');
-      if (raw) {
-        const parsed: PlanData = JSON.parse(raw);
-        setPlan(parsed);
-        // Default: select the first day that has exercises
-        const firstIdx = parsed.trainingDays?.findIndex(d => d.exercises?.length > 0) ?? 0;
-        setSelectedDay(firstIdx >= 0 ? firstIdx : 0);
-      }
-    } catch (e) {
-      console.error('SessionPreview: error loading plan', e);
-    }
-  }, []);
+  const ownerId = user?.id;
+  const draft = readWorkoutDraft(ownerId);
+  const plan = useMemo(() => readPlanSnapshot(ownerId), [ownerId]);
+  const [chosenDay, setSelectedDay] = useState<number>();
+  const selectedDay = chosenDay ?? Math.max(0, plan?.trainingDays?.findIndex(day => day.exercises?.length > 0) ?? 0);
 
   if (draft) return <WorkoutResume draft={draft} />;
 
@@ -63,7 +50,7 @@ const SessionPreview: React.FC = () => {
     );
   }
 
-  const selectedDayData = selectedDay !== null ? plan.trainingDays[selectedDay] : null;
+  const selectedDayData = plan.trainingDays[selectedDay];
 
   return (
     <div className="session-preview-root">
@@ -110,7 +97,7 @@ const SessionPreview: React.FC = () => {
       {selectedDayData && selectedDayData.exercises?.length > 0 ? (
         <div className="session-preview-exercises">
           <h2 className="session-preview-exercises-title">
-            {selectedDayData.name || `Día ${(selectedDay ?? 0) + 1}`}
+            {selectedDayData.name || `Día ${selectedDay + 1}`}
           </h2>
 
           <div className="session-preview-exercise-list">
@@ -180,7 +167,7 @@ const SessionPreview: React.FC = () => {
           <button
             className="session-preview-start-btn"
             onClick={() => navigate(`/session/active/${selectedDay}`)}
-            aria-label={`Empezar ${selectedDayData.name || `Día ${(selectedDay ?? 0) + 1}`}`}
+            aria-label={`Empezar ${selectedDayData.name || `Día ${selectedDay + 1}`}`}
           >
             <span>🚀</span>
             <span>Empezar sesión</span>

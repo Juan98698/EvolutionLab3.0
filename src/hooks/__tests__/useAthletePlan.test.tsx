@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAthletePlan } from '../useAthletePlan';
+import { preloadAthletePlan } from '../../lib/athletePlanQuery';
 import type { PlanData } from '../../types/database.types';
 
 const { limit, channel } = vi.hoisted(() => ({ limit: vi.fn(), channel: vi.fn() }));
@@ -18,6 +19,24 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Account-owned plan loading', () => {
+  it('reuses the startup request for the same account without querying the plan twice', async () => {
+    limit.mockResolvedValue({ data: [{ id: 'preloaded', creador_id: 'coach', datos_plan: plan('Ready') }], error: null });
+    preloadAthletePlan('preloaded');
+    const hook = renderHook(() => useAthletePlan('preloaded', false, callbacks));
+    await waitFor(() => expect(hook.result.current.plan?.portada?.userName).toBe('Ready'));
+    expect(hook.result.current.planCreatorId).toBe('coach');
+    expect(limit).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries the normal plan request when the speculative read fails', async () => {
+    limit.mockRejectedValueOnce(new Error('Network disconnected'))
+      .mockResolvedValueOnce({ data: [{ id: 'recovered', datos_plan: plan('Ready') }], error: null });
+    preloadAthletePlan('recovered');
+    const hook = renderHook(() => useAthletePlan('recovered', false, callbacks));
+    await waitFor(() => expect(hook.result.current.plan?.portada?.userName).toBe('Ready'));
+    expect(limit).toHaveBeenCalledTimes(2);
+  });
+
   it('does not apply or persist a late response from the previous account', async () => {
     let finishA!: (value: unknown) => void;
     limit.mockImplementationOnce(() => new Promise(resolve => { finishA = resolve; }))

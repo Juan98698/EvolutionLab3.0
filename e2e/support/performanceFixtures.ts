@@ -25,6 +25,7 @@ export const performanceSharedFood = { barcode: '7701234567897', name: 'Avena ve
 export const fixtureLatencyMs = 150;
 export const externalBarcodeLatencyMs = 1_200;
 export const teamIndicatorsLatencyMs = 1_250;
+export const athleteProfileLatencyMs = 1_200;
 
 const plan = {
   id: 'f45ccbf8-672e-483a-8d03-776053f04bf2', activo: true, cliente_id: performanceAthlete.id,
@@ -75,8 +76,9 @@ async function fulfillFixture(route: Route, json: unknown, latencyMs = fixtureLa
   await route.fulfill({ json, headers: { 'access-control-allow-origin': '*', 'timing-allow-origin': '*' } });
 }
 
-export async function prepareAuthenticatedPerformance(context: BrowserContext, page: Page, baseURL: string, slowTeamIndicators = false) {
+export async function prepareAuthenticatedPerformance(context: BrowserContext, page: Page, baseURL: string, slowTeamIndicators = false, role: 'entrenador' | 'cliente' = 'entrenador') {
   const origin = new URL(baseURL).origin;
+  const profile = role === 'cliente' ? performanceAthlete : trainer;
   await context.routeWebSocket('**/*', socket => socket.close());
   await context.route('**/*', route => {
     const request = route.request();
@@ -100,7 +102,8 @@ export async function prepareAuthenticatedPerformance(context: BrowserContext, p
     } });
     const single = request.headers().accept?.includes('vnd.pgrst.object') ?? false;
     const isTeamIndicator = url.searchParams.get('cliente_id')?.startsWith('in.');
-    const latencyMs = slowTeamIndicators && isTeamIndicator ? teamIndicatorsLatencyMs : fixtureLatencyMs;
+    const isAthleteProfile = role === 'cliente' && url.pathname === '/rest/v1/profiles' && url.searchParams.get('id') === `eq.${profile.id}`;
+    const latencyMs = isAthleteProfile ? athleteProfileLatencyMs : slowTeamIndicators && isTeamIndicator ? teamIndicatorsLatencyMs : fixtureLatencyMs;
     return fulfillFixture(route, dataFor(url, single), latencyMs);
   });
 
@@ -111,10 +114,11 @@ export async function prepareAuthenticatedPerformance(context: BrowserContext, p
       expires_at: 4_070_908_800, token_type: 'bearer', user: { id: profile.id, email: profile.email, aud: 'authenticated' },
     }));
     localStorage.setItem('pwa_user_profile', JSON.stringify(profile));
+    localStorage.setItem('evolution_onboarded_v1', 'true');
     localStorage.setItem(`evolution_trainer_onboarded_v1_${profile.id}`, 'true');
     localStorage.setItem(`evolution_sandbox_guide_v1_${profile.id}`, 'true');
     localStorage.setItem(`evolution_guided_plan_v1_${athleteId}`, 'true');
     localStorage.setItem('pwa_install_dismissed', 'true');
     localStorage.setItem('evolab_sw_cleanup_v4.2', 'true');
-  }, { appOrigin: origin, ref: backend.hostname.split('.')[0], profile: trainer, athleteId: performanceAthlete.id });
+  }, { appOrigin: origin, ref: backend.hostname.split('.')[0], profile, athleteId: performanceAthlete.id });
 }

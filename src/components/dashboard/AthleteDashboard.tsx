@@ -114,7 +114,7 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
     return trimmed;
   };
 
-  const { plan, setPlan, loadingPlan } = useAthletePlan(user?.id, isSoloClient, {
+  const { plan, setPlan, loadingPlan, planCreatorId } = useAthletePlan(user?.id, isSoloClient, {
     showToast: (message, type) => showToast(message, type), refreshProfile, onUpdates: () => setShowUpdateModal(true),
   });
 
@@ -245,38 +245,20 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
   });
 
 
-  // Fetch trainer profile for branding/philosophy
+  // The active plan already identifies its author.
   useEffect(() => {
-    const fetchTrainerProfile = async () => {
-      if (!user) return;
-      try {
-        const { data: plansList } = await supabase
-          .from('planes')
-          .select('creador_id')
-          .eq('cliente_id', user.id)
-          .eq('activo', true)
-          .order('created_at', { ascending: false })
-          .limit(1);
-
-        const planData = plansList && plansList.length > 0 ? plansList[0] : null;
-
-        if (planData?.creador_id && planData.creador_id !== user.id) {
-          const { data: trainer } = await supabase
-            .from('profiles')
-            .select('nombre, filosofia, marca, suscripcion_plan, suscripcion_estado, suscripcion_expira_at, insignias_custom')
-            .eq('id', planData.creador_id)
-            .maybeSingle();
-
-          if (trainer) {
-            setTrainerProfile(trainer as any);
-          }
-        }
-      } catch (err) {
-        console.warn('No se pudo cargar el perfil del entrenador:', err);
-      }
+    setTrainerProfile(null);
+    if (!planCreatorId || planCreatorId === user?.id) return;
+    let cancelled = false;
+    void Promise.resolve(supabase.from('profiles')
+      .select('nombre, filosofia, marca, suscripcion_plan, suscripcion_estado, suscripcion_expira_at, insignias_custom')
+      .eq('id', planCreatorId).maybeSingle())
+      .then(({ data }) => { if (!cancelled && data) setTrainerProfile(data as any); })
+      .catch(err => { if (!cancelled) console.warn('No se pudo cargar el perfil del entrenador:', err); });
+    return () => {
+      cancelled = true;
     };
-    fetchTrainerProfile();
-  }, [user]);
+  }, [planCreatorId, user?.id]);
 
   // Obtener entrenadores para atletas autónomos
   useEffect(() => {

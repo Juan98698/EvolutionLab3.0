@@ -1,6 +1,6 @@
 import { test, expect, type Page, type BrowserContext, type TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { externalBarcodeLatencyMs, fixtureLatencyMs, performanceAthlete, performanceFood, performancePlanDay, performanceSharedFood, performanceTeamSize, prepareAuthenticatedPerformance, teamIndicatorsLatencyMs } from './support/performanceFixtures';
+import { athleteProfileLatencyMs, externalBarcodeLatencyMs, fixtureLatencyMs, performanceAthlete, performanceFood, performancePlanDay, performanceSharedFood, performanceTeamSize, prepareAuthenticatedPerformance, teamIndicatorsLatencyMs } from './support/performanceFixtures';
 import { mockBarcodeCamera } from './support/barcodeCamera';
 
 const profile = 'Pixel 5, CPU ×4, descarga 1,6 Mbps, latencia 150 ms';
@@ -82,6 +82,46 @@ async function recordFlow(page: Page, testInfo: TestInfo, flow: string, startedA
   console.log('Production mobile metrics:', JSON.stringify(metrics));
   expect(result.readyMs, `Tiempo hasta que ${flow} esté disponible`).toBeLessThan(budgetMs);
 }
+
+test('Mi entrenamiento deja abrir la sesión en la primera visita y al volver', async ({ page, context, baseURL }, testInfo) => {
+  if (!baseURL) throw new Error('La prueba requiere la URL de la vista previa.');
+  await prepareAuthenticatedPerformance(context, page, baseURL, false, 'cliente');
+  await throttle(page, context);
+
+  const startWorkout = page.getByRole('button', { name: /Entrenar ahora|Elegir entrenamiento/ });
+  let planRequests = 0;
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'GET' && url.pathname === '/rest/v1/planes') planRequests++;
+  });
+  const samples = [];
+  for (const visit of ['sin plan local', 'con plan local']) {
+    await page.goto('/', { waitUntil: 'commit' });
+    await startWorkout.click({ trial: true, timeout: 18000 });
+    const sample = await page.evaluate(ownerId => {
+      const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+      const profile = resources.find(entry => new URL(entry.name).pathname === '/rest/v1/profiles'
+        && new URL(entry.name).searchParams.get('id') === `eq.${ownerId}`);
+      const plan = resources.find(entry => new URL(entry.name).pathname === '/rest/v1/planes'
+        && new URL(entry.name).searchParams.get('select') === '*');
+      const dashboard = resources.find(entry => /\/assets\/AthleteDashboard-[^/]+\.js$/.test(entry.name));
+      const timing = (entry?: PerformanceResourceTiming) => entry && {
+        startMs: Math.round(entry.startTime), endMs: Math.round(entry.responseEnd),
+      };
+      return { readyMs: Math.round(performance.now()), sessionProfile: timing(profile), dashboard: timing(dashboard), plan: timing(plan) };
+    }, performanceAthlete.id);
+    samples.push({ visit, ...sample });
+    expect(sample.dashboard?.startMs).toBeLessThan(sample.sessionProfile?.endMs ?? 0);
+    expect(sample.plan?.startMs).toBeLessThan(sample.sessionProfile?.endMs ?? 0);
+    await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('pwa_client_plan')))).toBe(true);
+  }
+  await startWorkout.click();
+  await expect(page.getByRole('heading', { name: '¿Qué entrenas hoy?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Empezar Fuerza prueba de carga/ })).toBeEnabled();
+  expect(planRequests).toBe(2);
+  await saveMetrics(testInfo, 'entrenar-ahora', { athleteProfileLatencyMs, fixtureLatencyMs, samples });
+  console.log('Athlete startup metrics:', JSON.stringify(samples));
+});
 
 test.describe('Flujos autenticados del entrenador', () => {
   const authenticated = test.extend<{ slowTeamIndicators: boolean }>({ slowTeamIndicators: [false, { option: true }] });

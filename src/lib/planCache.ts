@@ -1,5 +1,15 @@
 import type { PlanData } from '../types/database.types';
 
+export function readPlanSnapshot(userId: string | undefined): PlanData | null {
+  try {
+    if (!userId || localStorage.getItem('evolution_plan_owner') !== userId) return null;
+    const plan = JSON.parse(localStorage.getItem('pwa_client_plan') ?? 'null');
+    return plan && typeof plan === 'object' && !Array.isArray(plan) ? plan : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Compatibility snapshot for existing screens, with explicit account provenance. */
 export function persistPlanSnapshot(plan: PlanData, userId: string): void {
   localStorage.setItem('pwa_client_plan', JSON.stringify(plan));

@@ -13,13 +13,15 @@ import { ConfirmDialogProvider } from './context/ConfirmDialogContext';
 import RoleSelectionModal from './components/auth/RoleSelectionModal';
 import { WorkoutResume } from './components/dashboard/WorkoutResume';
 import { readOfflineWorkout, readWorkoutDraft, watchWorkoutDraft } from './lib/workoutDraft';
+import { preloadAthletePlan } from './lib/athletePlanQuery';
 // Lazy-loaded: AthleteDashboard, Historial y Analytics importan chart.js (~204 KB).
 // Al cargarlos bajo demanda se elimina ese peso del bundle principal (index.js),
 // que bajó de 1,042 KB → ~650 KB. Antes estaban estáticos por error — todos los
 // usuarios descargaban chart.js aunque nunca abrieran el historial ni las métricas.
 // El acceso Estudio se carga bajo demanda al visitar una ruta de autenticación.
 const Login            = lazyWithRetry(() => import('./components/auth/Login'));
-const AthleteDashboard = lazyWithRetry(() => import('./components/dashboard/AthleteDashboard'));
+const loadAthleteDashboard = () => import('./components/dashboard/AthleteDashboard');
+const AthleteDashboard = lazyWithRetry(loadAthleteDashboard);
 const Historial        = lazyWithRetry(() => import('./components/dashboard/Historial'));
 const Analytics        = lazyWithRetry(() => import('./components/metrics/Analytics'));
 
@@ -148,7 +150,19 @@ function AthleteHome() {
 }
 
 export const App: React.FC = () => {
-  const { isAuthenticated, needsRoleSelection } = useSupabase();
+  const { isAuthenticated, needsRoleSelection, user } = useSupabase();
+  const ownerId = user?.id;
+
+  React.useEffect(() => {
+    if (!ownerId || !['/', '/dashboard'].includes(window.location.pathname)) return;
+    try {
+      const previous = JSON.parse(localStorage.getItem('pwa_user_profile') ?? 'null');
+      if (previous?.id !== ownerId || previous.rol !== 'cliente' || previous.onboarding_completado === false) return;
+      // The saved role is a preload hint. The existing route checks still control access.
+      void loadAthleteDashboard().catch(() => {});
+      if (navigator.onLine) preloadAthletePlan(ownerId);
+    } catch { /* The regular route still loads if the local profile is unreadable. */ }
+  }, [ownerId]);
 
   React.useEffect(() => {
     const handleContextMenu = (e: MouseEvent) => {

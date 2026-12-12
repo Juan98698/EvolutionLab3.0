@@ -2,20 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import type { PlanData } from '../types/database.types';
 import { supabase } from '../lib/supabaseClient';
 import { normalizePlan } from '../lib/normalizePlan';
-import { bindPlanSnapshot, persistPlanSnapshot } from '../lib/planCache';
+import { bindPlanSnapshot, persistPlanSnapshot, readPlanSnapshot } from '../lib/planCache';
+import { loadAthletePlan } from '../lib/athletePlanQuery';
 
 type Callbacks = { showToast: (message: string, type: 'info' | 'error') => void; onUpdates: () => void; refreshProfile: () => void };
 function cachedPlan(userId: string | undefined): PlanData | null {
-  if (!userId || localStorage.getItem('evolution_plan_owner') !== userId) return null;
   try {
-    const raw = localStorage.getItem('pwa_client_plan');
-    return raw ? normalizePlan(JSON.parse(raw)) : null;
+    const snapshot = readPlanSnapshot(userId);
+    return snapshot ? normalizePlan(snapshot) : null;
   } catch { return null; }
 }
 
 /** Owns network, offline recovery and realtime updates for one account. */
 export function useAthletePlan(userId: string | undefined, isSoloClient: boolean, callbacks: Callbacks) {
   const [plan, setPlan] = useState<PlanData | null>(() => cachedPlan(userId));
+  const [planCreatorId, setPlanCreatorId] = useState<string>();
   const [loadingPlan, setLoadingPlan] = useState(true);
   const latest = useRef(callbacks);
   latest.current = callbacks;
@@ -23,13 +24,14 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
     let cancelled = false;
     let generation = 0;
     setPlan(cachedPlan(userId));
+    setPlanCreatorId(undefined);
     if (!userId) { setLoadingPlan(false); return; }
     const fetchPlan = async () => {
       const request = ++generation;
       const stale = () => cancelled || request !== generation;
       setLoadingPlan(true);
       try {
-        const { data, error } = await supabase.from('planes').select('*').eq('cliente_id', userId).eq('activo', true).order('created_at', { ascending: false }).limit(1);
+        const { data, error } = await loadAthletePlan(userId);
         if (stale()) return;
         if (error) throw error;
         const row = data?.[0];
@@ -38,6 +40,7 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
           // recovery is reserved for genuine transport/server failures.
           if (localStorage.getItem('evolution_plan_owner') === userId) bindPlanSnapshot(null);
           setPlan(null);
+          setPlanCreatorId(undefined);
           if (!isSoloClient) latest.current.showToast('No tienes un plan activo asignado.', 'info');
           return;
         }
@@ -49,6 +52,7 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
           void Promise.resolve(supabase.from('planes').update({ datos_plan: next }).eq('id', row.id)).catch(() => {});
         }
         setPlan(next);
+        setPlanCreatorId(row.creador_id ?? undefined);
         persistPlanSnapshot(next, userId);
       } catch {
         if (stale()) return;
@@ -65,5 +69,5 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
     }).subscribe();
     return () => { cancelled = true; void supabase.removeChannel(channel); };
   }, [userId, isSoloClient]);
-  return { plan, setPlan, loadingPlan };
+  return { plan, setPlan, loadingPlan, planCreatorId };
 }
