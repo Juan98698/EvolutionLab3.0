@@ -12,8 +12,8 @@ interface CompletedExercise {
   nombre: string;
   grupo: string;
   series: CompletedSeries[];
-  feedback_estimulo: 'none' | 'good' | 'extreme';
-  feedback_recuperacion: 'recovered' | 'just_in_time' | 'sore';
+  feedback_estimulo?: 'none' | 'good' | 'extreme';
+  feedback_recuperacion?: 'recovered' | 'just_in_time' | 'sore';
   targetRIR: string;
 }
 
@@ -36,6 +36,8 @@ const RECOVERY_LABELS: Record<string, { emoji: string; label: string }> = {
   just_in_time: { emoji: '⚡', label: 'Justo a tiempo' },
   sore:         { emoji: '😫', label: 'Agotado' },
 };
+
+const UNREPORTED_FEEDBACK = { emoji: '', label: 'Sin feedback' };
 
 const formatDate = (iso: string): string => {
   const [y, m, d] = iso.split('-').map(Number);
@@ -182,8 +184,8 @@ const SessionComplete: React.FC = () => {
         {/* ── Per-exercise summary ── */}
         <div className="session-complete-exercises">
           {state.exercises.map((ex, idx) => {
-            const estim  = ESTIMULO_LABELS[ex.feedback_estimulo]    ?? ESTIMULO_LABELS.good;
-            const recov  = RECOVERY_LABELS[ex.feedback_recuperacion] ?? RECOVERY_LABELS.recovered;
+            const estim = ESTIMULO_LABELS[ex.feedback_estimulo ?? ''] ?? UNREPORTED_FEEDBACK;
+            const recov = RECOVERY_LABELS[ex.feedback_recuperacion ?? ''] ?? UNREPORTED_FEEDBACK;
             const exVol  = ex.series.reduce((s, serie) => s + (parseFloat(serie.peso) || 0) * serie.reps, 0);
 
             return (

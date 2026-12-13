@@ -1,9 +1,9 @@
-import { persistPlanSnapshot } from '../../lib/planCache';
+import { persistPlanSnapshot, readPlanSnapshotId } from '../../lib/planCache';
 import React, { useState, useMemo, useEffect } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { writeSessionsToCache, readSessionsFromCache, syncOfflineSessions } from '../../lib/sessions';
 import { PlanData } from '../../types/database.types';
-import { autoRegulatePlanForNextWeek } from '../../lib/periodizationEngine';
+import { periodizeRecordedSession } from '../../lib/sessionPeriodization';
 import { PeriodizationHelpModal } from '../common/PeriodizationHelpModal';
 import { filterExercisesByQuery } from '../../lib/exerciseSearch';
 import { isFunctionalExercise } from '../../lib/exerciseUtils';
@@ -13,6 +13,7 @@ interface AddSesionProps {
   expired: boolean;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   onCancel: () => void;
+  guided?: boolean;
 }
 
 interface TempExercise {
@@ -31,7 +32,8 @@ export const AddSesion: React.FC<AddSesionProps> = ({
   plan,
   expired,
   showToast,
-  onCancel
+  onCancel,
+  guided = false,
 }) => {
   const getTodayISO = (): string => {
     const d = new Date();
@@ -55,7 +57,7 @@ export const AddSesion: React.FC<AddSesionProps> = ({
 
   // Inicializar con un ejercicio vacío
   const [tempExercises, setTempExercises] = useState<TempExercise[]>([
-    { nombre: '', grupo: 'Pecho', peso: '', repsArray: [10, 10, 10], rpe: '', descanso: '90', notas_ej: '', feedback_estimulo: 'good', feedback_recuperacion: 'recovered' }
+    { nombre: '', grupo: 'Pecho', peso: '', repsArray: [10, 10, 10], rpe: '', descanso: '90', notas_ej: '' }
   ]);
 
   const [activeSuggestIdx, setActiveSuggestIdx] = useState<number | null>(null);
@@ -163,7 +165,7 @@ export const AddSesion: React.FC<AddSesionProps> = ({
   const handleAddTempExercise = () => {
     setTempExercises(prev => [
       ...prev,
-      { nombre: '', grupo: 'Pecho', peso: '', repsArray: [10, 10, 10], rpe: '', descanso: '90', notas_ej: '', feedback_estimulo: 'good', feedback_recuperacion: 'recovered' }
+      { nombre: '', grupo: 'Pecho', peso: '', repsArray: [10, 10, 10], rpe: '', descanso: '90', notas_ej: '' }
     ]);
   };
 
@@ -287,8 +289,8 @@ export const AddSesion: React.FC<AddSesionProps> = ({
           descanso: Number(ej.descanso),
           fecha,
           notas_ej: ej.notas_ej || '',
-          feedback_estimulo: ej.feedback_estimulo || 'good',
-          feedback_recuperacion: ej.feedback_recuperacion || 'recovered'
+          feedback_estimulo: ej.feedback_estimulo || undefined,
+          feedback_recuperacion: ej.feedback_recuperacion || undefined,
         };
       });
 
@@ -297,76 +299,34 @@ export const AddSesion: React.FC<AddSesionProps> = ({
         operation_id: crypto.randomUUID(),
         fecha,
         notas_sesion: notasSesion,
-        ejercicios: ejerciciosGuardar
+        ejercicios: ejerciciosGuardar,
+        periodization: plan?.periodizationConfig?.enabled
+          ? { planId: readPlanSnapshotId(currentUser.id), guided } : undefined,
       };
 
       // Agregar al historial local
       sesiones.push(nuevaSesion);
-      writeSessionsToCache(sesiones, currentUser.id);
-
+      if (!await writeSessionsToCache(sesiones, currentUser.id)) {
+        throw new Error('No se pudo guardar la sesión en este dispositivo.');
+      }
+      if (plan && nuevaSesion.periodization) {
+        try {
+          const updatedPlan = periodizeRecordedSession(plan, nuevaSesion, guided);
+          if (updatedPlan) persistPlanSnapshot(updatedPlan, currentUser.id, nuevaSesion.periodization.planId);
+        } catch (ePeriod) {
+          console.error('Error durante la auto-regulación del plan:', ePeriod);
+        }
+      }
       await syncOfflineSessions(currentUser.id);
       const savedOnline = navigator.onLine && !readSessionsFromCache(currentUser.id).some(s => s.operation_id === nuevaSesion.operation_id && typeof s.id === 'number');
       showToast(savedOnline
         ? 'Sesión guardada y sincronizada.'
         : 'Sesión guardada en este dispositivo. Pendiente de sincronizar.', savedOnline ? 'success' : 'info');
 
-
-      // BUG-01 fix: Auto-regulación SIEMPRE se ejecuta (online u offline).
-      // El plan actualizado se guarda localmente siempre, y se sincroniza a Supabase solo si hay conexión.
-      if (plan?.periodizationConfig?.enabled) {
-        try {
-          const updatedPlan = autoRegulatePlanForNextWeek(plan, ejerciciosGuardar.map(e => ({
-            nombre: e.nombre,
-            repsArray: e.repsArray,
-            peso: e.peso,
-            rir: e.rpe,
-            fecha: e.fecha,
-            feedback_estimulo: e.feedback_estimulo,
-            feedback_recuperacion: e.feedback_recuperacion
-          })));
-
-          if (updatedPlan) {
-            // Siempre actualizar cache local para que el atleta vea los cambios inmediatamente
-            persistPlanSnapshot(updatedPlan, currentUser.id);
-
-            // Sincronizar a Supabase solo si hay conexión
-            if (navigator.onLine) {
-              try {
-                const { data: activePlan } = await supabase
-                  .from('planes')
-                  .select('id')
-                  .eq('cliente_id', currentUser.id)
-                  .eq('activo', true)
-                  .maybeSingle();
-
-                if (activePlan) {
-                  const { error: updatePlanError } = await supabase
-                    .from('planes')
-                    .update({ datos_plan: updatedPlan })
-                    .eq('id', activePlan.id);
-
-                  if (updatePlanError) {
-                    console.error('Error al sincronizar plan periodizado en Supabase:', updatePlanError);
-                  } else {
-                    console.log('✅ Plan periodizado auto-regulado y sincronizado con éxito.');
-                  }
-                }
-              } catch (syncErr) {
-                console.warn('⚠️ Plan auto-regulado guardado localmente, pendiente de sincronizar:', syncErr);
-              }
-            } else {
-              console.log('📱 Plan periodizado auto-regulado y guardado localmente (offline).');
-            }
-          }
-        } catch (ePeriod) {
-          console.error('Error durante la auto-regulación del plan:', ePeriod);
-        }
-      }
-
       // Reiniciar formulario e ir a Historial
       setFecha(getTodayISO());
       setNotasSesion('');
-      setTempExercises([{ nombre: '', grupo: 'Pecho', peso: '', repsArray: [10, 10, 10], rpe: '', descanso: '90', notas_ej: '', feedback_estimulo: 'good', feedback_recuperacion: 'recovered' }]);
+      setTempExercises([{ nombre: '', grupo: 'Pecho', peso: '', repsArray: [10, 10, 10], rpe: '', descanso: '90', notas_ej: '' }]);
       onCancel(); // Vuelve a Dashboard
     } catch (err: any) {
       console.error('Error al guardar sesión:', err);
@@ -909,7 +869,8 @@ export const AddSesion: React.FC<AddSesionProps> = ({
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                           <span style={{ fontSize: '12px', color: '#a4b0a8' }}>Estímulo / Bombeo:</span>
                           <select
-                            value={ej.feedback_estimulo || 'good'}
+                            aria-label="Estímulo"
+                            value={ej.feedback_estimulo ?? ''}
                             onChange={(e) => handleFieldChange(idx, 'feedback_estimulo', e.target.value)}
                             style={{
                               background: 'rgba(0,0,0,0.3)',
@@ -921,6 +882,7 @@ export const AddSesion: React.FC<AddSesionProps> = ({
                               cursor: 'pointer'
                             }}
                           >
+                            <option value="">Sin feedback</option>
                             <option value="none">Bajo / Ningún bombeo</option>
                             <option value="good">Óptimo / Buen estímulo</option>
                             <option value="extreme">Extremo / Gran congestión</option>
@@ -931,7 +893,8 @@ export const AddSesion: React.FC<AddSesionProps> = ({
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                           <span style={{ fontSize: '12px', color: '#a4b0a8' }}>Recuperación sesión anterior:</span>
                           <select
-                            value={ej.feedback_recuperacion || 'recovered'}
+                            aria-label="Recuperación"
+                            value={ej.feedback_recuperacion ?? ''}
                             onChange={(e) => handleFieldChange(idx, 'feedback_recuperacion', e.target.value)}
                             style={{
                               background: 'rgba(0,0,0,0.3)',
@@ -943,6 +906,7 @@ export const AddSesion: React.FC<AddSesionProps> = ({
                               cursor: 'pointer'
                             }}
                           >
+                            <option value="">Sin feedback</option>
                             <option value="recovered">Totalmente recuperado</option>
                             <option value="just_in_time">Justo a tiempo para hoy</option>
                             <option value="sore">Aún con dolor / Agujetas</option>

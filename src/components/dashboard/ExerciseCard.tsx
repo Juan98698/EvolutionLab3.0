@@ -258,7 +258,9 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
           let reasoningSteps: ReasoningStep[] | null = null;
           let reasoningSource = 'Evolution Lab AI - Periodización Científica';
           let reasoningResult = cleanValue;
-          const reasoningRecommendation = load.progressionNote || undefined;
+          const reasoningRecommendation = [
+            ...new Set([...load.progressionNote.split(' | '), exercise.volume_adjustment_note].filter(Boolean)),
+          ].join('\n') || undefined;
           let reasoningTitle = `Ajuste Automático de ${v.label.replace(/\(.*?\)/g, '').trim()}`;
           let reasoningHumanExplanation = '';
           let reasoningSessionGoal = '';
@@ -465,6 +467,12 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
       {descansoMin > 0 && <RestTimer descansoMinutos={descansoMin} />}
 
       {/* Notas de Progresión */}
+      {exercise.volume_adjustment_note && !load.progressionNote.split(' | ').includes(exercise.volume_adjustment_note) && (
+        <details style={{ marginTop: '12px', lineHeight: 1.5 }}>
+          <summary style={{ cursor: 'pointer' }}>Series y descarga</summary>
+          <p style={{ marginBlock: '.5rem' }}>{exercise.volume_adjustment_note}</p>
+        </details>
+      )}
       {load.progressionNote.trim() && (
         <div
           className="progression-notes-box"

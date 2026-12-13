@@ -87,10 +87,14 @@ export interface Microcycle {
  * Se acumula en `weekly_session_feedback` durante la semana y se procesa
  * al completar la última sesión del microciclo (BUG-14 fix).
  */
+export type StimulusFeedback = 'none' | 'good' | 'extreme';
+export type RecoveryFeedback = 'recovered' | 'just_in_time' | 'sore';
+
 export interface WeeklySessionFeedback {
   ejercicio: string;
-  estimulo: 'none' | 'good' | 'extreme';
-  recuperacion: 'recovered' | 'just_in_time' | 'sore';
+  estimulo: StimulusFeedback | 'unreported';
+  recuperacion: RecoveryFeedback | 'unreported';
+  explicit?: true;
   /** ISO date de la sesión donde se registró este feedback */
   fecha: string;
   /**
@@ -100,6 +104,28 @@ export interface WeeklySessionFeedback {
    * todo se mezclaba sin distinguir qué grupo estaba fatigado.
    */
   grupo_muscular?: string;
+}
+
+export interface VolumeChange {
+  dayId?: string;
+  dayName?: string;
+  exerciseId?: string;
+  dayIndex: number;
+  exerciseIndex: number;
+  exerciseName: string;
+  fromSets: string;
+  fromVariables: Record<string, string | null>;
+  variables: Record<string, string>;
+  deloadBlockTransition?: 'start' | 'finish';
+}
+
+export interface VolumeProposal {
+  id: string;
+  kind: 'volume' | 'deload';
+  reason: string;
+  week?: number;
+  changes: VolumeChange[];
+  fatigueWeek?: number;
 }
 
 export interface PeriodizationConfig {
@@ -128,6 +154,9 @@ export interface PeriodizationConfig {
    * (última sesión de la semana completada). Se resetea al iniciar cada semana nueva.
    */
   weekly_session_feedback?: WeeklySessionFeedback[];
+  pending_volume_proposals?: VolumeProposal[];
+  last_periodization_operation?: string;
+  last_volume_review?: string;
   /**
    * Número de sesiones de entrenamiento que tiene el plan por semana.
    * Se calcula desde trainingDays.length al iniciar el bloque y se usa
@@ -237,6 +266,7 @@ export interface Exercise {
   description?: string;
   grupo_muscular?: string;
   progression_notes?: string;
+  volume_adjustment_note?: string;
   progression_type?: 'linear' | 'double' | 'undulating' | 'deload';
   progression_params?: Record<string, any>;
   block_id?: string;         // UUID del bloque de Bi-serie / Tri-serie / Circuito
@@ -336,6 +366,7 @@ export interface SesionEjercicio {
 // Interfaz para la sesión en el estado local de la app
 export interface LocalSesion {
   operation_id?: string; // Stable client key, retained across retries and server acknowledgement.
+  periodization?: { planId?: string; guided: boolean };
   id: string | number; // UUID en DB, número autoincrementable en offline temporal
   fecha: string;
   notas_sesion: string;
@@ -352,10 +383,11 @@ export interface LocalSesionEjercicio {
   repsArray: number[];
   rpe: number | null;
   descanso: number;
+  descansoReal?: number;
   fecha?: string;
   notas_ej?: string;
-  feedback_estimulo?: 'none' | 'good' | 'extreme';
-  feedback_recuperacion?: 'recovered' | 'just_in_time' | 'sore';
+  feedback_estimulo?: StimulusFeedback;
+  feedback_recuperacion?: RecoveryFeedback;
 }
 
 export interface EjercicioGlobal {

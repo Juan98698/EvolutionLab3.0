@@ -47,7 +47,7 @@ function applyWorkoutBlocks(exercises: ActiveExercise[], blocks: Exercise[]): Ac
  * This component is a standalone full-screen route (/session/active/:dayIndex)
  * without the athlete navbar, so there are zero distractions during the workout.
  */
-const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?: boolean }> = ({ ownerId, dayIndex, offlineOnly = false }) => {
+const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?: boolean; guided?: boolean }> = ({ ownerId, dayIndex, offlineOnly = false, guided = false }) => {
   const navigate = useNavigate();
   const [initialDraft] = useState(() => readWorkoutDraft(ownerId));
 
@@ -105,7 +105,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
   }, restStartedAt);
   const { draftError, discard } = persistence;
   const { saving, handleSaveSession } = useFinalizeWorkout({
-    ownerId, plan, exercises, sessionNotes, expressBlocksAudit, weightUnit, offlineOnly, persistence,
+    ownerId, plan, exercises, sessionNotes, expressBlocksAudit, weightUnit, offlineOnly, persistence, guided,
   });
 
   // ─── Load plan from localStorage & Supabase fallback ─────────────────────
@@ -146,7 +146,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
 
               if (plansList && plansList.length > 0 && plansList[0].datos_plan) {
                 parsed = plansList[0].datos_plan as PlanData;
-                if (isMounted) persistPlanSnapshot(parsed, ownerId);
+                if (isMounted) persistPlanSnapshot(parsed, ownerId, plansList[0].id);
               }
             }
           } catch (err) {
@@ -213,7 +213,11 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
     (exIdx: number, field: 'feedback_estimulo' | 'feedback_recuperacion', value: string) => {
       setExercises(prev => {
         const copy = [...prev];
-        copy[exIdx] = { ...copy[exIdx], [field]: value };
+        copy[exIdx] = {
+          ...copy[exIdx],
+          [field]: copy[exIdx][field] === value ? undefined : value,
+          feedbackRecorded: true,
+        };
         return copy;
       });
     },
@@ -568,7 +572,12 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
       {allSeriesDone && (
         <div className="active-session-feedback" style={{ position: 'relative' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <p className="active-session-feedback-title" style={{ margin: 0 }}>¿Cómo fue este ejercicio?</p>
+            <div>
+              <p className="active-session-feedback-title" style={{ margin: 0 }}>¿Cómo fue este ejercicio?</p>
+              <span style={{ fontSize: '.8rem' }}>
+                {!currentExercise.feedback_estimulo && !currentExercise.feedback_recuperacion ? 'Sin feedback · Opcional' : 'Feedback opcional'}
+              </span>
+            </div>
             <button
               onClick={() => setShowFeedbackGuide(!showFeedbackGuide)}
               style={{
@@ -653,6 +662,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
                 <button
                   key={opt}
                   className={`active-session-feedback-btn${currentExercise.feedback_estimulo === opt ? ' selected' : ''}`}
+                  aria-pressed={currentExercise.feedback_estimulo === opt}
                   onClick={() => handleFeedbackChange(currentIdx, 'feedback_estimulo', opt)}
                 >
                   {opt === 'none' ? '😐 Ninguno' : opt === 'good' ? '💪 Bueno' : '🔥 Extremo'}
@@ -667,6 +677,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
                 <button
                   key={opt}
                   className={`active-session-feedback-btn${currentExercise.feedback_recuperacion === opt ? ' selected' : ''}`}
+                  aria-pressed={currentExercise.feedback_recuperacion === opt}
                   onClick={() => handleFeedbackChange(currentIdx, 'feedback_recuperacion', opt)}
                 >
                   {opt === 'recovered' ? '✅ Llegué Recuperado' : opt === 'just_in_time' ? '⚡ Llegué Justo' : '😫 Llegué Agotado'}
@@ -735,6 +746,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
                   <button
                     key={opt}
                     className={`active-session-feedback-btn${ex.feedback_estimulo === opt ? ' selected' : ''}`}
+                    aria-pressed={ex.feedback_estimulo === opt}
                     onClick={() => handleFeedbackChange(idx, 'feedback_estimulo', opt)}
                   >
                     {opt === 'none' ? '😐 Ninguno' : opt === 'good' ? '💪 Bueno' : '🔥 Extremo'}
@@ -749,6 +761,7 @@ const ActiveSession: React.FC<{ ownerId: string; dayIndex: number; offlineOnly?:
                   <button
                     key={opt}
                     className={`active-session-feedback-btn${ex.feedback_recuperacion === opt ? ' selected' : ''}`}
+                    aria-pressed={ex.feedback_recuperacion === opt}
                     onClick={() => handleFeedbackChange(idx, 'feedback_recuperacion', opt)}
                   >
                     {opt === 'recovered' ? '✅ Llegué Recuperado' : opt === 'just_in_time' ? '⚡ Llegué Justo' : '😫 Llegué Agotado'}

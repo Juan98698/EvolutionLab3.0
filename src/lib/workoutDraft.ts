@@ -1,3 +1,5 @@
+import type { RecoveryFeedback, StimulusFeedback } from '../types/database.types';
+
 export interface SeriesEntry {
   reps: number | string;
   peso: string;
@@ -14,8 +16,9 @@ export interface ActiveExercise {
   descanso: number;
   descansosReales: number[];
   series: SeriesEntry[];
-  feedback_estimulo: 'none' | 'good' | 'extreme';
-  feedback_recuperacion: 'recovered' | 'just_in_time' | 'sore';
+  feedback_estimulo?: StimulusFeedback;
+  feedback_recuperacion?: RecoveryFeedback;
+  feedbackRecorded?: true;
   rirPercibido?: number;
   isFunctional?: boolean;
   video_url?: string;
@@ -160,7 +163,19 @@ export function readWorkoutDraft(ownerId: string | undefined, storage?: DraftRea
       draft.restStartedAt && typeof draft.restStartedAt === 'object' &&
       (draft.rest === null || draft.rest && Number.isFinite(draft.rest.endsAt) && draft.rest.seconds > 0 &&
         ['standard', 'transition', 'round'].includes(draft.rest.type))
-    ) return { ...draft, exercises: ensureUniqueWorkoutExerciseIds(draft.exercises, draft.dayIndex) };
+    ) {
+      const exercises = ensureUniqueWorkoutExerciseIds(draft.exercises, draft.dayIndex).map(exercise => {
+        if (exercise.feedbackRecorded) return exercise;
+        // The former defaults were stored even when the athlete never tapped an option.
+        const { feedback_estimulo, feedback_recuperacion, ...rest } = exercise;
+        return {
+          ...rest,
+          ...(feedback_estimulo && feedback_estimulo !== 'good' ? { feedback_estimulo } : {}),
+          ...(feedback_recuperacion && feedback_recuperacion !== 'recovered' ? { feedback_recuperacion } : {}),
+        };
+      });
+      return { ...draft, exercises };
+    }
   } catch { /* A missing or damaged draft must not block starting a workout. */ }
   return null;
 }

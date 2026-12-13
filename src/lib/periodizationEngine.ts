@@ -11,7 +11,8 @@
  * 5. Full-mesocycle auto-regulation with per-exercise deload
  */
 
-import { PlanData } from '../types/database.types';
+import type { Exercise, PlanData, RecoveryFeedback, StimulusFeedback, TrainingDay, VolumeChange } from '../types/database.types';
+import { queueVolumeProposal, volumeChange, workSets, WORK_SETS } from './volumeReview';
 import { getThresholdsForMuscleGroup } from './volumeThresholds';
 import {
   detectPatternFromExerciseName,
@@ -93,9 +94,16 @@ export interface LoggedExerciseInput {
    * de la sesión) — no el prescrito por el plan. Usado por 'autocarga_descanso_densidad'
    * en el motor de reglas fijas. Sin esto, esa regla no se evalúa. */
   descansoReal?: number;
-  feedback_estimulo?: 'none' | 'good' | 'extreme';
-  feedback_recuperacion?: 'recovered' | 'just_in_time' | 'sore';
+  feedback_estimulo?: StimulusFeedback;
+  feedback_recuperacion?: RecoveryFeedback;
 }
+
+const STIMULUS_TEXT: Record<StimulusFeedback, string> = {
+  none: 'bajo o nulo', good: 'bueno', extreme: 'extremo',
+};
+const RECOVERY_TEXT: Record<RecoveryFeedback, string> = {
+  recovered: 'completa', just_in_time: 'justo a tiempo', sore: 'insuficiente',
+};
 
 // ─── 2b. RIR Target por Semana ───────────────────────────────────────────────
 
@@ -429,7 +437,8 @@ const updateMarca1RM = (
  */
 export const autoRegulatePlanForNextWeek = (
   plan: PlanData,
-  loggedExercises: LoggedExerciseInput[]
+  loggedExercises: LoggedExerciseInput[],
+  { guided = false }: { guided?: boolean } = {},
 ): PlanData | null => {
   if (!plan) return null;
 
@@ -446,6 +455,30 @@ export const autoRegulatePlanForNextWeek = (
   const totalWeeks = config.total_semanas || 4;
   const nivel = config.nivel_atleta as 'principiante' | 'intermedio' | 'avanzado';
   const isStrengthBlock = config.objetivo === 'fuerza';
+  const finishedDeloads = new Set<Exercise>();
+  const usesWeeklyRir = (exercise: Exercise) => (
+    !finishedDeloads.has(exercise) && resolveProgressionEngine(exercise) === 'rir_auto'
+  );
+  const applyExerciseChange = (
+    day: TrainingDay, exercise: Exercise, dayIndex: number, exerciseIndex: number,
+    variables: Record<string, string>, reason: string, deload = false,
+  ) => {
+    if (guided && (deload || (variables[WORK_SETS] !== undefined && variables[WORK_SETS] !== workSets(exercise)))) {
+      queueVolumeProposal(config, deload ? 'deload' : 'volume', reason, [
+        volumeChange(day, exercise, dayIndex, exerciseIndex, variables),
+      ]);
+      return;
+    }
+    const previousSets = workSets(exercise);
+    exercise.variables = { ...exercise.variables, ...variables };
+    const nextSets = workSets(exercise);
+    const sets = previousSets === nextSets ? '' : `Series de trabajo de ${previousSets} a ${nextSets}. `;
+    const note = sets + reason;
+    const currentNotes = variables.peso ? [] : exercise.progression_notes?.split(' | ')
+      .filter(part => part && part !== exercise.volume_adjustment_note) ?? [];
+    exercise.progression_notes = [...currentNotes, note].join(' | ');
+    exercise.volume_adjustment_note = note;
+  };
 
   // ── BUG-14: Inicializar contadores si son la primera sesión del bloque ─────
   if (config.sessions_per_week === undefined || config.sessions_per_week === 0) {
@@ -482,8 +515,8 @@ export const autoRegulatePlanForNextWeek = (
     // Se guarda también grupo_muscular para consolidar por región corporal
     // además de por nombre — resuelve sesiones con varios grupos musculares
     // donde antes el feedback de pecho y espalda se mezclaba sin distinción.
-    const estimulo     = logged.feedback_estimulo    || 'good';
-    const recuperacion = logged.feedback_recuperacion || 'recovered';
+    const estimulo = logged.feedback_estimulo ?? 'unreported';
+    const recuperacion = logged.feedback_recuperacion ?? 'unreported';
 
     // Buscar grupo_muscular del ejercicio en el plan (el logged no lo trae)
     let grupoMuscularLogged: string | undefined;
@@ -499,6 +532,7 @@ export const autoRegulatePlanForNextWeek = (
 
     config.weekly_session_feedback!.push({
       ejercicio:      logged.nombre,
+      explicit:       true,
       estimulo,
       recuperacion,
       fecha:          new Date().toISOString().slice(0, 10),
@@ -527,8 +561,8 @@ export const autoRegulatePlanForNextWeek = (
   // Rastrear qué ejercicios ya tuvieron doble progresión aplicada en esta sesión
   const doubleProgressionApplied = new Set<string>();
 
-  updatedPlan.trainingDays?.forEach(day => {
-    day.exercises?.forEach(ex => {
+  updatedPlan.trainingDays?.forEach((day, dayIndex) => {
+    day.exercises?.forEach((ex, exerciseIndex) => {
       if (!ex.nombre || isFunctionalExercise(ex)) return;
       const normName = ex.nombre.toLowerCase().trim();
 
@@ -569,12 +603,17 @@ export const autoRegulatePlanForNextWeek = (
         config.ruleProgressionState[normName] = result.newState;
 
         if (result.newWeight != null || result.newRepsObjetivo != null || result.newSeries != null || result.newDescanso != null) {
-          if (!ex.variables) ex.variables = {};
-          if (result.newWeight != null) ex.variables['peso'] = `🤖 ${result.newWeight} kg`;
-          if (result.newRepsObjetivo != null) ex.variables['reps_objetivo'] = `🤖 ${result.newRepsObjetivo}`;
-          if (result.newSeries != null) ex.variables['series de trabajo'] = String(result.newSeries);
-          if (result.newDescanso != null) ex.variables['descanso'] = `🤖 ${result.newDescanso}`;
-          if (result.note) ex.progression_notes = result.note;
+          const variables: Record<string, string> = {};
+          if (result.newWeight != null) variables.peso = `🤖 ${result.newWeight} kg`;
+          if (result.newRepsObjetivo != null) variables.reps_objetivo = `🤖 ${result.newRepsObjetivo}`;
+          if (result.newSeries != null) variables[WORK_SETS] = String(result.newSeries);
+          if (result.newDescanso != null) variables.descanso = `🤖 ${result.newDescanso}`;
+          if (result.newSeries != null) {
+            applyExerciseChange(day, ex, dayIndex, exerciseIndex, variables, result.note ?? 'Descarga sugerida por la regla de semanas consecutivas.', true);
+          } else {
+            ex.variables = { ...ex.variables, ...variables };
+            if (result.note) ex.progression_notes = result.note;
+          }
         }
         return; // este ejercicio no pasa por el motor de RIR/1RM de abajo
       }
@@ -590,11 +629,9 @@ export const autoRegulatePlanForNextWeek = (
         // que 'linear'/'double' — no expira sola.
         const result = applyUndulatingWeek(currentWeek, params);
 
-        if (!ex.variables) ex.variables = {};
-        ex.variables['series de trabajo'] = result.series;
-        ex.variables['repeticiones'] = result.repeticiones;
-        ex.variables['rir'] = result.rir;
-        ex.progression_notes = result.note;
+        applyExerciseChange(day, ex, dayIndex, exerciseIndex, {
+          [WORK_SETS]: result.series, repeticiones: result.repeticiones, rir: result.rir,
+        }, result.note);
         return;
       }
 
@@ -602,22 +639,26 @@ export const autoRegulatePlanForNextWeek = (
         const loggedEntry = loggedMap.get(normName);
         if (!loggedEntry) return;
 
-        if (!config.deloadBlockState) config.deloadBlockState = {};
-        // Primera vez que se ve este ejercicio como 'deload': la semana en
-        // que se aplicó (currentWeek) es la semana 0 del bloque de descarga.
-        if (!config.deloadBlockState[normName]) {
-          config.deloadBlockState[normName] = { semanaInicio: currentWeek };
-        }
-        const semanaInicio = config.deloadBlockState[normName].semanaInicio;
+        const block = config.deloadBlockState?.[normName];
+        const semanaInicio = block?.semanaInicio ?? currentWeek;
         const semanasTranscurridas = Math.max(0, currentWeek - semanaInicio);
 
         const params = (ex as any).progression_params || {};
         const result = applyDeloadBlock(semanasTranscurridas, params);
 
-        if (!ex.variables) ex.variables = {};
-        ex.variables['series de trabajo'] = result.series;
-        ex.variables['rir'] = result.rir;
-        ex.progression_notes = result.note;
+        const variables = { [WORK_SETS]: result.series, rir: result.rir };
+        if (guided) {
+          if (!block || !result.vigente) {
+            queueVolumeProposal(config, 'deload', result.note, [{
+              ...volumeChange(day, ex, dayIndex, exerciseIndex, variables),
+              deloadBlockTransition: result.vigente ? 'start' : 'finish',
+            }]);
+          }
+          return;
+        }
+        config.deloadBlockState ??= {};
+        config.deloadBlockState[normName] ??= { semanaInicio };
+        applyExerciseChange(day, ex, dayIndex, exerciseIndex, variables, result.note, true);
 
         if (!result.vigente) {
           // El bloque terminó: se revierte solo — el ejercicio vuelve al
@@ -626,6 +667,7 @@ export const autoRegulatePlanForNextWeek = (
           ex.progression_type = undefined;
           ex.progression_params = undefined;
           delete config.deloadBlockState[normName];
+          finishedDeloads.add(ex);
         }
         return;
       }
@@ -744,9 +786,14 @@ export const autoRegulatePlanForNextWeek = (
     count: number;  // cuántos ejercicios aportaron feedback a este grupo
   }> = {};
 
+  const incompleteFeedback = new Set<string>();
   (config.weekly_session_feedback || []).forEach(fb => {
     // Consolidar por nombre de ejercicio (peor caso de la semana)
     const key = fb.ejercicio.toLowerCase().trim();
+    if (!fb.explicit || fb.estimulo === 'unreported' || fb.recuperacion === 'unreported') {
+      incompleteFeedback.add(key);
+      return;
+    }
     if (!consolidatedFeedback[key]) {
       consolidatedFeedback[key] = { estimulo: fb.estimulo, recuperacion: fb.recuperacion };
     } else {
@@ -787,8 +834,9 @@ export const autoRegulatePlanForNextWeek = (
   // trata como cierre anticipado de bloque (fatiga sistémica mid-block).
   const weeklyVolumeMap: Record<string, number> = {};
   const weeklyNLMap: Record<string, number>     = {};
-  let deloadVotes     = 0;  // ejercicios que pidieron deload esta semana
-  let feedbackCount   = 0;  // ejercicios con feedback esta semana (denominador)
+  const deloadSignals = new Set<string>();
+  const eligibleExercises = new Set<string>();
+  const weeklyAdjustments: Array<() => void> = [];
 
   if (!isEndOfBlock) {
     // Precalcular volumen semanal actual para chequeo de MRV
@@ -821,17 +869,26 @@ export const autoRegulatePlanForNextWeek = (
     });
 
     // Aplicar ajuste por ejercicio usando el feedback consolidado de la semana
-    updatedPlan.trainingDays?.forEach(day => {
-      day.exercises?.forEach((foundEx: any) => {
+    updatedPlan.trainingDays?.forEach((day, dayIndex) => {
+      day.exercises?.forEach((foundEx, exerciseIndex) => {
         // Ejercicios gobernados por cualquier motor que no sea el RIR/1RM
         // default quedan fuera del ajuste semanal de series/RIR de la
         // periodización — la idea del despachador es que un motor u otro
         // gobierne el ejercicio por completo, no que varios lo toquen parcialmente.
-        if (resolveProgressionEngine(foundEx) !== 'rir_auto') return;
+        if (!usesWeeklyRir(foundEx)) return;
 
         const normName = (foundEx.nombre || '').toLowerCase().trim();
+        if (!normName) return;
+        eligibleExercises.add(normName);
         const feedback = consolidatedFeedback[normName];
-        if (!feedback) return; // Ejercicio sin feedback esta semana — no tocar
+        if (!feedback) {
+          if (incompleteFeedback.has(normName)) {
+            weeklyAdjustments.push(() => {
+              foundEx.volume_adjustment_note = 'Feedback incompleto de estímulo y recuperación. Se mantienen las series vigentes.';
+            });
+          }
+          return;
+        }
 
         const currentSetsStr = foundEx.variables?.['series de trabajo'] || foundEx.variables?.['series'] || '3';
         const currentSets    = parseInt(currentSetsStr, 10) || 3;
@@ -861,25 +918,26 @@ export const autoRegulatePlanForNextWeek = (
 
         // Si el grupo no está en foco: bloquear subida de series (MV fijo).
         // Bajas por feedback (sore, triggerDeload) sí aplican — proteger recuperación.
-        const nextSets = isInFocus
+        const nextSets = isInFocus && !incompleteFeedback.has(normName)
           ? rawNextSets
           : Math.min(rawNextSets, currentSets);   // nunca sube, puede bajar
-        const notes    = isInFocus
-          ? rawNotes
-          : (rawNextSets > currentSets
-              ? `Grupo fuera de foco (${exGrupo || 'sin grupo'}): series en MV, sin incremento esta semana.`
-              : rawNotes);
+        let notes = rawNotes;
+        if (rawNextSets > currentSets && nextSets === currentSets) {
+          notes = incompleteFeedback.has(normName)
+            ? 'Feedback incompleto en parte de la semana. Se mantienen las series vigentes.'
+            : `Grupo fuera de foco (${exGrupo || 'sin grupo'}). Se mantiene el volumen de mantenimiento (MV).`;
+        }
 
         // Acumular votos de deload — cada ejercicio tiene voz
-        feedbackCount += 1;
-        if (triggerDeload) deloadVotes += 1;
+        if (triggerDeload && feedback.recuperacion === 'sore') deloadSignals.add(normName);
 
         let finalSets  = nextSets;
         let finalNotes = notes;
 
         if (nextSets > currentSets) {
           if (isStrengthBlock) {
-            const pattern = foundEx.movement_pattern || detectPatternFromExerciseName(foundEx.nombre || '');
+            const pattern = (foundEx as Exercise & { movement_pattern?: MovementPattern }).movement_pattern
+              || detectPatternFromExerciseName(foundEx.nombre || '');
             if (pattern) {
               const repsStr   = foundEx.variables?.['repeticiones'] || '5';
               const repsMatch = repsStr.match(/\d+/);
@@ -914,41 +972,45 @@ export const autoRegulatePlanForNextWeek = (
           }
         }
 
-        if (!foundEx.variables) foundEx.variables = {};
-        foundEx.variables['series de trabajo'] = String(finalSets);
-        foundEx.progression_notes = foundEx.progression_notes
-          ? `${foundEx.progression_notes} | ${finalNotes}`
-          : finalNotes;
+        weeklyAdjustments.push(() => {
+          const evidence = `Feedback semanal ${feedbackForCalc === feedback ? 'del ejercicio' : 'del grupo muscular'} con estímulo ${STIMULUS_TEXT[feedbackForCalc.estimulo]} y recuperación ${RECOVERY_TEXT[feedbackForCalc.recuperacion]}.`;
+          applyExerciseChange(day, foundEx, dayIndex, exerciseIndex, { [WORK_SETS]: String(finalSets) }, `${finalNotes} ${evidence}`);
+        });
       });
     });
   }
 
   // ── Deload mid-block por fatiga sistémica ─────────────────────────────────
-  // Si más de la mitad de los ejercicios con feedback votan triggerDeload,
-  // el cuerpo está en fatiga sistémica real — se aplica deload anticipado.
-  // Umbral: mayoría simple (>50%) para evitar que un solo ejercicio fuera de
-  // rango dispare el deload de todo el bloque.
+  // Exigir señales de la mayoría de los ejercicios elegibles del plan evita
+  // que una respuesta aislada dispare la descarga cuando falta feedback.
   // Distinción importante vs isEndOfBlock:
   //   - isEndOfBlock: deload planificado → semana_actual se resetea a 1
   //   - isMidBlockDeload: deload de emergencia → semana_actual se mantiene
   //     para que el bloque continúe desde donde estaba al recuperarse.
   const isMidBlockDeload = !isEndOfBlock
-    && feedbackCount > 0
-    && deloadVotes > feedbackCount / 2;
+    && deloadSignals.size > eligibleExercises.size / 2;
 
   // ── PASO 6: Avanzar semana / cerrar bloque ─────────────────────────────────
   const applyDeload = isEndOfBlock || isMidBlockDeload;
 
   if (applyDeload) {
-    // Deload: reducir series a la mitad, RIR conservador
-    updatedPlan.trainingDays?.forEach(day => {
-      day.exercises?.forEach(ex => {
-        if (resolveProgressionEngine(ex) !== 'rir_auto') return;
-        if (!ex.variables) ex.variables = {};
-        const originalSets = parseInt(ex.variables['series de trabajo'] || '3', 10) || 3;
-        ex.variables['series de trabajo'] = String(Math.max(MIN_SETS_DELOAD, Math.round(originalSets / 2)));
-        ex.variables['rir'] = DELOAD_RIR;
+    const reason = isEndOfBlock
+      ? `Descarga programada al cerrar la semana ${currentWeek} de ${totalWeeks} del bloque.`
+      : `Descarga anticipada por fatiga. ${deloadSignals.size} de ${eligibleExercises.size} ejercicios del plan registraron recuperación insuficiente con volumen alto.`;
+    const changes: VolumeChange[] = [];
+    updatedPlan.trainingDays?.forEach((day, dayIndex) => {
+      day.exercises?.forEach((ex, exerciseIndex) => {
+        if (!ex.nombre?.trim() || !usesWeeklyRir(ex)) return;
+        const originalSets = parseInt(workSets(ex), 10) || 3;
+        const series = String(Math.min(originalSets, Math.max(MIN_SETS_DELOAD, Math.round(originalSets / 2))));
+        if (series === workSets(ex) && ex.variables?.rir === DELOAD_RIR) return;
+        const variables = { [WORK_SETS]: series, rir: DELOAD_RIR };
+        if (guided) changes.push(volumeChange(day, ex, dayIndex, exerciseIndex, variables));
+        else applyExerciseChange(day, ex, dayIndex, exerciseIndex, variables, reason, true);
       });
+    });
+    if (guided) queueVolumeProposal(config, 'deload', reason, changes, {
+      wholeBlock: true, fatigueWeek: isMidBlockDeload ? currentWeek : undefined,
     });
 
     if (isEndOfBlock) {
@@ -958,10 +1020,11 @@ export const autoRegulatePlanForNextWeek = (
     } else {
       // Deload mid-block → conservar semana actual, marcar para que la UI
       // pueda mostrar un aviso al entrenador ("deload anticipado por fatiga")
-      config.mrv_limite_alcanzado = true;
+      if (!guided) config.mrv_limite_alcanzado = true;
       // semana_actual NO cambia: el bloque reanuda desde aquí al recuperarse
     }
   } else {
+    weeklyAdjustments.forEach(apply => apply());
     const newWeek = currentWeek + 1;
     config.semana_actual = newWeek;
 
@@ -981,7 +1044,7 @@ export const autoRegulatePlanForNextWeek = (
 
       updatedPlan.trainingDays?.forEach(day => {
         day.exercises?.forEach(ex => {
-          if (resolveProgressionEngine(ex) !== 'rir_auto') return;
+          if (!usesWeeklyRir(ex)) return;
           if (!ex.variables) ex.variables = {};
           ex.variables['rir'] = String(newTargetRIR);
         });

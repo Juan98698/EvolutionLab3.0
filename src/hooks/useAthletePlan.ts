@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PlanData } from '../types/database.types';
 import { supabase } from '../lib/supabaseClient';
 import { normalizePlan } from '../lib/normalizePlan';
-import { bindPlanSnapshot, persistPlanSnapshot, readPlanSnapshot } from '../lib/planCache';
+import { bindPlanSnapshot, PERIODIZATION_SYNCED_EVENT, persistPlanSnapshot, readPlanSnapshot } from '../lib/planCache';
 import { loadAthletePlan } from '../lib/athletePlanQuery';
 
 type Callbacks = { showToast: (message: string, type: 'info' | 'error') => void; onUpdates: () => void; refreshProfile: () => void };
@@ -46,14 +46,18 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
         }
         let next = normalizePlan(row.datos_plan);
         if (next.periodizationConfig?.has_new_updates) {
-          latest.current.onUpdates();
+          const config = next.periodizationConfig;
+          const key = `evolution:plan-updates-seen:${userId}`;
+          const marker = JSON.stringify([row.id, config.last_periodization_operation, config.last_volume_review]);
+          if (localStorage.getItem(key) !== marker) {
+            latest.current.onUpdates();
+            localStorage.setItem(key, marker);
+          }
           next = { ...next, periodizationConfig: { ...next.periodizationConfig, has_new_updates: false } };
-          // Acknowledgement does not block displaying the received plan.
-          void Promise.resolve(supabase.from('planes').update({ datos_plan: next }).eq('id', row.id)).catch(() => {});
         }
         setPlan(next);
         setPlanCreatorId(row.creador_id ?? undefined);
-        persistPlanSnapshot(next, userId);
+        persistPlanSnapshot(next, userId, row.id);
       } catch {
         if (stale()) return;
         const local = cachedPlan(userId);
@@ -62,12 +66,20 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
       } finally { if (!stale()) setLoadingPlan(false); }
     };
     void fetchPlan();
+    const onPeriodizationSynced = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === userId) void fetchPlan();
+    };
+    window.addEventListener(PERIODIZATION_SYNCED_EVENT, onPeriodizationSynced);
     const channel = supabase.channel(`plan-updates:${userId}`).on('broadcast', { event: 'plan-updated' }, () => {
       if (cancelled) return;
       void fetchPlan();
       latest.current.refreshProfile();
     }).subscribe();
-    return () => { cancelled = true; void supabase.removeChannel(channel); };
+    return () => {
+      cancelled = true;
+      window.removeEventListener(PERIODIZATION_SYNCED_EVENT, onPeriodizationSynced);
+      void supabase.removeChannel(channel);
+    };
   }, [userId, isSoloClient]);
   return { plan, setPlan, loadingPlan, planCreatorId };
 }

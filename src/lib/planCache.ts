@@ -1,5 +1,7 @@
 import type { PlanData } from '../types/database.types';
 
+export const PERIODIZATION_SYNCED_EVENT = 'pwa-periodization-synced';
+
 export function readPlanSnapshot(userId: string | undefined): PlanData | null {
   try {
     if (!userId || localStorage.getItem('evolution_plan_owner') !== userId) return null;
@@ -11,9 +13,20 @@ export function readPlanSnapshot(userId: string | undefined): PlanData | null {
 }
 
 /** Compatibility snapshot for existing screens, with explicit account provenance. */
-export function persistPlanSnapshot(plan: PlanData, userId: string): void {
+export function persistPlanSnapshot(plan: PlanData, userId: string, planId?: string): void {
+  if (localStorage.getItem('evolution_plan_owner') !== userId) localStorage.removeItem('evolution_plan_id');
   localStorage.setItem('pwa_client_plan', JSON.stringify(plan));
   localStorage.setItem('evolution_plan_owner', userId);
+  if (planId) localStorage.setItem('evolution_plan_id', planId);
+}
+
+export function readPlanSnapshotId(userId: string): string | undefined {
+  try {
+    if (localStorage.getItem('evolution_plan_owner') === userId) {
+      return localStorage.getItem('evolution_plan_id') ?? undefined;
+    }
+  } catch { /* The session can still be logged without a cached plan identifier. */ }
+  return undefined;
 }
 
 export function bindPlanSnapshot(userId: string | null): void {
@@ -25,4 +38,5 @@ export function bindPlanSnapshot(userId: string | null): void {
   }
   localStorage.removeItem('pwa_client_plan');
   localStorage.removeItem('evolution_plan_owner');
+  localStorage.removeItem('evolution_plan_id');
 }

@@ -15,6 +15,7 @@ export interface SyncResult {
 
 const SESIONES_SELECT = `
   id,
+  client_operation_id,
   fecha,
   notas_generales,
   express_mode,
@@ -50,6 +51,7 @@ type RawEjercicioRow = {
 
 type RawSesionRow = {
   id: string;
+  client_operation_id?: string | null;
   fecha: string;
   notas_generales: string | null;
   express_mode?: boolean | null;
@@ -60,6 +62,7 @@ type RawSesionRow = {
 function formatSessions(data: RawSesionRow[]): LocalSesion[] {
   return data.map((s) => ({
     id: s.id,
+    operation_id: s.client_operation_id ?? undefined,
     fecha: s.fecha,
     notas_sesion: s.notas_generales || '',
     express_mode: s.express_mode ?? undefined,
@@ -73,9 +76,14 @@ function formatSessions(data: RawSesionRow[]): LocalSesion[] {
       rpe: e.rpe_rir,
       descanso: e.descanso,
       notas_ej: '',
+      feedback_estimulo: isStimulus(e.feedback_estimulo) ? e.feedback_estimulo : undefined,
+      feedback_recuperacion: isRecovery(e.feedback_recuperacion) ? e.feedback_recuperacion : undefined,
     })),
   }));
 }
+
+const isStimulus = (value: string | null) => value === 'none' || value === 'good' || value === 'extreme';
+const isRecovery = (value: string | null) => value === 'recovered' || value === 'just_in_time' || value === 'sore';
 
 export async function fetchAthleteSessions(userId: string): Promise<LocalSesion[]> {
   const { data, error } = await supabase
@@ -100,7 +108,10 @@ export function estimateOneRepMax(peso: number | null, repsArray: number[]): num
 
 function sessionPayload(session: LocalSesion) {
   return {
-    ...session,
+    fecha: session.fecha,
+    notas_sesion: session.notas_sesion,
+    express_mode: session.express_mode,
+    express_blocks: session.express_blocks,
     ejercicios: session.ejercicios.map(ej => {
       const repsArray = ej.repsArray || [];
       return {
@@ -132,7 +143,13 @@ async function syncPending(userId: string): Promise<SyncResult> {
   let syncedCount = 0;
 
   let failedCount = 0;
+  const blockedPlans = new Set<string>();
   for (const session of pending) {
+    const planId = session.periodization?.planId;
+    if (planId && blockedPlans.has(planId)) {
+      failedCount++;
+      continue;
+    }
     try {
       // Persist the key BEFORE sending, including for legacy numeric local IDs.
       if (!session.operation_id) {
@@ -143,6 +160,10 @@ async function syncPending(userId: string): Promise<SyncResult> {
         p_cliente_id: userId, p_operation_id: session.operation_id, p_session: sessionPayload(session),
       });
       if (error || !data?.id) throw error || new Error('El servidor no confirmó la sesión.');
+      if (planId) {
+        const { syncSessionPeriodization } = await import('./sessionPeriodization');
+        await syncSessionPeriodization(userId, session);
+      }
       // Merge into the latest snapshot, preserving sessions added while awaiting IO.
       writeSessionsToCache(readSessionsFromCache(userId).map(s => {
         if (s.operation_id !== session.operation_id) return s;
@@ -150,6 +171,7 @@ async function syncPending(userId: string): Promise<SyncResult> {
       }), userId);
       syncedCount++;
     } catch (error) {
+      if (planId) blockedPlans.add(planId);
       console.error('[Sync] La sesión sigue pendiente:', error);
       failedCount++;
     }
@@ -190,7 +212,8 @@ export async function loadAthleteSessions(userId: string): Promise<LocalSesion[]
         });
     }
 
-    const merged = [...sessions, ...stillUnsynced];
+    const pendingOperations = new Set(stillUnsynced.map(session => session.operation_id).filter(Boolean));
+    const merged = [...sessions.filter(session => !pendingOperations.has(session.operation_id)), ...stillUnsynced];
     writeSessionsToCache(merged, userId);
     return merged;
   } catch {

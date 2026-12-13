@@ -19,6 +19,8 @@ import { SaveTemplateModal } from './SaveTemplateModal';
 import { getProtocolsForContext } from '../../lib/protocols';
 import { VolumeTracker } from './VolumeTracker';
 import { PeriodizationPanel } from './PeriodizationPanel';
+import { VolumeReviewPanel } from './VolumeReviewPanel';
+import { reviewVolumeProposal } from '../../lib/volumeReview';
 import type { ProgModalState, ExerciseHistoryEntry } from './SmartBlockBuilderModal';
 import { getDefaultParamsForTemplate } from '../../lib/progressionTemplates';
 import { GeneratedSession } from '../../lib/sessionDistributor';
@@ -85,6 +87,7 @@ export const PlanPlanner: React.FC = () => {
   const [trackerConfig, setTrackerConfig] = useState<any>({});
   const [trackerRules, setTrackerRules] = useState<any[]>([]);
   const [periodizationConfig, setPeriodizationConfig] = useState<PeriodizationConfig | undefined>(undefined);
+  const loadedPlanJson = useRef<string>();
   const [weeklyTargets, setWeeklyTargets] = useState<Record<string, number>>({});
 
   // Recalcular pesos sugeridos según marcas 1RM y configuración de periodización
@@ -368,6 +371,7 @@ export const PlanPlanner: React.FC = () => {
         const planData = planDataList && planDataList.length > 0 ? planDataList[0] : null;
 
         setExistingPlanId(planData?.id ?? null);
+        loadedPlanJson.current = planData?.datos_plan ? JSON.stringify(planData.datos_plan) : undefined;
         if (planData && planData.datos_plan) {
           const p = planData.datos_plan as PlanData;
 
@@ -1103,16 +1107,20 @@ export const PlanPlanner: React.FC = () => {
         }
         planId = pendingNewPlan.current.planId;
       }
-      const { data: savedPlanId, error } = await supabase.rpc('save_trainer_plan', {
+      const planArgs = {
         p_cliente_id: clienteId,
         p_plan_id: planId,
-        p_crear: !existingPlanId,
         p_datos_plan: planDataPayload,
         p_fecha_inicio: portada.startDate || null,
         p_vigencia_dias: parseInt(portada.planVigenciaPlan, 10) || 28,
-      });
+      };
+      const expectedPlan = loadedPlanJson.current;
+      const { data: savedPlanId, error } = existingPlanId && clientProfile?.entrenador_id && expectedPlan
+        ? await supabase.rpc('save_reviewed_trainer_plan', { ...planArgs, p_expected_plan: JSON.parse(expectedPlan) })
+        : await supabase.rpc('save_trainer_plan', { ...planArgs, p_crear: !existingPlanId });
       if (error) throw error;
       if (savedPlanId !== planId) throw new Error('El servidor no confirmó el guardado del plan.');
+      loadedPlanJson.current = JSON.stringify(planDataPayload);
       setExistingPlanId(planId);
       pendingNewPlan.current = null;
 
@@ -1583,6 +1591,19 @@ export const PlanPlanner: React.FC = () => {
           )}
         </div>
 
+        <VolumeReviewPanel
+          proposals={periodizationConfig?.pending_volume_proposals ?? []}
+          onReview={(id, decision) => {
+            try {
+              const result = reviewVolumeProposal({ trainingDays, periodizationConfig }, id, decision);
+              setTrainingDays(result.trainingDays);
+              setPeriodizationConfig(result.periodizationConfig);
+              showToast('Decisión registrada. Guarda el plan para aplicarla.', 'info');
+            } catch (error) {
+              showToast(error instanceof Error ? error.message : 'No se pudo revisar la propuesta.', 'error');
+            }
+          }}
+        />
         <PeriodizationPanel
           config={periodizationConfig}
           setConfig={setPeriodizationConfig}

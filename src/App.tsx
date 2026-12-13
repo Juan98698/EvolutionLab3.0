@@ -121,7 +121,7 @@ const ProtectedPage: React.FC<{
 );
 
 function ActiveWorkoutPage() {
-  const { user } = useSupabase();
+  const { user, profile } = useSupabase();
   const { dayIndex } = useParams();
   const selectedDay = Number(dayIndex);
   const offlineDraft = !user ? readOfflineWorkout() : null;
@@ -134,7 +134,7 @@ function ActiveWorkoutPage() {
   return (
     <ProtectedPage allowedRoles={['cliente', 'entrenador']} label="Sesión Activa">
       {ownerId && Number.isInteger(selectedDay) && selectedDay >= 0
-        ? <ActiveSession key={`${ownerId}:${selectedDay}`} ownerId={ownerId} dayIndex={selectedDay} />
+        ? <ActiveSession key={`${ownerId}:${selectedDay}`} ownerId={ownerId} dayIndex={selectedDay} guided={Boolean(profile?.entrenador_id)} />
         : <Navigate to="/dashboard" replace />}
     </ProtectedPage>
   );

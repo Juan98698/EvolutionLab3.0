@@ -6,10 +6,15 @@ import { syncOfflineSessions, loadAthleteSessions } from '../sessions';
 import { __resetIndexedDbConnectionForTests, idbSet } from '../indexedDbStore';
 import type { LocalSesion } from '../../types/database.types';
 
-const { rpc, fetchRows } = vi.hoisted(() => ({ rpc: vi.fn(), fetchRows: vi.fn() }));
+const { rpc, fetchRows, readPlan, readProfile } = vi.hoisted(() => ({
+  rpc: vi.fn(), fetchRows: vi.fn(), readPlan: vi.fn(), readProfile: vi.fn(),
+}));
 vi.mock('../supabaseClient', () => ({ supabase: {
   rpc,
-  from: () => ({ select() { return this; }, eq() { return this; }, order: fetchRows, insert: vi.fn().mockResolvedValue({ error: null }) }),
+  from: () => ({
+    select() { return this; }, eq() { return this; }, order: fetchRows,
+    maybeSingle: readPlan, single: readProfile, insert: vi.fn().mockResolvedValue({ error: null }),
+  }),
 } }));
 const session = (id = 1): LocalSesion => ({ id, operation_id: `operation-${id}`, fecha: '2026-11-13', notas_sesion: 'Sesión', ejercicios: [{ id_ej: 1, nombre: 'Sentadilla', grupo: 'Pierna', peso: 60, repsArray: [8,8], rpe: 2, descanso: 120 }] });
 beforeEach(async () => {
@@ -20,6 +25,8 @@ beforeEach(async () => {
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
   rpc.mockReset().mockResolvedValue({ data: { id: 'server-uuid', ejercicios: [{ id_ej: 'exercise-uuid' }] }, error: null });
   fetchRows.mockReset().mockResolvedValue({ data: [], error: null });
+  readPlan.mockReset();
+  readProfile.mockReset();
 });
 
 describe('Account-scoped offline sessions', () => {
@@ -105,5 +112,43 @@ describe('Account-scoped offline sessions', () => {
     __resetSessionsCacheForTests([session()], 'A');
     expect(await syncOfflineSessions('A')).toEqual({ syncedCount: 0, failedCount: 0 });
     expect(rpc).not.toHaveBeenCalled();
+  });
+  it('replays a guided workout from offline storage and rebases the proposal on the current plan', async () => {
+    const plan = {
+      trainingDays: [{ id: 'day', name: 'Pierna', exercises: [{
+        id: 'exercise', nombre: 'Sentadilla', grupo_muscular: 'Pierna',
+        variables: { 'series de trabajo': '3', rir: '3' },
+      }] }],
+      periodizationConfig: { enabled: true, semana_actual: 1, total_semanas: 4 },
+    };
+    const edited = structuredClone(plan);
+    edited.trainingDays[0].exercises[0].variables['series de trabajo'] = '4';
+    readPlan.mockResolvedValueOnce({ data: { datos_plan: plan } }).mockResolvedValue({ data: { datos_plan: edited } });
+    readProfile.mockResolvedValue({ data: { entrenador_id: 'coach-A' } });
+    rpc.mockResolvedValueOnce({ data: { id: 'server-uuid' } })
+      .mockResolvedValueOnce({ data: 'stale' })
+      .mockResolvedValueOnce({ data: 'saved' });
+    const offline = session();
+    offline.periodization = { planId: 'plan-A', guided: true };
+    offline.ejercicios[0].feedback_estimulo = 'good';
+    offline.ejercicios[0].feedback_recuperacion = 'recovered';
+    await activateSessionCache('A');
+    await writeSessionsToCache([offline], 'A');
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    await activateSessionCache(null);
+    expect((await syncOfflineSessions('A')).syncedCount).toBe(0);
+    expect(rpc).not.toHaveBeenCalled();
+
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    expect(await syncOfflineSessions('A')).toEqual({ syncedCount: 1, failedCount: 0 });
+    expect(rpc.mock.lastCall).toEqual(['save_session_periodization', expect.objectContaining({
+      p_plan_id: 'plan-A', p_operation_id: 'operation-1', p_expected_plan: edited,
+      p_datos_plan: expect.objectContaining({ periodizationConfig: expect.objectContaining({
+        pending_volume_proposals: [expect.objectContaining({
+          changes: [expect.objectContaining({ fromSets: '4', variables: { 'series de trabajo': '5' } })],
+        })],
+      }) }),
+    })]);
+    expect(readSessionsFromCache('A')[0].id).toBe('server-uuid');
   });
 });

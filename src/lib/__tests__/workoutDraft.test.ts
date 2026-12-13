@@ -11,7 +11,6 @@ const draft: WorkoutDraft = {
   exercises: [{
     id: 'press', nombre: 'Press', grupo: 'Pecho', descanso: 60, descansosReales: [],
     suggestedPeso: '30', suggestedReps: 8, targetRIR: '2',
-    feedback_estimulo: 'good', feedback_recuperacion: 'recovered',
     series: [{ reps: 8, peso: '72.5', done: true }, { reps: 7, peso: '75', done: false }],
   }],
 };
@@ -66,7 +65,10 @@ describe('local workout drafts', () => {
       ...initial,
       revision: 2,
       currentIdx: 1,
-      exercises: [row, { ...press, series: [{ reps: 9, peso: '82.5', done: true }, press.series[1]], descansosReales: [42] },
+      exercises: [row, {
+        ...press, series: [{ reps: 9, peso: '82.5', done: true }, press.series[1]], descansosReales: [42],
+        feedback_estimulo: 'good', feedback_recuperacion: 'recovered', feedbackRecorded: true,
+      },
         { ...standalone, block_id: undefined, block_rest: undefined, transition_rest: undefined, block_tag: undefined }],
       pendingFeedbackIds: [row.id],
       restStartedAt: { [row.id]: 1_722_000 },
@@ -95,6 +97,21 @@ describe('local workout drafts', () => {
     expect(writeWorkoutDraft(next)).toBe('saved');
     expect(readWorkoutDraft(draft.ownerId)).toEqual(next);
     expect(writeWorkoutDraft({ ...next, notes: 'pestaña anterior' })).toBe('changed');
+  });
+
+  it('strips ambiguous old defaults while preserving the workout and explicitly unusual responses', () => {
+    const [exercise] = draft.exercises;
+    localStorage.setItem(key, JSON.stringify({
+      ...draft,
+      exercises: [
+        { ...exercise, feedback_estimulo: 'good', feedback_recuperacion: 'recovered' },
+        { ...exercise, id: 'row', feedback_estimulo: 'extreme', feedback_recuperacion: 'sore' },
+      ],
+    }));
+    const restored = readWorkoutDraft(draft.ownerId);
+    expect(restored?.exercises[0]).toEqual(exercise);
+    expect(restored?.exercises[1]).toMatchObject({ feedback_estimulo: 'extreme', feedback_recuperacion: 'sore' });
+    expect(restored?.rest).toEqual(draft.rest);
   });
 
   it('restores duplicate legacy exercise IDs as distinct exercises with their original sets', () => {

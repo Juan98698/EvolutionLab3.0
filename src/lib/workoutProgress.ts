@@ -109,8 +109,6 @@ export function buildWorkoutExercises(day: TrainingDay, idx: number, weightUnit:
       descanso,
       descansosReales: [],
       series,
-      feedback_estimulo: 'good',
-      feedback_recuperacion: 'recovered',
       rirPercibido: !isNaN(parseFloat(rirRaw)) ? Math.min(4, Math.max(0, Math.round(parseFloat(rirRaw)))) : 2,
       isFunctional: isFunc,
       video_url: ex.video_url || '',

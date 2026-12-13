@@ -314,7 +314,9 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
     const onSessionsUpdated = () => {
       refresh(false);
     };
+    const onReconnect = () => { void refresh(); };
     window.addEventListener(SESSIONS_UPDATED_EVENT, onSessionsUpdated);
+    window.addEventListener('online', onReconnect);
 
     const channel = supabase
       .channel(`historial_${user.id}`)
@@ -335,6 +337,7 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
     return () => {
       cancelled = true;
       window.removeEventListener(SESSIONS_UPDATED_EVENT, onSessionsUpdated);
+      window.removeEventListener('online', onReconnect);
       supabase.removeChannel(channel);
     };
   }, [user]);
@@ -832,7 +835,7 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
           <ErrorBoundary label="Registro de sesión">
             <Suspense fallback={<p role="status">Cargando registro de sesión…</p>}>
-              <AddSesion plan={plan} expired={planExpiration.expired} showToast={showToast} onCancel={() => navigate('/dashboard')} />
+              <AddSesion plan={plan} expired={planExpiration.expired} showToast={showToast} onCancel={() => navigate('/dashboard')} guided={Boolean(profile?.entrenador_id)} />
             </Suspense>
           </ErrorBoundary>
         </div>
@@ -1065,6 +1068,24 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
           </div>
         )}
 
+        {Boolean(plan?.periodizationConfig?.pending_volume_proposals?.length) && (
+          <details className="card" style={{ padding: '1rem', marginBottom: '1rem' }}>
+            <summary style={{ cursor: 'pointer' }}>Cambios de volumen pendientes de tu entrenador</summary>
+            {plan?.periodizationConfig?.pending_volume_proposals?.map(proposal => (
+              <div key={proposal.id} style={{ marginTop: '.75rem', overflowWrap: 'anywhere' }}>
+                <strong>{proposal.kind === 'deload' ? 'Descarga propuesta' : 'Cambio de series propuesto'}</strong>
+                <p style={{ marginBlock: '.25rem' }}>{proposal.reason}</p>
+                <ul style={{ paddingInlineStart: '1.25rem' }}>
+                  {proposal.changes.map(change => (
+                    <li key={`${change.dayIndex}:${change.exerciseIndex}`}>
+                      {change.exerciseName} · {change.fromSets} → {change.variables['series de trabajo']} series
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </details>
+        )}
         {/* WEEK TABS BAR (CALENDAR VIEW) — inside HOY tab */}
         {plan?.periodizationConfig?.enabled && (
           <div className="week-tabs-bar" style={{ display: 'flex', gap: '8px', marginBottom: '16px', overflowX: 'auto', paddingBottom: '4px' }}>

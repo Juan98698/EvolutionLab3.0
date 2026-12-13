@@ -50,6 +50,7 @@ beforeAll(async () => {
   await db.exec(migration('20261113090300_service_session_maintenance.sql'));
   await db.exec(migration('20261204120000_save_trainer_plan_atomically.sql'));
   await db.exec(migration('20261210120000_nutrition_plan_sync.sql'));
+  await db.exec(migration('20261213120000_review_training_volume.sql'));
   await db.exec('CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user()');
 }, 60000);
 afterAll(async () => { await db?.close(); });
@@ -177,6 +178,31 @@ describe('PostgreSQL authorization and transactions', () => {
     await identity(coachB);
     expect((await db.query('SELECT * FROM sesiones_historial')).rows).toHaveLength(0);
     await expect(db.query('SELECT record_training_session($1,$2,$3)', args)).rejects.toThrow(/autorizada/);
+  });
+  it('replays a session once and prevents a stale or unrelated coach from saving a review', async () => {
+    const planId = '50000000-0000-0000-0000-000000000005';
+    const base = { trainingDays: [], periodizationConfig: { enabled: true } };
+    const proposed = { ...base, periodizationConfig: { enabled: true, pending_volume_proposals: [{ id: 'p1' }] } };
+    const reviewed = { ...base, periodizationConfig: { enabled: true, pending_volume_proposals: [], last_volume_review: 'p1' } };
+    await identity(coachB);
+    await db.query('SELECT save_trainer_plan($1,$2,true,$3,NULL,28)', [athleteB, planId, base]);
+    await identity(athleteB);
+    await db.query('SELECT record_training_session($1,$2,$3)', [athleteB, 'volume-op', {
+      fecha: '2026-12-13', ejercicios: [{ nombre_ejercicio: 'Sentadilla', series_reps: [8] }],
+    }]);
+    const periodize = 'SELECT save_session_periodization($1,$2,true,$3,$4) AS status';
+    expect((await db.query(periodize, [planId, 'volume-op', {}, proposed])).rows).toEqual([{ status: 'stale' }]);
+    expect((await db.query(periodize, [planId, 'volume-op', base, proposed])).rows).toEqual([{ status: 'saved' }]);
+    expect((await db.query(periodize, [planId, 'volume-op', base, reviewed])).rows).toEqual([{ status: 'already_applied' }]);
+    const review = 'SELECT save_reviewed_trainer_plan($1,$2,$3,$4,NULL,28) AS id';
+    await expect(db.query(review, [athleteB, planId, proposed, reviewed])).rejects.toMatchObject({ code: '42501' });
+    await identity(coachA);
+    await expect(db.query(review, [athleteB, planId, proposed, reviewed])).rejects.toMatchObject({ code: '42501' });
+    await identity(coachB);
+    await expect(db.query(review, [athleteB, planId, base, reviewed])).rejects.toMatchObject({ code: '40001' });
+    expect((await db.query(review, [athleteB, planId, proposed, reviewed])).rows).toEqual([{ id: planId }]);
+    await identity(athleteB);
+    expect((await db.query('SELECT datos_plan FROM planes WHERE id=$1', [planId])).rows).toEqual([{ datos_plan: reviewed }]);
   });
   it('prevents clients from applying payments', async () => {
     await identity(athleteA);

@@ -1,9 +1,8 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { supabase } from '../lib/supabaseClient';
-import { persistPlanSnapshot } from '../lib/planCache';
+import { persistPlanSnapshot, readPlanSnapshotId } from '../lib/planCache';
 import { activateSessionCache, writeSessionsToCache, readSessionsFromCache, syncOfflineSessions } from '../lib/sessions';
-import { autoRegulatePlanForNextWeek } from '../lib/periodizationEngine';
+import { periodizeRecordedSession } from '../lib/sessionPeriodization';
 import { isFunctionalExercise, lbsToKg } from '../lib/exerciseUtils';
 import type { ActiveExercise, WorkoutDraft } from '../lib/workoutDraft';
 import type { PlanData, ExpressBlockAudit } from '../types/database.types';
@@ -17,10 +16,11 @@ interface Options {
   expressBlocksAudit: ExpressBlockAudit[];
   weightUnit: WorkoutDraft['weightUnit'];
   offlineOnly: boolean;
+  guided: boolean;
   persistence: Pick<ReturnType<typeof useWorkoutDraftPersistence>, 'beginSave' | 'isCurrent' | 'clearAfterSave' | 'endSave'>;
 }
 
-export function useFinalizeWorkout({ ownerId, plan, exercises, sessionNotes, expressBlocksAudit, weightUnit, offlineOnly, persistence }: Options) {
+export function useFinalizeWorkout({ ownerId, plan, exercises, sessionNotes, expressBlocksAudit, weightUnit, offlineOnly, persistence, guided }: Options) {
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
   const { beginSave, isCurrent, clearAfterSave, endSave } = persistence;
@@ -98,6 +98,8 @@ export function useFinalizeWorkout({ ownerId, plan, exercises, sessionNotes, exp
         ejercicios: ejerciciosGuardar,
         express_mode: expressModeActive || undefined,
         express_blocks: expressBlocksAudit.length > 0 ? expressBlocksAudit : undefined,
+        periodization: plan?.periodizationConfig?.enabled
+          ? { planId: readPlanSnapshotId(ownerId), guided } : undefined,
       };
       const savedSession = sesiones.find(session => session.operation_id === nuevaSesion.operation_id);
       if (!savedSession) sesiones.push(nuevaSesion);
@@ -106,44 +108,16 @@ export function useFinalizeWorkout({ ownerId, plan, exercises, sessionNotes, exp
       }
       clearAfterSave(operationId);
 
-      await syncOfflineSessions(ownerId);
-      const savedOnline = navigator.onLine && !readSessionsFromCache(ownerId).some(s => s.operation_id === nuevaSesion.operation_id && typeof s.id === 'number');
-
-
-      // ── Auto-regulation ──
-      if (!savedSession && plan?.periodizationConfig?.enabled) {
+      if (!savedSession && plan && nuevaSesion.periodization) {
         try {
-          const updatedPlan = autoRegulatePlanForNextWeek(
-            plan,
-            ejerciciosGuardar.map(e => ({
-              nombre: e.nombre,
-              repsArray: e.repsArray,
-              peso: e.peso,
-              rir: e.rpe,
-              fecha: e.fecha,
-              descansoReal: e.descansoReal,
-              feedback_estimulo: e.feedback_estimulo,
-              feedback_recuperacion: e.feedback_recuperacion,
-            }))
-          );
-          if (updatedPlan) {
-            persistPlanSnapshot(updatedPlan, ownerId);
-            if (navigator.onLine) {
-              const { data: activePlan } = await supabase
-                .from('planes')
-                .select('id')
-                .eq('cliente_id', ownerId)
-                .eq('activo', true)
-                .maybeSingle();
-              if (activePlan) {
-                await supabase.from('planes').update({ datos_plan: updatedPlan }).eq('id', activePlan.id);
-              }
-            }
-          }
+          const updatedPlan = periodizeRecordedSession(plan, nuevaSesion, guided);
+          if (updatedPlan) persistPlanSnapshot(updatedPlan, ownerId, nuevaSesion.periodization.planId);
         } catch (ePeriod) {
           console.error('Error en auto-regulación:', ePeriod);
         }
       }
+      await syncOfflineSessions(ownerId);
+      const savedOnline = navigator.onLine && !readSessionsFromCache(ownerId).some(s => s.operation_id === nuevaSesion.operation_id && typeof s.id === 'number');
 
       // ── Navigate to summary screen ──
       navigate('/session/complete', {
@@ -177,7 +151,7 @@ export function useFinalizeWorkout({ ownerId, plan, exercises, sessionNotes, exp
       setSaving(false);
     }
   }, [plan, exercises, sessionNotes, expressModeActive, expressBlocksAudit, navigate, weightUnit, ownerId,
-    offlineOnly, beginSave, isCurrent, clearAfterSave, endSave]);
+    offlineOnly, guided, beginSave, isCurrent, clearAfterSave, endSave]);
 
   return { saving, handleSaveSession };
 }
