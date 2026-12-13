@@ -298,15 +298,22 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
       />
     );
 
-    const planButton = screen.getByText(/DISEÑAR PLAN CON ESTOS MACROS/i);
-    expect(planButton).toBeInTheDocument();
+    const nutritionAction = /diseñar plan con estos macros/i;
+    expect(screen.queryByRole('button', { name: nutritionAction })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'PESO (KG)', exact: true }), { target: { value: '72' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'ESTATURA (CM)', exact: true }), { target: { value: '170' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'EDAD', exact: true }), { target: { value: '30' } });
+    const planButton = screen.getByRole('button', { name: nutritionAction });
 
     fireEvent.click(planButton);
 
     expect(onOpenNutritionPlan).toHaveBeenCalledWith(
       mockAthlete,
       expect.objectContaining({
-        peso: expect.any(Number),
+        peso: 72,
+        estatura: 170,
+        edad: 30,
+        target_calorias: expect.any(Number),
       })
     );
   });
