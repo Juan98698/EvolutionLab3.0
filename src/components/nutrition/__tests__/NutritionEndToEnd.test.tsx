@@ -300,9 +300,9 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
 
     const nutritionAction = /diseñar plan con estos macros/i;
     expect(screen.queryByRole('button', { name: nutritionAction })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'PESO (KG)', exact: true }), { target: { value: '72' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'ESTATURA (CM)', exact: true }), { target: { value: '170' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'EDAD', exact: true }), { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText('PESO (KG)', { exact: true }), { target: { value: '72' } });
+    fireEvent.change(screen.getByLabelText('ESTATURA (CM)', { exact: true }), { target: { value: '170' } });
+    fireEvent.change(screen.getByLabelText('EDAD', { exact: true }), { target: { value: '30' } });
     const planButton = screen.getByRole('button', { name: nutritionAction });
 
     fireEvent.click(planButton);
