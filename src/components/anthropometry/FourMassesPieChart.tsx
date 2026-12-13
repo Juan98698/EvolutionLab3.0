@@ -2,14 +2,14 @@ import React from 'react';
 
 interface FourMassesPieChartProps {
   pesoTotal: number;
-  kgMusculo: number;
-  pctMusculo: number;
-  kgGrasa: number;
-  pctGrasa: number;
-  kgOseo: number;
-  pctOseo: number;
-  kgResidual: number;
-  pctResidual: number;
+  kgMusculo?: number;
+  pctMusculo?: number;
+  kgGrasa?: number;
+  pctGrasa?: number;
+  kgOseo?: number;
+  pctOseo?: number;
+  kgResidual?: number;
+  pctResidual?: number;
   size?: number;
 }
 
@@ -38,6 +38,7 @@ export const FourMassesPieChart: React.FC<FourMassesPieChartProps> = ({
     { name: 'Masa Residual', kg: kgResidual, pct: pctResidual, color: '#3b82f6' },
   ];
 
+  const hasAllMasses = segments.every(({ kg, pct }) => kg != null && pct != null);
   let cumulativePct = 0;
 
   return (
@@ -46,12 +47,12 @@ export const FourMassesPieChart: React.FC<FourMassesPieChartProps> = ({
         COMPOSICIÓN CORPORAL (4 MASAS)
       </h4>
 
-      <div style={{ position: 'relative', width: '100%', maxWidth: `${size}px`, aspectRatio: '1/1', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+      {hasAllMasses && <div style={{ position: 'relative', width: '100%', maxWidth: `${size}px`, aspectRatio: '1/1', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
         <svg viewBox={`0 0 ${size} ${size}`} style={{ width: '100%', height: '100%' }}>
           {segments.map((seg, idx) => {
-            const dashArray = `${(seg.pct / 100) * circumference} ${circumference}`;
+            const dashArray = `${((seg.pct ?? 0) / 100) * circumference} ${circumference}`;
             const dashOffset = -((cumulativePct / 100) * circumference);
-            cumulativePct += seg.pct;
+            cumulativePct += seg.pct ?? 0;
 
             return (
               <circle
@@ -85,26 +86,18 @@ export const FourMassesPieChart: React.FC<FourMassesPieChartProps> = ({
             {pesoTotal} kg
           </h3>
         </div>
-      </div>
+      </div>}
 
       {/* Leyenda y Desglose Responsivo */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px 12px', width: '100%', marginTop: '16px', fontSize: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444', flexShrink: 0 }}></span>
-          <span style={{ color: '#1e293b' }}><strong>Muscular:</strong> {kgMusculo} kg ({pctMusculo}%)</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#d97706', flexShrink: 0 }}></span>
-          <span style={{ color: '#1e293b' }}><strong>Grasa:</strong> {kgGrasa} kg ({pctGrasa}%)</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ca8a04', flexShrink: 0 }}></span>
-          <span style={{ color: '#1e293b' }}><strong>Ósea:</strong> {kgOseo} kg ({pctOseo}%)</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#3b82f6', flexShrink: 0 }}></span>
-          <span style={{ color: '#1e293b' }}><strong>Residual:</strong> {kgResidual} kg ({pctResidual}%)</span>
-        </div>
+        {segments.map(({ name, kg, pct, color }) => (
+          <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: color, flexShrink: 0 }} />
+            <span style={{ color: '#1e293b' }}>
+              <strong>{name}:</strong> {kg == null || pct == null ? 'Pendiente' : `${kg} kg (${pct}%)`}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );

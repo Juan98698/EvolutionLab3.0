@@ -270,71 +270,69 @@ export function calculateBodyFatPct(
 // 5. Fraccionamiento de 4 Masas (Grasa, Muscular, Ósea, Residual)
 // ---------------------------------------------------------------------------
 
+export const ANTHROPOMETRY_METHOD_LABELS: Record<ValoracionAntropometrica['metodo'], string> = {
+  Yuhasz: 'Yuhasz (6 pliegues)',
+  Faulkner: 'Faulkner (4 pliegues)',
+  ISAK: 'Perfil ampliado — Carter (6 pliegues)',
+};
+
+export function isRecordedMeasurement(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
 export interface FourMassFractionation {
-  kgGrasa: number;
-  pctGrasa: number;
-  kgMusculo: number;
-  pctMusculo: number;
-  kgOseo: number;
-  pctOseo: number;
+  kgGrasa?: number;
+  pctGrasa?: number;
+  kgMusculo?: number;
+  pctMusculo?: number;
+  kgOseo?: number;
+  pctOseo?: number;
   kgResidual: number;
   pctResidual: number;
-  ratioMusculoGrasa: number;
+  ratioMusculoGrasa?: number;
 }
 
 export function calculateFourMasses(
   pesoKg: number,
   estaturaCm: number,
-  pctGrasa: number,
+  pctGrasa: number | undefined,
   diametros?: DiametrosOseos,
   genero: 'masculino' | 'femenino' = 'masculino',
   // Se mantiene en la firma por compatibilidad con los llamadores existentes; la masa ósea
   // usa la misma ecuación de Rocha para los 3 métodos, así que ya no cambia el cálculo.
   _metodo: 'Yuhasz' | 'Faulkner' | 'ISAK' = 'Yuhasz'
 ): FourMassFractionation {
-  if (pesoKg <= 0) {
-    return {
-      kgGrasa: 0, pctGrasa: 0, kgMusculo: 0, pctMusculo: 0,
-      kgOseo: 0, pctOseo: 0, kgResidual: 0, pctResidual: 0, ratioMusculoGrasa: 0,
-    };
-  }
+  if (!isRecordedMeasurement(pesoKg)) return { kgResidual: 0, pctResidual: 0 };
 
-  const kgGrasa = Math.round(pesoKg * (pctGrasa / 100) * 100) / 100;
+  const kgGrasa = pctGrasa === undefined ? undefined : Math.round(pesoKg * pctGrasa) / 100;
 
-  // Masa Ósea — ecuación de Rocha / von Döbeln (1975), validada para los 3 métodos por igual:
-  // MO (kg) = 3.02 * [(estatura en m)² * diámetro biestiloideo (muñeca) * diámetro bicondíleo
-  // del fémur (rodilla) * 400] ^ 0.712. Usa solo muñeca y rodilla — el codo NO forma parte de
-  // esta fórmula publicada, así que solo se usa como respaldo si falta la medición de muñeca.
-  // No existe una variante publicada que incorpore biiliocrestal/biacromial para masa ósea;
-  // esos diámetros se muestran en el reporte como datos de referencia del perfil ISAK completo.
-  let kgOseo = 0;
-  const munecaCm = diametros?.anteroposterior || diametros?.codo;
-  if (munecaCm && diametros?.rodilla && estaturaCm > 0) {
+  // Rocha usa los diámetros biestiloideo de muñeca y bicondíleo del fémur, en metros.
+  let kgOseo: number | undefined;
+  const munecaCm = diametros?.muneca_biestiloidea;
+  const rodillaCm = diametros?.rodilla;
+  if (isRecordedMeasurement(munecaCm) && isRecordedMeasurement(rodillaCm) && isRecordedMeasurement(estaturaCm)) {
     const estaturaM = estaturaCm / 100;
     const munecaM = munecaCm / 100;
-    const rodillaM = diametros.rodilla / 100;
-    kgOseo = 3.02 * Math.pow(estaturaM * estaturaM * munecaM * rodillaM * 400, 0.712);
-  } else {
-    // Estimación de masa ósea estandarizada por sexo
-    kgOseo = pesoKg * (genero === 'femenino' ? 0.12 : 0.14);
+    const rodillaM = rodillaCm / 100;
+    const estimatedBoneMass = 3.02 * Math.pow(estaturaM ** 2 * munecaM * rodillaM * 400, 0.712);
+    kgOseo = Math.round(estimatedBoneMass * 100) / 100;
   }
-
-  kgOseo = Math.round(kgOseo * 100) / 100;
-  const pctOseo = Math.round((kgOseo / pesoKg) * 100 * 10) / 10;
+  const pctOseo = kgOseo === undefined ? undefined : Math.round(kgOseo / pesoKg * 1000) / 10;
 
   // Masa Residual (Wurch)
   const kgResidual = Math.round(pesoKg * (genero === 'femenino' ? 0.209 : 0.241) * 100) / 100;
   const pctResidual = Math.round((kgResidual / pesoKg) * 100 * 10) / 10;
 
   // Masa Muscular (Diferencial Matiegka)
-  const kgMusculo = Math.max(0, Math.round((pesoKg - (kgGrasa + kgOseo + kgResidual)) * 100) / 100);
-  const pctMusculo = Math.round((kgMusculo / pesoKg) * 100 * 10) / 10;
-
-  const ratioMusculoGrasa = kgGrasa > 0 ? Math.round((kgMusculo / kgGrasa) * 100) / 100 : 0;
+  const kgMusculo = kgGrasa === undefined || kgOseo === undefined
+    ? undefined
+    : Math.max(0, Math.round((pesoKg - (kgGrasa + kgOseo + kgResidual)) * 100) / 100);
+  const pctMusculo = kgMusculo === undefined ? undefined : Math.round(kgMusculo / pesoKg * 1000) / 10;
+  const ratioMusculoGrasa = kgMusculo === undefined || !kgGrasa ? undefined : Math.round(kgMusculo / kgGrasa * 100) / 100;
 
   return {
     kgGrasa,
-    pctGrasa: Math.round(pctGrasa * 10) / 10,
+    pctGrasa: pctGrasa === undefined ? undefined : Math.round(pctGrasa * 10) / 10,
     kgMusculo,
     pctMusculo,
     kgOseo,
@@ -630,22 +628,28 @@ export function processFullAnthropometry(input: {
   const bmiInfo = calculateBMI(input.peso, input.estatura);
 
   // 2. % Grasa
-  const pctGrasa = calculateBodyFatPct(pliegues, input.metodo, genero);
-  const fatInfo = classifyBodyFat(pctGrasa, genero);
+  const plieguesBase = [pliegues.triceps, pliegues.subescapular, pliegues.suprailiaco || pliegues.supraespinal];
+  const plieguesGrasa = [...plieguesBase, pliegues.abdominal];
+  if (input.metodo !== 'Faulkner') plieguesGrasa.push(pliegues.muslo, pliegues.pantorrilla);
+  const pctGrasa = plieguesGrasa.every(isRecordedMeasurement) ? calculateBodyFatPct(pliegues, input.metodo, genero) : undefined;
+  const fatInfo = pctGrasa === undefined ? undefined : classifyBodyFat(pctGrasa, genero);
 
   // 3. Masas
   const masses = calculateFourMasses(input.peso, input.estatura, pctGrasa, diametros, genero, input.metodo);
-  const muscleInfo = classifyMuscleMass(masses.pctMusculo, genero);
+  const muscleInfo = masses.pctMusculo === undefined ? undefined : classifyMuscleMass(masses.pctMusculo, genero);
 
   // 4. Somatotipo
-  const somato = calculateSomatotype(input.peso, input.estatura, pliegues, perimetros, diametros);
+  const medidasSomatotipo = [...plieguesBase, pliegues.pantorrilla, diametros.codo, diametros.rodilla, perimetros.brazo_contraido, perimetros.pantorrilla];
+  const somato = medidasSomatotipo.every(isRecordedMeasurement)
+    ? calculateSomatotype(input.peso, input.estatura, pliegues, perimetros, diametros)
+    : undefined;
 
   // 5. Metabolismo y Macros
   const energy = calculateEnergyAndMacros(
     input.peso,
     input.estatura,
     input.edad,
-    pctGrasa,
+    pctGrasa ?? 0,
     input.frecuencia_entreno || '3-4',
     input.ajuste_calorico_pct || 0,
     input.g_proteina_kg || 2.0,
@@ -674,10 +678,10 @@ export function processFullAnthropometry(input: {
     imc: bmiInfo.imc,
     clasificacion_imc: bmiInfo.categoria,
     pct_grasa: masses.pctGrasa,
-    clasificacion_grasa: fatInfo.categoria,
+    clasificacion_grasa: fatInfo?.categoria,
     kg_grasa: masses.kgGrasa,
     pct_musculo: masses.pctMusculo,
-    clasificacion_musculo: muscleInfo.categoria,
+    clasificacion_musculo: muscleInfo?.categoria,
     kg_musculo: masses.kgMusculo,
     pct_oseo: masses.pctOseo,
     kg_oseo: masses.kgOseo,

@@ -432,6 +432,7 @@ export interface DiametrosOseos {
   biiliocrestal?: number;
   biliocrestal?: number;
   biacromial?: number;
+  muneca_biestiloidea?: number;
   anteroposterior?: number;
   transversal?: number;
 }

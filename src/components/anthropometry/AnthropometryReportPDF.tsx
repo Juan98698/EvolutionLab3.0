@@ -4,6 +4,8 @@ import SomatochartCanvas from './SomatochartCanvas';
 import FourMassesPieChart from './FourMassesPieChart';
 import {
   getSomatotypeDiagnostic,
+  ANTHROPOMETRY_METHOD_LABELS,
+  isRecordedMeasurement,
   classifyMuscleFatRatio,
   calculateWaterRequirement,
   calculateCardiometabolicRisk,
@@ -15,6 +17,10 @@ interface AnthropometryReportPDFProps {
   trainerProfile: Profile | null;
 }
 
+function formatMeasurement(value: number | undefined, unit: string): string {
+  return isRecordedMeasurement(value) ? `${value} ${unit}` : '—';
+}
+
 export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
   valoracion,
   atletaNombre,
@@ -23,23 +29,24 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
   const brandName = trainerProfile?.marca?.nombre_display || trainerProfile?.nombre || 'EVOLUTION LAB';
   const brandEslogan = trainerProfile?.marca?.eslogan || 'Sistemas de Entrenamiento & Nutrición de Alta Precisión';
 
-  const pctGrasa = valoracion.pct_grasa || 0;
-  const pctMusculo = valoracion.pct_musculo || 0;
+  const pctGrasa = valoracion.pct_grasa;
+  const pctMusculo = valoracion.pct_musculo;
   const isFemenino = valoracion.genero === 'femenino';
   const generoStr = isFemenino ? 'Mujeres' : 'Hombres';
-  const diametros = (valoracion.diametros || {}) as any;
+  const diametros = valoracion.diametros;
+  const methodLabel = ANTHROPOMETRY_METHOD_LABELS[valoracion.metodo];
 
-  const ratioVal = valoracion.ratio_musculo_grasa || 0;
-  const ratioInfo = classifyMuscleFatRatio(ratioVal, valoracion.genero || 'masculino');
+  const ratioVal = valoracion.ratio_musculo_grasa;
+  const ratioInfo = classifyMuscleFatRatio(ratioVal ?? 0, valoracion.genero || 'masculino');
   const waterStr = valoracion.agua_recomendada_l || calculateWaterRequirement(valoracion.peso, valoracion.frecuencia_entreno || '3-4').rangoStr;
 
   const cardioResult = calculateCardiometabolicRisk(
     valoracion.perimetros?.cintura || 0,
     valoracion.perimetros?.cadera,
-    valoracion.estatura || 170,
+    valoracion.estatura,
     valoracion.genero || 'masculino',
     atletaNombre,
-    valoracion.metodo || 'ISAK'
+    methodLabel
   );
 
   const fatRows = isFemenino
@@ -145,7 +152,7 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
             <div><strong>Estatura Sentado:</strong> {valoracion.estatura_sentado} cm</div>
           ) : null}
           <div><strong>IMC:</strong> {valoracion.imc} kg/m²</div>
-          <div><strong>Método:</strong> {valoracion.metodo}</div>
+          <div><strong>Método:</strong> {methodLabel}</div>
           <div><strong>Frecuencia:</strong> {valoracion.frecuencia_entreno ? `${valoracion.frecuencia_entreno} días/sem` : '3-4 días/sem'}</div>
           <div><strong>Objetivo:</strong> {valoracion.objetivo || 'Recomposición Corporal'}</div>
         </div>
@@ -156,14 +163,14 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
             <div>
               <span style={{ fontSize: '10px', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>⚖️ Ratio Músculo / Grasa</span>
               <div style={{ fontSize: '15px', fontWeight: 900, color: '#0f172a', marginTop: '2px' }}>
-                {ratioVal} <span style={{ fontSize: '11px', color: ratioInfo.color, fontWeight: 800 }}>({ratioInfo.nivel})</span>
+                {ratioVal == null ? 'Pendiente' : ratioVal} {ratioVal != null && <span style={{ fontSize: '11px', color: ratioInfo.color, fontWeight: 800 }}>({ratioInfo.nivel})</span>}
               </div>
               <div style={{ fontSize: '10px', color: '#334155', fontWeight: 600, marginTop: '3px' }}>
-                Tienes <strong>{ratioVal} kg</strong> de músculo por cada <strong>1 kg</strong> de grasa.
+                {ratioVal == null ? 'Requiere masa muscular y grasa.' : <>Tienes <strong>{ratioVal} kg</strong> de músculo por cada <strong>1 kg</strong> de grasa.</>}
               </div>
             </div>
             <div style={{ fontSize: '10px', color: '#475569', textAlign: 'right', maxWidth: '140px', lineHeight: '1.3' }}>
-              {ratioInfo.desc}
+              {ratioVal != null && ratioInfo.desc}
             </div>
           </div>
 
@@ -184,41 +191,35 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '20px' }}>
           {/* Somatocarta con Maniquíes */}
           <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '12px', background: '#fafafa', textAlign: 'center' }}>
-            <SomatochartCanvas
-              x={valoracion.somatotipo?.x || 0}
-              y={valoracion.somatotipo?.y || 0}
-              endo={valoracion.somatotipo?.endo || 0}
-              meso={valoracion.somatotipo?.meso || 0}
-              ecto={valoracion.somatotipo?.ecto || 0}
-              width={330}
-              height={260}
-            />
+            {valoracion.somatotipo
+              ? <SomatochartCanvas {...valoracion.somatotipo} width={330} height={260} />
+              : <p>Somatocarta pendiente por falta de medidas.</p>}
           </div>
 
           {/* Gráfico Circular Torta (4 Masas) */}
           <FourMassesPieChart
             pesoTotal={valoracion.peso}
-            kgMusculo={valoracion.kg_musculo || 0}
-            pctMusculo={valoracion.pct_musculo || 0}
-            kgGrasa={valoracion.kg_grasa || 0}
-            pctGrasa={valoracion.pct_grasa || 0}
-            kgOseo={valoracion.kg_oseo || 0}
-            pctOseo={valoracion.pct_oseo || 0}
-            kgResidual={valoracion.kg_residual || 0}
-            pctResidual={valoracion.pct_residual || 0}
+            kgMusculo={valoracion.kg_musculo}
+            pctMusculo={valoracion.pct_musculo}
+            kgGrasa={valoracion.kg_grasa}
+            pctGrasa={valoracion.pct_grasa}
+            kgOseo={valoracion.kg_oseo}
+            pctOseo={valoracion.pct_oseo}
+            kgResidual={valoracion.kg_residual}
+            pctResidual={valoracion.pct_residual}
             size={240}
           />
         </div>
 
         {/* Diagnóstico Explicativo del Somatotipo para el Cliente */}
-        <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '16px', marginBottom: '24px' }}>
+        {valoracion.somatotipo && <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '16px', marginBottom: '24px' }}>
           <h4 style={{ margin: '0 0 6px', fontSize: '13px', fontWeight: 800, color: '#0369a1', fontFamily: 'Orbitron, sans-serif', display: 'flex', alignItems: 'center', gap: '6px' }}>
             💡 DIAGNÓSTICO EXPLICATIVO DEL BIOTIPO & SOMATOTIPO
           </h4>
           <p style={{ margin: 0, fontSize: '12px', color: '#0c4a6e', lineHeight: '1.5' }}>
             {somatoDiagnostic}
           </p>
-        </div>
+        </div>}
 
         <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '12px', textAlign: 'center', fontSize: '10px', color: '#94a3b8' }}>
           Documento generado por {brandName} — Página 1 de 3
@@ -251,12 +252,12 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
             <div style={{ background: '#334155', color: 'white', padding: '6px 10px', fontSize: '11px', fontWeight: 800 }}>PLIEGUES CUTÁNEOS (MM)</div>
             <table style={{ width: '100%', fontSize: '11px', borderCollapse: 'collapse' }}>
               <tbody>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Tríceps:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.pliegues?.triceps || 0} mm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Subescapular:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.pliegues?.subescapular || 0} mm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Suprailíaco:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.pliegues?.suprailiaco || 0} mm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Abdominal:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.pliegues?.abdominal || 0} mm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Muslo:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.pliegues?.muslo || 0} mm</td></tr>
-                <tr><td style={{ padding: '4px 8px' }}>Pantorrilla:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.pliegues?.pantorrilla || 0} mm</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Tríceps:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.pliegues?.triceps, 'mm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Subescapular:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.pliegues?.subescapular, 'mm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Suprailíaco:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.pliegues?.suprailiaco, 'mm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Abdominal:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.pliegues?.abdominal, 'mm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Muslo:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.pliegues?.muslo, 'mm')}</td></tr>
+                <tr><td style={{ padding: '4px 8px' }}>Pantorrilla:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.pliegues?.pantorrilla, 'mm')}</td></tr>
               </tbody>
             </table>
           </div>
@@ -266,13 +267,13 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
             <div style={{ background: '#334155', color: 'white', padding: '6px 10px', fontSize: '11px', fontWeight: 800 }}>PERÍMETROS (CM)</div>
             <table style={{ width: '100%', fontSize: '11px', borderCollapse: 'collapse' }}>
               <tbody>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Brazo:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.perimetros?.brazo || 0} cm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Brazo Contraído:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.perimetros?.brazo_contraido || 0} cm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Tórax:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.perimetros?.torax || 0} cm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Cintura:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.perimetros?.cintura || 0} cm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Cadera:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.perimetros?.cadera || 0} cm</td></tr>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Muslo:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.perimetros?.muslo || 0} cm</td></tr>
-                <tr><td style={{ padding: '4px 8px' }}>Pantorrilla:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{valoracion.perimetros?.pantorrilla || 0} cm</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Brazo:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.perimetros?.brazo, 'cm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Brazo Contraído:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.perimetros?.brazo_contraido, 'cm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Tórax:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.perimetros?.torax, 'cm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Cintura:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.perimetros?.cintura, 'cm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Cadera:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.perimetros?.cadera, 'cm')}</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Muslo:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.perimetros?.muslo, 'cm')}</td></tr>
+                <tr><td style={{ padding: '4px 8px' }}>Pantorrilla:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(valoracion.perimetros?.pantorrilla, 'cm')}</td></tr>
               </tbody>
             </table>
           </div>
@@ -282,18 +283,16 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
             <div style={{ background: '#334155', color: 'white', padding: '6px 10px', fontSize: '11px', fontWeight: 800 }}>DIÁMETROS (CM)</div>
             <table style={{ width: '100%', fontSize: '11px', borderCollapse: 'collapse' }}>
               <tbody>
-                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Codo:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{diametros?.codo || 0} cm</td></tr>
-                <tr style={{ borderBottom: valoracion.metodo === 'ISAK' ? '1px solid #f1f5f9' : 'none' }}><td style={{ padding: '4px 8px' }}>Rodilla:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{diametros?.rodilla || 0} cm</td></tr>
+                <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Codo:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(diametros?.codo, 'cm')}</td></tr>
+                <tr style={{ borderBottom: valoracion.metodo === 'ISAK' ? '1px solid #f1f5f9' : 'none' }}><td style={{ padding: '4px 8px' }}>Rodilla (bicondíleo femoral):</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(diametros?.rodilla, 'cm')}</td></tr>
+                <tr><td style={{ padding: '4px 8px' }}>Muñeca (biestiloideo):</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(diametros?.muneca_biestiloidea, 'cm')}</td></tr>
                 {valoracion.metodo === 'ISAK' ? (
                   <>
-                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Anteroposterior (Muñeca):</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{diametros?.anteroposterior || 0} cm</td></tr>
-                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Biiliocrestal:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{diametros?.biiliocrestal || 0} cm</td></tr>
-                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Biacromial:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{diametros?.biacromial || 0} cm</td></tr>
-                    <tr><td style={{ padding: '4px 8px' }}>Transversal:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{diametros?.transversal || 0} cm</td></tr>
+                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Biiliocrestal:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(diametros?.biiliocrestal, 'cm')}</td></tr>
+                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ padding: '4px 8px' }}>Biacromial:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(diametros?.biacromial, 'cm')}</td></tr>
+                    <tr><td style={{ padding: '4px 8px' }}>Transversal:</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{formatMeasurement(diametros?.transversal, 'cm')}</td></tr>
                   </>
-                ) : (
-                  <tr><td style={{ padding: '4px 8px' }}>Anteroposterior (Muñeca):</td><td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700 }}>{diametros?.anteroposterior || 0} cm</td></tr>
-                )}
+                ) : null}
               </tbody>
             </table>
           </div>
@@ -351,7 +350,7 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
             </thead>
             <tbody>
               {fatRows.map((r, i) => {
-                const isMatch = pctGrasa >= r.min && pctGrasa <= r.max;
+                const isMatch = pctGrasa != null && pctGrasa > 0 && pctGrasa >= r.min && pctGrasa <= r.max;
                 return (
                   <tr
                     key={i}
@@ -388,7 +387,7 @@ export const AnthropometryReportPDF: React.FC<AnthropometryReportPDFProps> = ({
             </thead>
             <tbody>
               {muscleRows.map((r, i) => {
-                const isMatch = pctMusculo >= r.min && pctMusculo <= r.max;
+                const isMatch = pctMusculo != null && pctMusculo >= r.min && pctMusculo <= r.max;
                 return (
                   <tr
                     key={i}

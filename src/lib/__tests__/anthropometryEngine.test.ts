@@ -101,13 +101,22 @@ describe('anthropometryEngine Library', () => {
 
   describe('calculateFourMasses', () => {
     it('fracciona los 4 componentes de masa corporal (Grasa, Muscular, Ósea, Residual)', () => {
-      const masses = calculateFourMasses(70, 175, 15, { codo: 6.8, rodilla: 9.5 }, 'masculino');
+      const masses = calculateFourMasses(70, 175, 15, { muneca_biestiloidea: 6.5, rodilla: 9.5 }, 'masculino');
 
       expect(masses.kgGrasa).toBe(10.5);
       expect(masses.kgOseo).toBeGreaterThan(6);
       expect(masses.kgResidual).toBeGreaterThan(10);
       expect(masses.kgMusculo).toBeGreaterThan(25);
       expect(masses.ratioMusculoGrasa).toBeGreaterThan(2);
+    });
+
+    it.each([
+      { codo: 6.8, rodilla: 9.5, anteroposterior: 20 },
+      { muneca_biestiloidea: 6.5, codo: 6.8 },
+      { muneca_biestiloidea: -6.5, rodilla: 9.5 },
+    ])('deja pendientes las masas ósea y muscular cuando falta un diámetro válido: %j', (diametros) => {
+      const masses = calculateFourMasses(70, 170, 15, diametros);
+      expect(masses).toMatchObject({ kgGrasa: 10.5, kgOseo: undefined, kgMusculo: undefined, ratioMusculoGrasa: undefined });
     });
   });
 
@@ -169,7 +178,7 @@ describe('anthropometryEngine Library', () => {
         objetivo: 'Perder Grasa Corporal',
         pliegues: { triceps: 35, subescapular: 40, suprailiaco: 38, abdominal: 36, muslo: 60, pantorrilla: 40, antebrazo: 12, supraespinal: 15 },
         perimetros: { brazo: 32, brazo_contraido: 34.5, torax: 100.3, cintura: 86, cadera: 109.9, muslo: 65.8, pantorrilla: 40.5, cefalico: 56 },
-        diametros: { codo: 5.8, rodilla: 9, biiliocrestal: 28, biacromial: 38, anteroposterior: 4.6, transversal: 30 },
+        diametros: { codo: 5.8, rodilla: 9, biiliocrestal: 28, biacromial: 38, muneca_biestiloidea: 4.6, transversal: 30 },
         genero: 'femenino',
       });
 
@@ -199,7 +208,7 @@ describe('anthropometryEngine Library', () => {
 
       expect(resultMale.genero).toBe('masculino');
       expect(resultMale.clasificacion_grasa).toBeDefined();
-      expect(resultMale.clasificacion_musculo).toBeDefined();
+      expect(resultMale.clasificacion_musculo).toBeUndefined();
     });
   });
 
@@ -343,7 +352,8 @@ describe('anthropometryEngine Library', () => {
 
       expect(val1.diametros?.biiliocrestal).toBe(28);
       expect(val2.diametros?.biliocrestal).toBe(28);
-      expect(val1.pct_oseo).toBeCloseTo(val2.pct_oseo || 0, 1);
+      expect(val1.pct_oseo).toBeUndefined();
+      expect(val2.pct_oseo).toBeUndefined();
     });
   });
 });

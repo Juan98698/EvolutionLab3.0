@@ -145,10 +145,10 @@ export const SomatochartCanvas: React.FC<SomatochartCanvasProps> = ({
         <text x={mesoApexX} y={mesoApexY - 8} fill="#fde047" fontSize="10" fontWeight="900" textAnchor="middle" fontFamily="Orbitron, sans-serif">
           MESOMORFIA ({meso})
         </text>
-        <text x={endoApexX - 5} y={endoApexY + 16} fill="#4ade80" fontSize="10" fontWeight="900" textAnchor="middle" fontFamily="Orbitron, sans-serif">
+        <text x={20} y={endoApexY + 16} fill="#4ade80" fontSize="10" fontWeight="900" textAnchor="start" fontFamily="Orbitron, sans-serif">
           ENDOMORFIA ({endo})
         </text>
-        <text x={ectoApexX + 5} y={ectoApexY + 16} fill="#38bdf8" fontSize="10" fontWeight="900" textAnchor="middle" fontFamily="Orbitron, sans-serif">
+        <text x={width - 20} y={ectoApexY + 16} fill="#38bdf8" fontSize="10" fontWeight="900" textAnchor="end" fontFamily="Orbitron, sans-serif">
           ECTOMORFIA ({ecto})
         </text>
 

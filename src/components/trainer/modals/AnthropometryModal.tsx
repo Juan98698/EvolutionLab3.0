@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../../lib/supabaseClient';
 import { Profile, ValoracionAntropometrica } from '../../../types/database.types';
-import { processFullAnthropometry, getSomatotypeDiagnostic } from '../../../lib/anthropometryEngine';
+import { ANTHROPOMETRY_METHOD_LABELS, getSomatotypeDiagnostic, isRecordedMeasurement, processFullAnthropometry } from '../../../lib/anthropometryEngine';
 import SomatochartCanvas from '../../anthropometry/SomatochartCanvas';
 import FourMassesPieChart from '../../anthropometry/FourMassesPieChart';
 import AnthropometryReportPDF from '../../anthropometry/AnthropometryReportPDF';
@@ -18,6 +18,10 @@ interface AnthropometryModalProps {
   onOpenNutritionPlan?: (atleta: Profile, valuation: ValoracionAntropometrica) => void;
 }
 
+function recordedMeasurements(values: Record<string, number | ''>): Record<string, number> {
+  return Object.fromEntries(Object.entries(values).filter((entry): entry is [string, number] => isRecordedMeasurement(entry[1])));
+}
+
 export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
   isOpen,
   onClose,
@@ -27,9 +31,10 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
   onOpenNutritionPlan,
 }) => {
   const [activeTab, setActiveTab] = useState<'medidas' | 'macros' | 'resultados'>('medidas');
-  const [metodo, setMetodo] = useState<'Yuhasz' | 'Faulkner' | 'ISAK'>('Yuhasz');
+  const [metodo, setMetodo] = useState<ValoracionAntropometrica['metodo']>('Yuhasz');
   const [saving, setSaving] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [latestValuation, setLatestValuation] = useState<ValoracionAntropometrica | null>(null);
 
   // Handlers para permitir borrar inputs completamente sin que quede un '0' colgado
   const handleNumInput = (val: string, setter: (n: any) => void) => {
@@ -56,10 +61,10 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
   };
 
   // Datos básicos
-  const [peso, setPeso] = useState<number | ''>(70);
-  const [estatura, setEstatura] = useState<number | ''>(170);
-  const [estaturaSentado, setEstaturaSentado] = useState<number | ''>(90);
-  const [edad, setEdad] = useState<number | ''>(25);
+  const [peso, setPeso] = useState<number | ''>('');
+  const [estatura, setEstatura] = useState<number | ''>('');
+  const [estaturaSentado, setEstaturaSentado] = useState<number | ''>('');
+  const [edad, setEdad] = useState<number | ''>('');
   const [genero, setGenero] = useState<'masculino' | 'femenino'>(atleta?.sexo || 'masculino');
   const getAjusteDefault = (obj: string): number => {
     if (!obj) return 0;
@@ -80,39 +85,13 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
   };
 
   // Pliegues (mm)
-  const [pliegues, setPliegues] = useState<Record<string, number | ''>>({
-    triceps: 12,
-    subescapular: 14,
-    suprailiaco: 15,
-    abdominal: 18,
-    muslo: 20,
-    pantorrilla: 16,
-    antebrazo: 10,
-    supraespinal: 12,
-  });
+  const [pliegues, setPliegues] = useState<Record<string, number | ''>>({});
 
   // Perímetros (cm)
-  const [perimetros, setPerimetros] = useState<Record<string, number | ''>>({
-    brazo: 32,
-    brazo_contraido: 34,
-    torax: 95,
-    cintura: 80,
-    cadera: 98,
-    muslo: 58,
-    pantorrilla: 37,
-    cefalico: 56,
-  });
+  const [perimetros, setPerimetros] = useState<Record<string, number | ''>>({});
 
   // Diámetros (cm)
-  const [diametros, setDiametros] = useState<Record<string, number | ''>>({
-    codo: 6.8,
-    rodilla: 9.5,
-    biiliocrestal: 28,
-    biliocrestal: 28,
-    biacromial: 38,
-    anteroposterior: 20,
-    transversal: 30,
-  });
+  const [diametros, setDiametros] = useState<Record<string, number | ''>>({});
 
   // Balance y Macros
   const [ajusteCaloricoPct, setAjusteCaloricoPct] = useState<number | ''>(() => getAjusteDefault(atleta?.objetivo || 'Recomposición Corporal'));
@@ -120,50 +99,45 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
   const [gGrasaKg, setGGrasaKg] = useState<number | ''>(1.0);
 
   useEffect(() => {
-    if (isOpen && atleta?.id) {
-      const loadLatestValuation = async () => {
-        try {
-          const query = supabase.from('valoraciones_antropometricas');
-          if (!query || typeof query.select !== 'function') return;
+    if (!isOpen || !atleta.id) return;
+    let current = true;
+    const loadLatestValuation = async () => {
+      try {
+        const { data, error } = await supabase.from('valoraciones_antropometricas')
+          .select('*')
+          .eq('cliente_id', atleta.id)
+          .order('fecha', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
 
-          const { data, error } = await query
-            .select('*')
-            .eq('cliente_id', atleta.id)
-            .order('fecha', { ascending: false })
-            .limit(1)
-            .maybeSingle();
+        if (current && !error) setLatestValuation(data);
+      } catch (err) {
+        console.error('Error al cargar última valoración:', err);
+      }
+    };
 
-          if (data && !error) {
-            if (data.peso !== undefined && data.peso !== null) setPeso(data.peso);
-            if (data.estatura !== undefined && data.estatura !== null) setEstatura(data.estatura);
-            if (data.estatura_sentado !== undefined && data.estatura_sentado !== null) setEstaturaSentado(data.estatura_sentado);
-            if (data.edad !== undefined && data.edad !== null) setEdad(data.edad);
-            if (data.genero) setGenero(data.genero as 'masculino' | 'femenino');
-            if (data.metodo) setMetodo(data.metodo as 'Yuhasz' | 'Faulkner' | 'ISAK');
-            if (data.objetivo) setObjetivo(data.objetivo);
-            if (data.frecuencia_entreno) setFrecuenciaEntreno(data.frecuencia_entreno);
-            if (data.pliegues) setPliegues((prev) => ({ ...prev, ...data.pliegues }));
-            if (data.perimetros) setPerimetros((prev) => ({ ...prev, ...data.perimetros }));
-            if (data.diametros) setDiametros((prev) => ({ ...prev, ...data.diametros }));
-            if (data.ajuste_calorico_pct !== undefined && data.ajuste_calorico_pct !== null) {
-              setAjusteCaloricoPct(data.ajuste_calorico_pct);
-            }
-            if (data.macros?.proteina?.gPerKg) setGProteinaKg(data.macros.proteina.gPerKg);
-            if (data.macros?.grasa?.gPerKg) setGGrasaKg(data.macros.grasa.gPerKg);
-          } else {
-            const initObj = atleta.objetivo || 'Recomposición Corporal';
-            setObjetivo(initObj);
-            setGenero(atleta.sexo || 'masculino');
-            setAjusteCaloricoPct(getAjusteDefault(initObj));
-          }
-        } catch (err) {
-          console.error('Error al cargar última valoración:', err);
-        }
-      };
+    void loadLatestValuation();
+    return () => { current = false; };
+  }, [isOpen, atleta.id]);
 
-      loadLatestValuation();
-    }
-  }, [isOpen, atleta?.id, atleta?.objetivo, atleta?.sexo]);
+  const loadPreviousMeasurements = (previous: ValoracionAntropometrica) => {
+    setPeso(previous.peso || '');
+    setEstatura(previous.estatura || '');
+    setEstaturaSentado(previous.estatura_sentado || '');
+    setEdad(previous.edad || '');
+    if (previous.genero) setGenero(previous.genero);
+    setMetodo(previous.metodo);
+    if (previous.objetivo) setObjetivo(previous.objetivo);
+    if (previous.frecuencia_entreno) setFrecuenciaEntreno(previous.frecuencia_entreno);
+    setPliegues(recordedMeasurements({ ...previous.pliegues }));
+    setPerimetros(recordedMeasurements({ ...previous.perimetros }));
+    const { anteroposterior: _legacyWrist, ...measuredDiameters } = previous.diametros ?? {};
+    setDiametros(recordedMeasurements(measuredDiameters));
+    setAjusteCaloricoPct(previous.ajuste_calorico_pct ?? getAjusteDefault(previous.objetivo || objetivo));
+    if (previous.macros?.proteina?.gPerKg) setGProteinaKg(previous.macros.proteina.gPerKg);
+    if (previous.macros?.grasa?.gPerKg) setGGrasaKg(previous.macros.grasa.gPerKg);
+  };
 
   const dialogRef = useModalA11y<HTMLDivElement>({
     isOpen,
@@ -172,36 +146,34 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Filtrar perímetros para excluir cefálico si el método no es ISAK
-  const cleanPerimetros = Object.fromEntries(
-    Object.entries(perimetros)
-      .filter(([k]) => metodo === 'ISAK' || k !== 'cefalico')
-      .map(([k, v]) => [k, Number(v) || 0])
-  );
+  const cleanPerimetros = recordedMeasurements(perimetros);
+  if (metodo !== 'ISAK') delete cleanPerimetros.cefalico;
 
   // Cálculo en tiempo real de la valoración completa
-  const computed: ValoracionAntropometrica = processFullAnthropometry({
-    cliente_id: atleta.id,
-    entrenador_id: trainerProfile?.id,
-    fecha: new Date().toISOString().split('T')[0],
-    edad: Number(edad) || 0,
-    peso: Number(peso) || 0,
-    estatura: Number(estatura) || 0,
-    estatura_sentado: metodo === 'ISAK' ? (Number(estaturaSentado) || 0) : undefined,
-    metodo,
-    objetivo,
-    frecuencia_entreno: frecuenciaEntreno,
-    pliegues: Object.fromEntries(Object.entries(pliegues).map(([k, v]) => [k, Number(v) || 0])),
-    perimetros: cleanPerimetros,
-    diametros: Object.fromEntries(Object.entries(diametros).map(([k, v]) => [k, Number(v) || 0])),
-    ajuste_calorico_pct: ajusteCaloricoPct === '' ? 0 : Number(ajusteCaloricoPct),
-    g_proteina_kg: Number(gProteinaKg) || 0,
-    g_grasa_kg: Number(gGrasaKg) || 0,
-    genero,
-  });
+  const computed = isRecordedMeasurement(peso) && isRecordedMeasurement(estatura) && isRecordedMeasurement(edad) && Number.isInteger(edad)
+    ? processFullAnthropometry({
+      cliente_id: atleta.id,
+      entrenador_id: trainerProfile?.id,
+      fecha: new Date().toISOString().split('T')[0],
+      edad,
+      peso,
+      estatura,
+      estatura_sentado: metodo === 'ISAK' && isRecordedMeasurement(estaturaSentado) ? estaturaSentado : undefined,
+      metodo,
+      objetivo,
+      frecuencia_entreno: frecuenciaEntreno,
+      pliegues: recordedMeasurements(pliegues),
+      perimetros: cleanPerimetros,
+      diametros: recordedMeasurements(diametros),
+      ajuste_calorico_pct: ajusteCaloricoPct === '' ? 0 : Number(ajusteCaloricoPct),
+      g_proteina_kg: Number(gProteinaKg) || 0,
+      g_grasa_kg: Number(gGrasaKg) || 0,
+      genero,
+    }) : null;
 
   // Guardar en Supabase
   const handleSave = async () => {
+    if (!computed) return;
     setSaving(true);
     try {
       // Garantizar que entrenador_id esté poblado si trainerProfile.id venía nulo
@@ -244,6 +216,7 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
 
   // Generar y Descargar PDF Nativo de 3 páginas en 1 clic
   const handleDownloadPDF = async () => {
+    if (!computed) return;
     setDownloadingPdf(true);
     try {
       const page1Element = document.getElementById('anthropometry-pdf-page-1');
@@ -254,29 +227,18 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
         throw new Error('No se encontraron las páginas del informe PDF.');
       }
 
-      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
       const pdfWidth = pdf.internal.pageSize.getWidth();
       const pdfHeight = pdf.internal.pageSize.getHeight();
 
-      // Renderizar Página 1
-      const canvas1 = await html2canvas(page1Element, { scale: 2, useCORS: true });
-      const imgData1 = canvas1.toDataURL('image/png');
-      const height1 = (canvas1.height * pdfWidth) / canvas1.width;
-      pdf.addImage(imgData1, 'PNG', 0, 0, pdfWidth, Math.min(pdfHeight, height1));
-
-      // Renderizar Página 2
-      pdf.addPage();
-      const canvas2 = await html2canvas(page2Element, { scale: 2, useCORS: true });
-      const imgData2 = canvas2.toDataURL('image/png');
-      const height2 = (canvas2.height * pdfWidth) / canvas2.width;
-      pdf.addImage(imgData2, 'PNG', 0, 0, pdfWidth, Math.min(pdfHeight, height2));
-
-      // Renderizar Página 3
-      pdf.addPage();
-      const canvas3 = await html2canvas(page3Element, { scale: 2, useCORS: true });
-      const imgData3 = canvas3.toDataURL('image/png');
-      const height3 = (canvas3.height * pdfWidth) / canvas3.width;
-      pdf.addImage(imgData3, 'PNG', 0, 0, pdfWidth, Math.min(pdfHeight, height3));
+      for (const [index, pdfPage] of [page1Element, page2Element, page3Element].entries()) {
+        if (index > 0) pdf.addPage();
+        const canvas = await html2canvas(pdfPage, { scale: 2, useCORS: true });
+        const scale = Math.min(pdfWidth / canvas.width, pdfHeight / canvas.height);
+        const fittedWidth = canvas.width * scale;
+        const fittedHeight = canvas.height * scale;
+        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pdfWidth - fittedWidth) / 2, 0, fittedWidth, fittedHeight, undefined, 'FAST');
+      }
 
       pdf.save(`Valoracion_${atleta.nombre.replace(/\s+/g, '_')}_${computed.fecha}.pdf`);
 
@@ -314,17 +276,18 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
 
         {/* Desplegable de Método Antropométrico */}
         <div style={{ marginBottom: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px', padding: '12px' }}>
-          <label style={{ display: 'block', fontSize: '12px', fontWeight: 800, fontFamily: 'Inter, sans-serif', color: '#91b6a1', marginBottom: '6px' }}>
+          <label htmlFor="anthropometry-method" style={{ display: 'block', fontSize: '12px', fontWeight: 800, fontFamily: 'Inter, sans-serif', color: '#91b6a1', marginBottom: '6px' }}>
             SELECCIONA EL MÉTODO DE EVALUACIÓN:
           </label>
           <select
+            id="anthropometry-method"
             value={metodo}
-            onChange={(e) => setMetodo(e.target.value as any)}
+            onChange={(e) => setMetodo(e.target.value as ValoracionAntropometrica['metodo'])}
             style={{ width: '100%', background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(145, 182, 161,0.3)', borderRadius: '8px', color: 'white', padding: '10px', fontSize: '13px', fontFamily: 'Inter, sans-serif' }}
           >
-            <option value="Yuhasz">Rose Guimares (YUHASZ) — 6 Pliegues (Estándar Deportivo)</option>
-            <option value="Faulkner">Rose Guimares (FAULKNER) — 4 Pliegues</option>
-            <option value="ISAK">Método Avanzado (ISAK 5 Componentes / Pliegues + Perímetros + Diámetros)</option>
+            {Object.entries(ANTHROPOMETRY_METHOD_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
           </select>
         </div>
 
@@ -353,18 +316,23 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
         {/* PESTAÑA 1: MEDIDAS Y PLIEGUES */}
         {activeTab === 'medidas' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {latestValuation?.cliente_id === atleta.id && (
+              <button type="button" className="btn btn-ghost" onClick={() => loadPreviousMeasurements(latestValuation)}>
+                Cargar última valoración ({latestValuation.fecha})
+              </button>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>PESO (KG)</label>
-                <input type="number" value={peso} onChange={(e) => handleNumInput(e.target.value, setPeso)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px', boxSizing: 'border-box' }} />
+                <label htmlFor="anthropometry-peso" style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>PESO (KG)</label>
+                <input id="anthropometry-peso" type="number" value={peso} onChange={(e) => handleNumInput(e.target.value, setPeso)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px', boxSizing: 'border-box' }} />
               </div>
               <div>
-                <label style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>ESTATURA (CM)</label>
-                <input type="number" value={estatura} onChange={(e) => handleNumInput(e.target.value, setEstatura)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px', boxSizing: 'border-box' }} />
+                <label htmlFor="anthropometry-estatura" style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>ESTATURA (CM)</label>
+                <input id="anthropometry-estatura" type="number" value={estatura} onChange={(e) => handleNumInput(e.target.value, setEstatura)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px', boxSizing: 'border-box' }} />
               </div>
               <div>
-                <label style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>EDAD</label>
-                <input type="number" value={edad} onChange={(e) => handleNumInput(e.target.value, setEdad)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px', boxSizing: 'border-box' }} />
+                <label htmlFor="anthropometry-edad" style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>EDAD</label>
+                <input id="anthropometry-edad" type="number" value={edad} onChange={(e) => handleNumInput(e.target.value, setEdad)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px', boxSizing: 'border-box' }} />
               </div>
               <div>
                 <label style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>SEXO / GÉNERO</label>
@@ -394,8 +362,8 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
               </div>
               {metodo === 'ISAK' && (
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>ESTATURA SENTADO (CM)</label>
-                  <input type="number" value={estaturaSentado} onChange={(e) => handleNumInput(e.target.value, setEstaturaSentado)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px', boxSizing: 'border-box' }} />
+                  <label htmlFor="anthropometry-estaturaSentado" style={{ fontSize: '12px', color: '#a4b0a8', display: 'block', marginBottom: '4px' }}>ESTATURA SENTADO (CM)</label>
+                  <input id="anthropometry-estaturaSentado" type="number" value={estaturaSentado} onChange={(e) => handleNumInput(e.target.value, setEstaturaSentado)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px', boxSizing: 'border-box' }} />
                 </div>
               )}
             </div>
@@ -405,38 +373,38 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
               <h4 style={{ fontSize: '12px', fontFamily: 'Inter, sans-serif', color: '#91b6a1', margin: '12px 0 8px' }}>PLIEGUES CUTÁNEOS (MM)</h4>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Tríceps</label>
-                  <input type="number" value={pliegues.triceps} onChange={(e) => handleNestedNumInput('triceps', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-pliegues-triceps" style={{ fontSize: '12px', color: '#a4b0a8' }}>Tríceps</label>
+                  <input id="anthropometry-pliegues-triceps" type="number" value={pliegues.triceps ?? ''} onChange={(e) => handleNestedNumInput('triceps', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Subescapular</label>
-                  <input type="number" value={pliegues.subescapular} onChange={(e) => handleNestedNumInput('subescapular', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-pliegues-subescapular" style={{ fontSize: '12px', color: '#a4b0a8' }}>Subescapular</label>
+                  <input id="anthropometry-pliegues-subescapular" type="number" value={pliegues.subescapular ?? ''} onChange={(e) => handleNestedNumInput('subescapular', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Suprailíaco</label>
-                  <input type="number" value={pliegues.suprailiaco} onChange={(e) => handleNestedNumInput('suprailiaco', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-pliegues-suprailiaco" style={{ fontSize: '12px', color: '#a4b0a8' }}>Suprailíaco</label>
+                  <input id="anthropometry-pliegues-suprailiaco" type="number" value={pliegues.suprailiaco ?? ''} onChange={(e) => handleNestedNumInput('suprailiaco', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Abdominal</label>
-                  <input type="number" value={pliegues.abdominal} onChange={(e) => handleNestedNumInput('abdominal', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-pliegues-abdominal" style={{ fontSize: '12px', color: '#a4b0a8' }}>Abdominal</label>
+                  <input id="anthropometry-pliegues-abdominal" type="number" value={pliegues.abdominal ?? ''} onChange={(e) => handleNestedNumInput('abdominal', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Muslo</label>
-                  <input type="number" value={pliegues.muslo} onChange={(e) => handleNestedNumInput('muslo', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-pliegues-muslo" style={{ fontSize: '12px', color: '#a4b0a8' }}>Muslo</label>
+                  <input id="anthropometry-pliegues-muslo" type="number" value={pliegues.muslo ?? ''} onChange={(e) => handleNestedNumInput('muslo', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Pantorrilla</label>
-                  <input type="number" value={pliegues.pantorrilla} onChange={(e) => handleNestedNumInput('pantorrilla', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-pliegues-pantorrilla" style={{ fontSize: '12px', color: '#a4b0a8' }}>Pantorrilla</label>
+                  <input id="anthropometry-pliegues-pantorrilla" type="number" value={pliegues.pantorrilla ?? ''} onChange={(e) => handleNestedNumInput('pantorrilla', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 {metodo === 'ISAK' && (
                   <>
                     <div>
-                      <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Antebrazo</label>
-                      <input type="number" value={pliegues.antebrazo} onChange={(e) => handleNestedNumInput('antebrazo', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                      <label htmlFor="anthropometry-pliegues-antebrazo" style={{ fontSize: '12px', color: '#a4b0a8' }}>Antebrazo</label>
+                      <input id="anthropometry-pliegues-antebrazo" type="number" value={pliegues.antebrazo ?? ''} onChange={(e) => handleNestedNumInput('antebrazo', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                     </div>
                     <div>
-                      <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Supraespinal</label>
-                      <input type="number" value={pliegues.supraespinal} onChange={(e) => handleNestedNumInput('supraespinal', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                      <label htmlFor="anthropometry-pliegues-supraespinal" style={{ fontSize: '12px', color: '#a4b0a8' }}>Supraespinal</label>
+                      <input id="anthropometry-pliegues-supraespinal" type="number" value={pliegues.supraespinal ?? ''} onChange={(e) => handleNestedNumInput('supraespinal', e.target.value, pliegues, setPliegues)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                     </div>
                   </>
                 )}
@@ -448,37 +416,37 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
               <h4 style={{ fontSize: '12px', fontFamily: 'Inter, sans-serif', color: '#91b6a1', margin: '12px 0 8px' }}>PERÍMETROS CORPORALES (CM)</h4>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Brazo</label>
-                  <input type="number" value={perimetros.brazo} onChange={(e) => handleNestedNumInput('brazo', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-perimetros-brazo" style={{ fontSize: '12px', color: '#a4b0a8' }}>Brazo</label>
+                  <input id="anthropometry-perimetros-brazo" type="number" value={perimetros.brazo ?? ''} onChange={(e) => handleNestedNumInput('brazo', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Brazo Contraído</label>
-                  <input type="number" value={perimetros.brazo_contraido} onChange={(e) => handleNestedNumInput('brazo_contraido', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-perimetros-brazo_contraido" style={{ fontSize: '12px', color: '#a4b0a8' }}>Brazo Contraído</label>
+                  <input id="anthropometry-perimetros-brazo_contraido" type="number" value={perimetros.brazo_contraido ?? ''} onChange={(e) => handleNestedNumInput('brazo_contraido', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Tórax</label>
-                  <input type="number" value={perimetros.torax} onChange={(e) => handleNestedNumInput('torax', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-perimetros-torax" style={{ fontSize: '12px', color: '#a4b0a8' }}>Tórax</label>
+                  <input id="anthropometry-perimetros-torax" type="number" value={perimetros.torax ?? ''} onChange={(e) => handleNestedNumInput('torax', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Cintura</label>
-                  <input type="number" value={perimetros.cintura} onChange={(e) => handleNestedNumInput('cintura', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-perimetros-cintura" style={{ fontSize: '12px', color: '#a4b0a8' }}>Cintura</label>
+                  <input id="anthropometry-perimetros-cintura" type="number" value={perimetros.cintura ?? ''} onChange={(e) => handleNestedNumInput('cintura', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Cadera</label>
-                  <input type="number" value={perimetros.cadera} onChange={(e) => handleNestedNumInput('cadera', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-perimetros-cadera" style={{ fontSize: '12px', color: '#a4b0a8' }}>Cadera</label>
+                  <input id="anthropometry-perimetros-cadera" type="number" value={perimetros.cadera ?? ''} onChange={(e) => handleNestedNumInput('cadera', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Muslo</label>
-                  <input type="number" value={perimetros.muslo} onChange={(e) => handleNestedNumInput('muslo', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-perimetros-muslo" style={{ fontSize: '12px', color: '#a4b0a8' }}>Muslo</label>
+                  <input id="anthropometry-perimetros-muslo" type="number" value={perimetros.muslo ?? ''} onChange={(e) => handleNestedNumInput('muslo', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Pantorrilla</label>
-                  <input type="number" value={perimetros.pantorrilla} onChange={(e) => handleNestedNumInput('pantorrilla', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-perimetros-pantorrilla" style={{ fontSize: '12px', color: '#a4b0a8' }}>Pantorrilla</label>
+                  <input id="anthropometry-perimetros-pantorrilla" type="number" value={perimetros.pantorrilla ?? ''} onChange={(e) => handleNestedNumInput('pantorrilla', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 {metodo === 'ISAK' && (
                   <div>
-                    <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Perímetro Cefálico</label>
-                    <input type="number" value={perimetros.cefalico} onChange={(e) => handleNestedNumInput('cefalico', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                    <label htmlFor="anthropometry-perimetros-cefalico" style={{ fontSize: '12px', color: '#a4b0a8' }}>Perímetro Cefálico</label>
+                    <input id="anthropometry-perimetros-cefalico" type="number" value={perimetros.cefalico ?? ''} onChange={(e) => handleNestedNumInput('cefalico', e.target.value, perimetros, setPerimetros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                   </div>
                 )}
               </div>
@@ -489,34 +457,34 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
               <h4 style={{ fontSize: '12px', fontFamily: 'Inter, sans-serif', color: '#91b6a1', margin: '12px 0 8px' }}>DIÁMETROS ÓSEOS (CM)</h4>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Codo</label>
-                  <input type="number" step="0.1" value={diametros.codo} onChange={(e) => handleNestedNumInput('codo', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-diametros-codo" style={{ fontSize: '12px', color: '#a4b0a8' }}>Codo</label>
+                  <input id="anthropometry-diametros-codo" type="number" step="0.1" value={diametros.codo ?? ''} onChange={(e) => handleNestedNumInput('codo', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Rodilla</label>
-                  <input type="number" step="0.1" value={diametros.rodilla} onChange={(e) => handleNestedNumInput('rodilla', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-diametros-rodilla" style={{ fontSize: '12px', color: '#a4b0a8' }}>Rodilla (diámetro bicondíleo del fémur)</label>
+                  <input id="anthropometry-diametros-rodilla" type="number" step="0.1" value={diametros.rodilla ?? ''} onChange={(e) => handleNestedNumInput('rodilla', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 <div>
-                  <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Anteroposterior (Muñeca)</label>
-                  <input type="number" step="0.1" value={diametros.anteroposterior} onChange={(e) => handleNestedNumInput('anteroposterior', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                  <label htmlFor="anthropometry-diametros-muneca_biestiloidea" style={{ fontSize: '12px', color: '#a4b0a8' }}>Muñeca (diámetro biestiloideo)</label>
+                  <input id="anthropometry-diametros-muneca_biestiloidea" type="number" step="0.1" value={diametros.muneca_biestiloidea ?? ''} onChange={(e) => handleNestedNumInput('muneca_biestiloidea', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                 </div>
                 {metodo === 'ISAK' && (
                   <>
                     <div>
-                      <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Biiliocrestal</label>
-                      <input type="number" step="0.1" value={diametros.biiliocrestal || diametros.biliocrestal} onChange={(e) => {
+                      <label htmlFor="anthropometry-diametros-biiliocrestal" style={{ fontSize: '12px', color: '#a4b0a8' }}>Biiliocrestal</label>
+                      <input id="anthropometry-diametros-biiliocrestal" type="number" step="0.1" value={diametros.biiliocrestal ?? diametros.biliocrestal ?? ''} onChange={(e) => {
                         handleNestedNumInput('biiliocrestal', e.target.value, diametros, (newD) => {
                           setDiametros({ ...newD, biliocrestal: newD.biiliocrestal });
                         });
                       }} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                     </div>
                     <div>
-                      <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Biacromial</label>
-                      <input type="number" step="0.1" value={diametros.biacromial} onChange={(e) => handleNestedNumInput('biacromial', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                      <label htmlFor="anthropometry-diametros-biacromial" style={{ fontSize: '12px', color: '#a4b0a8' }}>Biacromial</label>
+                      <input id="anthropometry-diametros-biacromial" type="number" step="0.1" value={diametros.biacromial ?? ''} onChange={(e) => handleNestedNumInput('biacromial', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                     </div>
                     <div>
-                      <label style={{ fontSize: '12px', color: '#a4b0a8' }}>Transversal</label>
-                      <input type="number" step="0.1" value={diametros.transversal} onChange={(e) => handleNestedNumInput('transversal', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
+                      <label htmlFor="anthropometry-diametros-transversal" style={{ fontSize: '12px', color: '#a4b0a8' }}>Transversal</label>
+                      <input id="anthropometry-diametros-transversal" type="number" step="0.1" value={diametros.transversal ?? ''} onChange={(e) => handleNestedNumInput('transversal', e.target.value, diametros, setDiametros)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '6px' }} />
                     </div>
                   </>
                 )}
@@ -526,7 +494,11 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
         )}
 
         {/* PESTAÑA 2: BALANCE Y MACROS */}
-        {activeTab === 'macros' && (
+        {!computed && (
+          <p role="status">Registra el peso, la estatura y la edad en años cumplidos para ver los resultados, guardar o descargar el informe.</p>
+        )}
+
+        {activeTab === 'macros' && computed && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px' }}>
               <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', padding: '10px', borderRadius: '8px' }}>
@@ -550,13 +522,13 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '12px', color: '#3b82f6', fontWeight: 800 }}>PROTEÍNA (G / KG PESO)</label>
-                <input type="number" step="0.1" value={gProteinaKg} onChange={(e) => handleNumInput(e.target.value, setGProteinaKg)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px' }} />
+                <label htmlFor="anthropometry-gProteinaKg" style={{ fontSize: '12px', color: '#3b82f6', fontWeight: 800 }}>PROTEÍNA (G / KG PESO)</label>
+                <input id="anthropometry-gProteinaKg" type="number" step="0.1" value={gProteinaKg} onChange={(e) => handleNumInput(e.target.value, setGProteinaKg)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px' }} />
                 <span style={{ fontSize: '12px', color: '#a4b0a8' }}>Total: {computed.macros?.proteina.grams}g ({computed.macros?.proteina.calories} kcal)</span>
               </div>
               <div>
-                <label style={{ fontSize: '12px', color: '#f59e0b', fontWeight: 800 }}>GRASA (G / KG PESO)</label>
-                <input type="number" step="0.1" value={gGrasaKg} onChange={(e) => handleNumInput(e.target.value, setGGrasaKg)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px' }} />
+                <label htmlFor="anthropometry-gGrasaKg" style={{ fontSize: '12px', color: '#f59e0b', fontWeight: 800 }}>GRASA (G / KG PESO)</label>
+                <input id="anthropometry-gGrasaKg" type="number" step="0.1" value={gGrasaKg} onChange={(e) => handleNumInput(e.target.value, setGGrasaKg)} style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: 'white', padding: '8px' }} />
                 <span style={{ fontSize: '12px', color: '#a4b0a8' }}>Total: {computed.macros?.grasa.grams}g ({computed.macros?.grasa.calories} kcal)</span>
               </div>
               <div>
@@ -603,49 +575,46 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
         )}
 
         {/* PESTAÑA 3: RESULTADOS Y SOMATOCARTA */}
-        {activeTab === 'resultados' && (
+        {activeTab === 'resultados' && computed && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', width: '100%' }}>
               <div style={{ width: '100%', overflow: 'hidden' }}>
-                <SomatochartCanvas
-                  x={computed.somatotipo?.x || 0}
-                  y={computed.somatotipo?.y || 0}
-                  endo={computed.somatotipo?.endo || 0}
-                  meso={computed.somatotipo?.meso || 0}
-                  ecto={computed.somatotipo?.ecto || 0}
-                />
+                {computed.somatotipo ? <SomatochartCanvas {...computed.somatotipo} /> : (
+                  <p>Somatocarta pendiente. Completa los pliegues, los perímetros de brazo contraído y pantorrilla, y los diámetros de codo y rodilla.</p>
+                )}
               </div>
 
               <div style={{ width: '100%', overflow: 'hidden' }}>
                 <FourMassesPieChart
                   pesoTotal={computed.peso}
-                  kgMusculo={computed.kg_musculo || 0}
-                  pctMusculo={computed.pct_musculo || 0}
-                  kgGrasa={computed.kg_grasa || 0}
-                  pctGrasa={computed.pct_grasa || 0}
-                  kgOseo={computed.kg_oseo || 0}
-                  pctOseo={computed.pct_oseo || 0}
-                  kgResidual={computed.kg_residual || 0}
-                  pctResidual={computed.pct_residual || 0}
+                  kgMusculo={computed.kg_musculo}
+                  pctMusculo={computed.pct_musculo}
+                  kgGrasa={computed.kg_grasa}
+                  pctGrasa={computed.pct_grasa}
+                  kgOseo={computed.kg_oseo}
+                  pctOseo={computed.pct_oseo}
+                  kgResidual={computed.kg_residual}
+                  pctResidual={computed.pct_residual}
                   size={220}
                 />
+                {computed.kg_oseo == null && <p>Registra los diámetros de muñeca y rodilla para calcular la masa ósea.</p>}
               </div>
             </div>
 
             {/* Diagnóstico explicativo en el modal */}
-            <div style={{ background: 'rgba(145, 182, 161, 0.05)', border: '1px solid rgba(145, 182, 161, 0.2)', borderRadius: '12px', padding: '14px' }}>
+            {computed.somatotipo && <div style={{ background: 'rgba(145, 182, 161, 0.05)', border: '1px solid rgba(145, 182, 161, 0.2)', borderRadius: '12px', padding: '14px' }}>
               <h4 style={{ margin: '0 0 6px', fontSize: '12px', fontWeight: 800, color: '#91b6a1', fontFamily: 'Inter, sans-serif' }}>
                 💡 DIAGNÓSTICO DEL SOMATOTIPO PARA EL ATLETA:
               </h4>
               <p style={{ margin: 0, fontSize: '12px', color: 'rgba(255,255,255,0.85)', lineHeight: '1.5' }}>
                 {getSomatotypeDiagnostic(
-                  computed.somatotipo?.endo || 0,
-                  computed.somatotipo?.meso || 0,
-                  computed.somatotipo?.ecto || 0,
+                  computed.somatotipo.endo,
+                  computed.somatotipo.meso,
+                  computed.somatotipo.ecto,
                   atleta.nombre
                 )}
               </p>
-            </div>
+            </div>}
 
             {/* Previsualización del PDF de 3 páginas en vivo */}
             <div style={{ background: '#334155', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px', padding: '16px', overflow: 'hidden' }}>
@@ -666,13 +635,6 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
           </div>
         )}
 
-        {/* Plantilla PDF en segundo plano cuando no está en la pestaña 3 para garantizar que la descarga nunca falle */}
-        {activeTab !== 'resultados' && (
-          <div style={{ position: 'absolute', left: '-9999px', top: '-9999px', pointerEvents: 'none' }}>
-            <AnthropometryReportPDF valoracion={computed} atletaNombre={atleta.nombre} trainerProfile={trainerProfile} />
-          </div>
-        )}
-
         {/* Acciones del Modal por Pestaña */}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '16px' }}>
           {activeTab === 'medidas' && (
@@ -688,12 +650,12 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
           )}
 
           {activeTab === 'resultados' && (
-            <button onClick={handleDownloadPDF} disabled={downloadingPdf} style={{ padding: '10px 18px', borderRadius: '8px', border: '1px solid rgba(145, 182, 161,0.4)', background: 'rgba(145, 182, 161,0.1)', color: '#91b6a1', fontWeight: 800, cursor: 'pointer', fontFamily: 'Inter, sans-serif', fontSize: '12px' }}>
+            <button onClick={handleDownloadPDF} disabled={!computed || downloadingPdf} style={{ padding: '10px 18px', borderRadius: '8px', border: '1px solid rgba(145, 182, 161,0.4)', background: 'rgba(145, 182, 161,0.1)', color: '#91b6a1', fontWeight: 800, cursor: 'pointer', fontFamily: 'Inter, sans-serif', fontSize: '12px' }}>
               {downloadingPdf ? 'GENERANDO PDF...' : '📄 DESCARGAR PDF MARCA BLANCA'}
             </button>
           )}
 
-          {onOpenNutritionPlan && (
+          {onOpenNutritionPlan && computed && (
             <button
               type="button"
               onClick={() => onOpenNutritionPlan(atleta, computed)}
@@ -716,7 +678,7 @@ export const AnthropometryModal: React.FC<AnthropometryModalProps> = ({
             </button>
           )}
 
-          <button onClick={handleSave} disabled={saving} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: 'var(--theme-primary)', color: '#000', fontWeight: 900, cursor: 'pointer', fontFamily: 'Inter, sans-serif', fontSize: '12px' }}>
+          <button onClick={handleSave} disabled={!computed || saving} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: 'var(--theme-primary)', color: '#000', fontWeight: 900, cursor: 'pointer', fontFamily: 'Inter, sans-serif', fontSize: '12px' }}>
             {saving ? 'GUARDANDO...' : '💾 GUARDAR VALORACIÓN'}
           </button>
         </div>

@@ -43,11 +43,11 @@ describe('Scientific Validation Suite — Benchmark Academic Cases', () => {
     it('calculates bone mass via von Döbeln (1964) / Rocha (1975) equation', () => {
       // Benchmark: 170cm height, 6.5cm wrist diameter, 9.5cm knee diameter
       // MO = 3.02 * [(1.7^2 * 0.065 * 0.095 * 400)^0.712]
-      const diametros = { anteroposterior: 6.5, rodilla: 9.5 };
+      const diametros = { muneca_biestiloidea: 6.5, rodilla: 9.5, codo: 6.8 };
       const fourMasses = calculateFourMasses(70, 170, 15, diametros, 'masculino');
-      expect(fourMasses.kgOseo).toBeGreaterThan(8);
-      expect(fourMasses.kgOseo).toBeLessThan(14);
-      expect(fourMasses.pctOseo).toBeGreaterThan(10);
+      expect(fourMasses.kgOseo).toBe(12.24);
+      expect(fourMasses.pctOseo).toBe(17.5);
+      expect(calculateFourMasses(70, 170, 15, { ...diametros, codo: 8.2 }).kgOseo).toBe(12.24);
     });
 
     it('calculates BMR using Mifflin-St Jeor (1990) academic benchmark', () => {
