@@ -153,7 +153,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
       },
       onAuthStateChange: (callback: any) => {
         authListeners.add(callback);
-        setTimeout(() => {
+        const initialSessionTimer = window.setTimeout(() => {
           const activeProfile = window.localStorage.getItem('pwa_user_profile');
           if (!activeProfile) {
             callback('INITIAL_SESSION', null);
@@ -175,7 +175,11 @@ export function installSupabaseMock(supabase: SupabaseClient) {
           };
           callback('INITIAL_SESSION', mockSession);
         }, 10);
-        return { data: { subscription: { unsubscribe: () => { authListeners.delete(callback); } } } };
+        const unsubscribe = () => {
+          window.clearTimeout(initialSessionTimer);
+          authListeners.delete(callback);
+        };
+        return { data: { subscription: { unsubscribe } } };
       },
       resetPasswordForEmail: () => Promise.resolve({ error: null }),
       verifyOtp: ({ email, token, type }: { email: string; token: string; type: string }) => {
