@@ -27,7 +27,7 @@ export const externalBarcodeLatencyMs = 1_200;
 export const teamIndicatorsLatencyMs = 1_250;
 export const athleteProfileLatencyMs = 1_200;
 
-const plan = {
+export const performancePlan = {
   id: 'f45ccbf8-672e-483a-8d03-776053f04bf2', activo: true, cliente_id: performanceAthlete.id,
   creador_id: trainer.id,
   datos_plan: {
@@ -56,10 +56,10 @@ function dataFor(url: URL, single: boolean): unknown {
   }
   if (url.pathname === '/rest/v1/planes') {
     if (url.searchParams.get('creador_id') === `eq.${trainer.id}`) {
-      return athletes.map(() => ({ datos_plan: plan.datos_plan }));
+      return athletes.map(() => ({ datos_plan: performancePlan.datos_plan }));
     }
     const client = url.searchParams.get('cliente_id');
-    const rows = client?.includes(performanceAthlete.id) ? [plan] : [];
+    const rows = client?.includes(performanceAthlete.id) ? [performancePlan] : [];
     return single ? rows[0] ?? null : rows;
   }
   if (url.pathname === '/rest/v1/ejercicios_globales') return catalog;

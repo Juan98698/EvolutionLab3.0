@@ -155,7 +155,7 @@ test('La PWA instala lo necesario para iniciar y reabrir una superserie sin red'
   expect(startup['evolution:startup:pwa-registration']).toBeGreaterThanOrEqual(startup['evolution:startup:athlete-ready']);
   const precached = await cachedPaths(page, 'workbox-precache');
   expect(precached.some(path => /\/ActiveSession-.*\.js$/.test(path))).toBe(true);
-  expect(precached.filter(path => /\/(?:NutritionPlannerModal|foodCatalog|PlanPlanner|AdminDashboard|foodBarcodeCamera|foodLabelOcr|jspdf)[.-]/.test(path))).toEqual([]);
+  expect(precached.filter(path => /\/(?:OnboardingModal|AthletePeriodizationDialog|NutritionPlannerModal|foodCatalog|PlanPlanner|AdminDashboard|foodBarcodeCamera|foodLabelOcr|jspdf)[.-]/.test(path))).toEqual([]);
 
   await context.setOffline(true);
   await startWorkout(page);

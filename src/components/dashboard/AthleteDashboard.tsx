@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabaseClient';
 import NotificationCard from './NotificationCard';
 import NotificationsEmptyState from './NotificationsEmptyState';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { useOnline } from '../../hooks/useOnline';
 import { useLocation, useNavigate } from 'react-router-dom';
 import confetti from 'canvas-confetti';
 import { useSupabase } from '../../context/SupabaseContext';
@@ -34,7 +35,6 @@ import {
 } from '../../lib/notifications';
 import Toast from '../common/Toast';
 import GamificacionPanel from './GamificacionPanel';
-import { OnboardingModal } from '../common/OnboardingModal';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { subscribirNotificacionesPush, verificarSuscripcionPushActiva } from '../../lib/pushNotifications';
 import { loadBrandFonts } from '../../lib/dynamicFonts';
@@ -44,6 +44,7 @@ import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { completeStartup } from '../../lib/startupPerformance';
 
 const AddSesion = lazyWithRetry(() => import('./AddSesion'));
+const OnboardingModal = lazyWithRetry(() => import('../common/OnboardingModal'));
 const PreWorkoutPrompt = lazyWithRetry(() => import('./PreWorkoutPrompt'));
 const ShareableProgressCard = lazyWithRetry(() => import('./ShareableProgressCard'));
 const PeriodizationDialog = lazyWithRetry(() => import('./AthletePeriodizationDialog'));
@@ -53,11 +54,12 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
   const location = useLocation();
   const navigate = useNavigate();
   const { user, profile, isSoloClient, refreshProfile } = useSupabase();
+  const online = useOnline();
 
   const [showPushPrompt, setShowPushPrompt] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [showShareCard, setShowShareCard] = useState<boolean>(false);
-    const [hideEvaluation, setHideEvaluation] = useState<boolean>(false);
+  const [showEvaluation, setShowEvaluation] = useState(false);
 
 
   useEffect(() => {
@@ -76,15 +78,13 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
   // Verificar si es la primera vez que inicia sesión para el Onboarding
   useEffect(() => {
-    if (user) {
+    if (user && online && !hasWorkoutDraft) {
       const isOnboarded = localStorage.getItem('evolution_onboarded_v1');
       if (!isOnboarded) {
         setShowOnboarding(true);
       }
     }
-  }, [user]);
-
-
+  }, [user, online, hasWorkoutDraft]);
 
   // Buscar si la URL tiene ?tab=add
   const isAddTab = useMemo(() => {
@@ -791,46 +791,44 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
     );
   }
 
+  const evaluationAction = isEvaluationPending && online && !hasWorkoutDraft && (
+    <div style={{ marginBlock: '12px' }}>
+      <button type="button" className="btn btn-ghost" aria-haspopup="dialog" disabled={showEvaluation}
+        onClick={() => setShowEvaluation(true)}>
+        {showEvaluation ? 'Abriendo diagnóstico…' : 'Completar diagnóstico'}
+      </button>
+    </div>
+  );
+
+  const evaluationDialog = isEvaluationPending && showEvaluation && !hasWorkoutDraft && plan && user && (
+    <ErrorBoundary label="Diagnóstico inicial" fallback={
+      <div role="alert">
+        No se pudo abrir el diagnóstico.{' '}
+        <button type="button" className="btn btn-ghost" onClick={() => setShowEvaluation(false)}>Cerrar aviso</button>
+      </div>
+    }>
+      <Suspense fallback={null}>
+        <PeriodizationDialog
+          plan={plan}
+          athleteId={user.id}
+          onSaved={updatedPlan => {
+            setPlan(updatedPlan);
+            setShowEvaluation(false);
+          }}
+          onCancel={() => setShowEvaluation(false)}
+          showToast={showToast}
+        />
+      </Suspense>
+    </ErrorBoundary>
+  );
+
   // Si está en la pestaña "Nueva Sesión" (tab=add)
   if (isAddTab) {
     return (
       <div style={{ background: 'transparent', minHeight: '100vh', color: 'white', paddingBottom: '50px' }}>
         <AthleteNavbar />
         <div className="container stagger-3" style={{ padding: '0 20px', maxWidth: '1200px', margin: '0 auto' }}>
-          {isEvaluationPending && hideEvaluation && (
-            <div style={{
-              background: 'rgba(255, 170, 0, 0.1)',
-              border: '1px solid rgba(255, 170, 0, 0.3)',
-              borderRadius: '12px',
-              padding: '12px 16px',
-              marginBottom: '20px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginTop: '10px'
-            }}>
-              <div>
-                <h4 style={{ margin: '0 0 4px 0', fontSize: '13px', color: '#ffb703', fontFamily: "'Inter', sans-serif" }}>Evaluación Pendiente</h4>
-                <p style={{ margin: 0, fontSize: '12px', color: 'rgba(255,255,255,0.7)' }}>Aún no has completado tu diagnóstico inicial de fuerza.</p>
-              </div>
-              <button 
-                onClick={() => setHideEvaluation(false)}
-                style={{
-                  background: '#ffb703',
-                  color: '#000',
-                  border: 'none',
-                  padding: '8px 16px',
-                  borderRadius: '8px',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  fontFamily: "'Inter', sans-serif",
-                  cursor: 'pointer'
-                }}
-              >
-                Completar
-              </button>
-            </div>
-          )}
+          {evaluationAction}
 
           <ErrorBoundary label="Registro de sesión">
             <Suspense fallback={<p role="status">Cargando registro de sesión…</p>}>
@@ -839,6 +837,7 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
           </ErrorBoundary>
         </div>
         <Toast message={toastState.message} type={toastState.type} visible={toastState.visible} />
+        {evaluationDialog}
       </div>
     );
   }
@@ -1032,6 +1031,8 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
             <WeeklyActivity sessions={localSesiones} onViewHistory={() => navigate('/historial')} />
           </div>
         )}
+
+        {evaluationAction}
 
         {/* SMART COACH - Pre-Workout Suggestions */}
         {!planExpiration.expired && plan && overloadSessions.length > 0 && trainingDays.length > 0 && (
@@ -2056,11 +2057,15 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
       {/* Onboarding welcome modal */}
       {showOnboarding && !hasWorkoutDraft && (
-        <OnboardingModal 
-          onClose={() => setShowOnboarding(false)} 
-          rol={isSoloClient ? 'cliente_autonomo' : 'cliente_guiado'}
-          suscripcionPlan={profile?.suscripcion_plan || 'free'}
-        />
+        <ErrorBoundary label="Bienvenida del atleta">
+          <Suspense fallback={<p role="status">Cargando bienvenida…</p>}>
+            <OnboardingModal
+              onClose={() => setShowOnboarding(false)}
+              rol={isSoloClient ? 'cliente_autonomo' : 'cliente_guiado'}
+              suscripcionPlan={profile?.suscripcion_plan || 'free'}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Shareable Progress Card Modal */}
@@ -2080,19 +2085,7 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
         </ErrorBoundary>
       )}
 
-      {isEvaluationPending && !hideEvaluation && plan && user && (
-        <ErrorBoundary label="Diagnóstico inicial">
-          <Suspense fallback={<p role="status">Cargando diagnóstico inicial…</p>}>
-            <PeriodizationDialog
-              plan={plan}
-              athleteId={user.id}
-              onSaved={setPlan}
-              onCancel={() => setHideEvaluation(true)}
-              showToast={showToast}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
+      {evaluationDialog}
 
       {/* Plan Update Notification Modal */}
       {showUpdateModal && (

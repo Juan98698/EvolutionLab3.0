@@ -1,11 +1,11 @@
 import { Rule, SugerenciaPreWorkout, Exercise } from '../types/database.types';
 import { DEFAULT_RULES } from './rules';
-import { resolveProgressionEngine } from './periodizationEngine';
+import { resolveProgressionEngine } from './periodizationCalculations';
 
 // Reglas cuya acción (subir/bajar peso, sumar reps) ahora también aplica de
 // verdad el motor de reglas fijas (ruleBasedProgression.ts) para cualquier
 // ejercicio con progression_type 'linear' o 'double' — ver el despachador en
-// periodizationEngine.ts. Mostrarlas acá también sería la misma
+// periodizationCalculations.ts. Mostrarlas acá también sería la misma
 // notificación duplicada (con un número calculado distinto, ya que usan
 // fórmulas separadas) que motivó centralizar esto en primer lugar. Para esos
 // ejercicios, se omiten; el resto de reglas (informativas, o las que el
@@ -181,7 +181,7 @@ export function analizarSobrecargaProgresiva(
     const hasUndulating = exConfig?.progression_type === 'undulating';
     // Este ejercicio ya lo gobierna de verdad algún motor automático (reglas
     // fijas, ondulante determinístico, o bloque de descarga temporal — ver
-    // resolveProgressionEngine en periodizationEngine.ts) — no solo genera
+    // resolveProgressionEngine en periodizationCalculations.ts) — no solo genera
     // una nota, ajusta peso/reps/series directo en el plan. Las
     // notificaciones que duplicarían esa misma decisión (con un número
     // calculado distinto, porque usan una fórmula separada) se omiten acá.

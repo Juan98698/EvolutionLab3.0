@@ -1,9 +1,10 @@
 import { test, expect, type Page, type BrowserContext, type TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { athleteProfileLatencyMs, externalBarcodeLatencyMs, fixtureLatencyMs, performanceAthlete, performanceFood, performancePlanDay, performanceSharedFood, performanceTeamSize, prepareAuthenticatedPerformance, teamIndicatorsLatencyMs } from './support/performanceFixtures';
+import { athleteProfileLatencyMs, externalBarcodeLatencyMs, fixtureLatencyMs, performanceAthlete, performanceFood, performancePlan, performancePlanDay, performanceSharedFood, performanceTeamSize, prepareAuthenticatedPerformance, teamIndicatorsLatencyMs } from './support/performanceFixtures';
 import { mockBarcodeCamera } from './support/barcodeCamera';
 
 const profile = 'Pixel 5, CPU ×4, descarga 1,6 Mbps, latencia 150 ms';
+const optionalAthleteModule = /\/(?:OnboardingModal|AthletePeriodizationDialog|periodizationEngine)-[^/]+\.js$/;
 
 async function saveMetrics(testInfo: TestInfo, flow: string, metrics: object) {
   const path = testInfo.outputPath(`metricas-${flow}.json`);
@@ -40,7 +41,7 @@ async function startupTrace(page: Page) {
       .filter(entry => entry.name.startsWith(prefix))
       .map(entry => [entry.name.slice(prefix.length), Math.round(entry.startTime)]));
     const scripts = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
-      .filter(entry => /\/(?:index|vendor-react|vendor-supabase|vendor-sentry|sentrySdk|AthleteDashboard|TrainerDashboard)-[^/]+\.js$/.test(entry.name))
+      .filter(entry => /\/(?:index|vendor-react|vendor-supabase|vendor-sentry|sentrySdk|AthleteDashboard|TrainerDashboard|OnboardingModal|AthletePeriodizationDialog|periodizationEngine)-[^/]+\.js$/.test(entry.name))
       .map(entry => ({ file: new URL(entry.name).pathname.split('/').pop(), startMs: Math.round(entry.startTime), endMs: Math.round(entry.responseEnd) }));
     return {
       firstResponseMs: Math.round(navigation.responseStart), phases, scripts,
@@ -122,9 +123,11 @@ test('Mi entrenamiento deja abrir la sesión en la primera visita y al volver', 
 
   const startWorkout = page.getByRole('button', { name: /Entrenar ahora|Elegir entrenamiento/ });
   let planRequests = 0;
+  const optionalRequests: string[] = [];
   page.on('request', request => {
     const url = new URL(request.url());
     if (request.method() === 'GET' && url.pathname === '/rest/v1/planes') planRequests++;
+    if (optionalAthleteModule.test(url.pathname)) optionalRequests.push(url.pathname);
   });
   const samples = [];
   for (const visit of ['sin plan local', 'con plan local']) {
@@ -149,12 +152,51 @@ test('Mi entrenamiento deja abrir la sesión en la primera visita y al volver', 
     expect(sample.plan?.startMs).toBeLessThan(sample.sessionProfile?.endMs ?? 0);
     await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('pwa_client_plan')))).toBe(true);
   }
+  expect(optionalRequests).toEqual([]);
   await startWorkout.click();
   await expect(page.getByRole('heading', { name: '¿Qué entrenas hoy?' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Empezar Fuerza prueba de carga/ })).toBeEnabled();
   expect(planRequests).toBe(2);
   await saveMetrics(testInfo, 'entrenar-ahora', { athleteProfileLatencyMs, fixtureLatencyMs, samples });
   console.log('Athlete startup metrics:', JSON.stringify(samples));
+});
+
+test('El diagnóstico pendiente se abre a petición y permite entrenar de inmediato', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('La prueba requiere la URL de la vista previa.');
+  await prepareAuthenticatedPerformance(context, page, baseURL, false, 'cliente');
+  await throttle(page, context);
+  await context.route(url => url.pathname === '/rest/v1/planes' && url.searchParams.has('cliente_id'), route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({
+      json: [{
+        ...performancePlan,
+        datos_plan: { ...performancePlan.datos_plan, periodizationConfig: { enabled: true } },
+      }],
+      headers: { 'access-control-allow-origin': '*' },
+    });
+  });
+
+  const optionalRequests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (optionalAthleteModule.test(path)) optionalRequests.push(path);
+  });
+  await page.goto('/', { waitUntil: 'commit' });
+  const startWorkout = page.getByRole('button', { name: /Entrenar ahora|Elegir entrenamiento/ });
+  const open = page.getByRole('button', { name: 'Completar diagnóstico', exact: true });
+  await expect(open).toBeVisible({ timeout: 18000 });
+  await startWorkout.click({ trial: true });
+  expect(optionalRequests).toEqual([]);
+
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Diagnóstico inicial de fuerza', exact: true });
+  await expect(dialog).toBeVisible({ timeout: 15000 });
+  expect(optionalRequests.some(path => path.includes('/AthletePeriodizationDialog-'))).toBe(true);
+  expect(optionalRequests.some(path => path.includes('/OnboardingModal-'))).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await startWorkout.click();
+  await expect(page.getByRole('heading', { name: '¿Qué entrenas hoy?' })).toBeVisible();
 });
 
 test('Traza un arranque lento de Mi equipo mientras responde el perfil', async ({ page, context, baseURL }, testInfo) => {

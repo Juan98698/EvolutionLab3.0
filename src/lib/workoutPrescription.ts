@@ -1,7 +1,7 @@
 import type { Exercise, PeriodizationConfig } from '../types/database.types';
 import { isFunctionalExercise, kgToLbs } from './exerciseUtils';
-import { getExerciseOneRepMax, getPrescribedLoadDetailed, parseRepsRange, resolveProgressionEngine } from './periodizationEngine';
-import type { LoadPrescription } from './periodizationEngine';
+import { getExerciseOneRepMax, getPrescribedLoadDetailed, parseRepsRange, resolveProgressionEngine } from './periodizationCalculations';
+import type { LoadPrescription } from './periodizationCalculations';
 import { canonicalPlanVariableKey } from './planEditing';
 
 const numericKg = /^(\d+(?:[.,]\d+)?)\s*(?:kg)?$/i;

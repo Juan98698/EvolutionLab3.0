@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { PeriodizationConfig, PlanData } from '../../types/database.types';
-import { calculate1RM } from '../../lib/periodizationEngine';
+import { calculate1RM } from '../../lib/periodizationCalculations';
 
 interface InitialPeriodizationEvaluationProps {
   onSave: (config: PeriodizationConfig) => void;

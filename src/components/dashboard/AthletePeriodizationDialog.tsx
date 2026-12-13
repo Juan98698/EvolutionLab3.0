@@ -3,6 +3,7 @@ import { persistPlanSnapshot } from '../../lib/planCache';
 import { recalculatePlanWeights } from '../../lib/periodizationEngine';
 import type { PeriodizationConfig, PlanData } from '../../types/database.types';
 import { InitialPeriodizationEvaluation } from './InitialPeriodizationEvaluation';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 interface AthletePeriodizationDialogProps {
   plan: PlanData;
@@ -13,6 +14,8 @@ interface AthletePeriodizationDialogProps {
 }
 
 export default function AthletePeriodizationDialog({ plan, athleteId, onSaved, onCancel, showToast }: AthletePeriodizationDialogProps) {
+  const dialogRef = useModalA11y<HTMLDivElement>({ isOpen: true, onClose: onCancel });
+
   const saveDiagnostic = async (config: PeriodizationConfig) => {
     try {
       const updatedPlan = {
@@ -46,7 +49,7 @@ export default function AthletePeriodizationDialog({ plan, athleteId, onSaved, o
   };
 
   return (
-    <div style={{
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Diagnóstico inicial de fuerza" style={{
       position: 'fixed',
       inset: 0,
       display: 'flex',

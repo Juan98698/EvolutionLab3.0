@@ -6,10 +6,10 @@ import { supabase } from '../../lib/supabaseClient';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { Profile, ValoracionAntropometrica } from '../../types/database.types';
 import Toast from '../common/Toast';
-import OnboardingModal from '../common/OnboardingModal';
 
 import { useTrainerClients } from '../../hooks/trainer/useTrainerClients';
 import { useModalA11y } from '../../hooks/useModalA11y';
+import { useOnline } from '../../hooks/useOnline';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { useTrainerAudits } from '../../hooks/trainer/useTrainerAudits';
 import { useTrainerSubscription } from '../../hooks/trainer/useTrainerSubscription';
@@ -29,11 +29,13 @@ const AnthropometryModal = lazyWithRetry(() => import('./modals/AnthropometryMod
 const NutritionPlannerModal = lazyWithRetry(() => import('../nutrition/NutritionPlannerModal'));
 const TrainerAlertsHub = lazyWithRetry(() => import('./TrainerAlertsHub'));
 const TrainerAuditsTab = lazyWithRetry(() => import('./tabs/TrainerAuditsTab'));
+const OnboardingModal = lazyWithRetry(() => import('../common/OnboardingModal'));
 
 export const TrainerDashboard: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { profile, signOut, refreshProfile } = useSupabase();
+  const online = useOnline();
   const confirm = useConfirm();
 
   const [toastState, setToastState] = useState<{ visible: boolean; message: string; type: 'success' | 'error' | 'info' }>({
@@ -182,9 +184,9 @@ export const TrainerDashboard: React.FC = () => {
   useEffect(() => {
     if (profile?.id) {
       const isOnboarded = localStorage.getItem(`evolution_trainer_onboarded_v1_${profile.id}`);
-      if (!isOnboarded) {
+      if (!isOnboarded && online) {
         setShowOnboarding(true);
-      } else {
+      } else if (isOnboarded) {
         const hasSeenSandboxGuide = localStorage.getItem(`evolution_sandbox_guide_v1_${profile.id}`);
         if (!hasSeenSandboxGuide) {
           setShowWelcomeGuide(true);
@@ -192,7 +194,7 @@ export const TrainerDashboard: React.FC = () => {
         }
       }
     }
-  }, [profile]);
+  }, [profile, online]);
 
 
 
@@ -296,15 +298,19 @@ export const TrainerDashboard: React.FC = () => {
       )}
 
       {showOnboarding && (
-        <OnboardingModal
-          rol="entrenador"
-          trainerId={profile.id}
-          onClose={() => {
-            setShowOnboarding(false);
-            setShowWelcomeGuide(true);
-            setHighlightSandbox(true);
-          }}
-        />
+        <ErrorBoundary label="Bienvenida del entrenador">
+          <Suspense fallback={<p role="status">Cargando bienvenida…</p>}>
+            <OnboardingModal
+              rol="entrenador"
+              trainerId={profile.id}
+              onClose={() => {
+                setShowOnboarding(false);
+                setShowWelcomeGuide(true);
+                setHighlightSandbox(true);
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       <div className="studio-page-heading">

@@ -114,7 +114,7 @@ describe('AthleteDashboard — smoke tests', () => {
     const view = render(<AthleteDashboard hasWorkoutDraft />, { wrapper: Wrapper });
     expect(screen.queryByRole('dialog', { name: 'Tu plan está listo' })).toBeNull();
     await act(async () => { view.rerender(<AthleteDashboard />); });
-    expect(screen.getByRole('dialog', { name: 'Tu plan está listo' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: 'Tu plan está listo' })).toBeVisible();
   });
 
   it('renderiza sin crashear con plan en caché local', async () => {

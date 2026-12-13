@@ -15,6 +15,7 @@ import { WorkoutResume } from './components/dashboard/WorkoutResume';
 import { readOfflineWorkout, readWorkoutDraft, watchWorkoutDraft } from './lib/workoutDraft';
 import { preloadAthletePlan } from './lib/athletePlanQuery';
 import { markStartup } from './lib/startupPerformance';
+import { useOnline } from './hooks/useOnline';
 // Lazy-loaded: AthleteDashboard, Historial y Analytics importan chart.js (~204 KB).
 // Al cargarlos bajo demanda se elimina ese peso del bundle principal (index.js),
 // que bajó de 1,042 KB → ~650 KB. Antes estaban estáticos por error — todos los
@@ -51,19 +52,9 @@ const SessionPreview  = lazyWithRetry(() => import('./components/dashboard/Sessi
 const ActiveSession   = lazyWithRetry(() => import('./components/dashboard/ActiveSession'));
 const SessionComplete = lazyWithRetry(() => import('./components/dashboard/SessionComplete'));
 
-const subscribeConnection = (onChange: () => void) => {
-  window.addEventListener('online', onChange);
-  window.addEventListener('offline', onChange);
-  return () => {
-    window.removeEventListener('online', onChange);
-    window.removeEventListener('offline', onChange);
-  };
-};
-const isOnline = () => navigator.onLine;
-
 function LoginEntry() {
   const { isAuthenticated } = useSupabase();
-  const online = React.useSyncExternalStore(subscribeConnection, isOnline);
+  const online = useOnline();
   const draft = !online && !isAuthenticated ? readOfflineWorkout() : null;
   return draft ? <WorkoutResume draft={draft} /> : <Login />;
 }
@@ -99,7 +90,7 @@ const LoadingFallback = () => (
 
 const HomeDispatcher = () => {
   const { isAuthenticated, profile, loading, needsRoleSelection } = useSupabase();
-  const online = React.useSyncExternalStore(subscribeConnection, isOnline);
+  const online = useOnline();
   const offlineDraft = !online && !isAuthenticated ? readOfflineWorkout() : null;
   if (offlineDraft) return <WorkoutResume draft={offlineDraft} />;
   if (loading || needsRoleSelection) return <BootSplash />; // ProtectedRoute y RoleSelectionModal se encargan
