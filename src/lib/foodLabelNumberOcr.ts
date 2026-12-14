@@ -1,5 +1,5 @@
 import { PSM, type Worker } from 'tesseract.js';
-import { cellImage, deskewNumber, inkBands } from './foodLabelCellImage';
+import { cellImage, cropLabel, deskewNumber, inkBands } from './foodLabelCellImage';
 import { luminance, type LabelCell } from './foodLabelGridGeometry';
 
 function numericParts(cell: HTMLCanvasElement, hasGrams: boolean, threshold: number, inset: number) {
@@ -74,7 +74,7 @@ async function readDigits(worker: Worker, signal: AbortSignal, image: HTMLCanvas
   return { value: Number(digits.join('.')), reliable };
 }
 
-function choosePrintedPair(candidates: Candidate[][], ratio: number | undefined, standardMass: boolean): (number | undefined)[] {
+function choosePrintedPair(candidates: Candidate[][], ratio: number | undefined, standardMass: boolean, requirePair: boolean): (number | undefined)[] {
   const conflicting = ratio !== undefined && candidates.every(side => side.length > 0);
   if (ratio !== undefined) {
     // Integer grams may be independently rounded on each printed column.
@@ -83,6 +83,10 @@ function choosePrintedPair(candidates: Candidate[][], ratio: number | undefined,
       .map(b => [a.value, b.value]));
     if (matches.length) return [0, 1].map(i => matches.every(pair => pair[i] === matches[0][i]) ? matches[0][i] : undefined);
   }
+  // On very small ruled tables, a clipped digit or decimal can produce the
+  // same wrong result on repeated passes. Keep both cells under review until
+  // at least one pair of readings agrees with the printed scale.
+  if (requirePair) return [undefined, undefined];
   return candidates.map((side, i) => {
     if (standardMass && conflicting && i === 1) return undefined;
     // When the scale disagrees, require a second observation of the actual cell.
@@ -108,20 +112,23 @@ function hasVisibleInk(image: HTMLCanvasElement) {
 }
 
 export async function readFoodLabelNumbers(source: HTMLCanvasElement, cells: [LabelCell, LabelCell], scale: number, grams: boolean,
-  worker: Worker, signal: AbortSignal, ratio?: number, standardMass = false): Promise<(number | undefined)[]> {
+  worker: Worker, signal: AbortSignal, ratio?: number, standardMass = false, compact = false): Promise<(number | undefined)[]> {
   const candidates: Candidate[][] = [[], []];
+  const requirePair = compact && grams && standardMass;
   for (const [i, cell] of cells.entries()) {
     const first = await readDigits(worker, signal, cellImage(source, cell, scale, 95, 276), grams);
     if (first) candidates[i].push(first);
   }
-  const initial = choosePrintedPair(candidates, ratio, standardMass);
+  const initial = choosePrintedPair(candidates, ratio, standardMass, requirePair);
   if (initial.every(value => value !== undefined)) return initial;
 
+  const straightened: HTMLCanvasElement[] = [];
   for (const [i, cell] of cells.entries()) {
     // When the columns have a known scale, either cell can explain a disagreement.
     if (ratio === undefined && initial[i] !== undefined) continue;
     const alternative = deskewNumber(source, cell, scale);
     if (!hasVisibleInk(alternative)) continue;
+    straightened[i] = alternative;
     for (const threshold of [120, 155]) {
       const candidate = await readDigits(worker, signal, alternative, grams, threshold, 13);
       if (candidate) candidates[i].push(candidate);
@@ -134,5 +141,25 @@ export async function readFoodLabelNumbers(source: HTMLCanvasElement, cells: [La
       candidates[i].push({ value: Number(printed[1].replace(',', '.')), reliable: true });
     }
   }
-  return choosePrintedPair(candidates, ratio, standardMass);
+  const retried = choosePrintedPair(candidates, ratio, standardMass, requirePair);
+  if (requirePair && ratio !== undefined && retried.some(value => value === undefined)) {
+    for (const [i, alternative] of straightened.entries()) {
+      if (!alternative) continue;
+      for (const threshold of [175, 190]) {
+        const candidate = await readDigits(worker, signal, alternative, grams, threshold, 16);
+        if (candidate && !Number.isInteger(candidate.value)) candidates[i].push(candidate);
+      }
+      // Read a smaller view from the center of the cell. The explicit unit
+      // and the other column both have to support this additional candidate.
+      const { width, height } = alternative;
+      const focused = cropLabel(alternative, { left: width * .26, right: width * .68, top: height * .13, bottom: height * .89 }, 1, .82);
+      signal.throwIfAborted();
+      await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE, tessedit_char_whitelist: '0123456789g.,' });
+      const result = await worker.recognize(focused);
+      const measured = result.data.text.trim().match(/^(0|[1-9]\d*)([.,]\d+)?\s*g$/);
+      if (measured) candidates[i].push({ value: Number((measured[1] + (measured[2] ?? '')).replace(',', '.')), reliable: false });
+    }
+    return choosePrintedPair(candidates, ratio, standardMass, requirePair);
+  }
+  return retried;
 }

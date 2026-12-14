@@ -78,7 +78,7 @@ export async function recognizeFoodLabel(photo: File, signal: AbortSignal, onPar
   try {
     const worker = await Promise.race([creatingWorker, interrupted]);
     await Promise.race([worker.setParameters({ preserve_interword_spaces: '1' }), interrupted]);
-    const originalLayout = findFoodLabelGrid(canvas);
+    const originalLayout = findFoodLabelGrid(canvas) ?? findFoodLabelGrid(canvas, true);
     const readGrid = async (image: HTMLCanvasElement, layout: ReturnType<typeof findFoodLabelGrid>, baseline?: NutritionLabelReading | null) => {
       if (!layout) return null;
       return Promise.race([readRuledFoodLabel(image, layout, worker, signal, baseline), interrupted]);
@@ -87,7 +87,7 @@ export async function recognizeFoodLabel(photo: File, signal: AbortSignal, onPar
     if (grid?.columns?.every(({ values }) => values.cantidad_base && LABEL_NUTRIENTS.every(([key]) => values[key] !== undefined))) return grid;
     if (grid && detectedNutrients(grid)) onPartial?.(grid);
     const normalized = normalizeLabelLighting(canvas);
-    const alternateLayout = findFoodLabelGrid(normalized);
+    const alternateLayout = findFoodLabelGrid(normalized) ?? (!originalLayout ? findFoodLabelGrid(normalized, true) : null);
     const physicalColumns = Boolean(originalLayout || alternateLayout);
     const retry = await readGrid(normalized, alternateLayout ?? originalLayout, grid);
     if (grid?.columns && retry?.columns) {
@@ -100,6 +100,8 @@ export async function recognizeFoodLabel(photo: File, signal: AbortSignal, onPar
         if (!column.values.cantidad_base && other.values.cantidad_base) {
           column.label = other.label;
           Object.assign(column.values, { cantidad_base: other.values.cantidad_base, unidad: other.values.unidad, cucharasPorcion: other.values.cucharasPorcion });
+          delete column.suggestedAmount;
+          delete column.servingDetail;
         }
         for (const [key] of LABEL_NUTRIENTS) {
           const extra = other.values[key];

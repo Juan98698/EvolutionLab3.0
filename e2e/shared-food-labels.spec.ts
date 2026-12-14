@@ -512,9 +512,10 @@ test('La consulta de una bebida incompleta conserva su identidad y guarda la por
     return route.fulfill({ status: 201, json: payload });
   });
   // The renderer receives two columns from OCR. A separate real-image check covers recognition.
+  const detail = `data:image/png;base64,${labelPicture('nutrition-label-two-columns.png').buffer.toString('base64')}`;
   const columns = [
     { label: 'Por 100 ml', values: { cantidad_base: '100', unidad: 'ml', calorias: '20', carbohidratos: '5', grasa: '0' } },
-    { label: 'Por porción', suggestedAmount: 240, values: { calorias: '48', carbohidratos: '12', grasa: '0' } },
+    { label: 'Por porción', suggestedAmount: 240, servingDetail: detail, values: { calorias: '48', carbohidratos: '12', grasa: '0' } },
   ];
   await page.route('**/src/lib/foodLabelOcr.ts*', route => route.fulfill({
     contentType: 'application/javascript',
@@ -554,6 +555,7 @@ test('La consulta de una bebida incompleta conserva su identidad y guarda la por
   const amount = selector.getByLabel('Cantidad de referencia');
   await portion.check();
   await expect(amount).toHaveValue('');
+  await expect(selector.getByRole('img', { name: 'Detalle de la porción impresa' })).toBeVisible();
   await expect(selector.getByLabel('Calorías (kcal)')).toHaveValue('48');
   await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue('12');
   await expect(selector.getByLabel('Grasa total (g)')).toHaveValue('0');

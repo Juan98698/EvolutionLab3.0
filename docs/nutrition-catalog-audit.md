@@ -84,3 +84,18 @@ Las lecturas completas de los campos impresos pasaron de **2 a 3 de 6**. Los cam
 | Grasa total | 8/10 | 8/10 |
 
 La etiqueta deteriorada ahora carga 40 g y 36 g de carbohidratos por porción. Vive 100 mantiene una sugerencia de 240 ml que requiere confirmar en el envase. El café todavía requiere ingresar la porción de 12 g y ya no sugiere 200 ml a partir de las calorías. El lector no separó las columnas de Natri, incluso al recortar la tabla de esa captura. Estos tres casos requieren revisión manual.
+
+### Segunda pasada sobre las seis fotos originales
+
+Se mantuvo el mismo criterio de evaluación y se repitió la prueba en una compilación local con perfil móvil. Las fotos completas pasaron de **3 a 4 de 6**. Los campos impresos correctos subieron de **48 a 60 de 64**. Quedaron cuatro campos impresos en blanco y los ocho sin cifra declarada siguieron vacíos. Ninguna cifra cargada difirió del envase en esta muestra.
+
+| Foto | Campos impresos correctos | Campos pendientes de lectura |
+| --- | ---: | --- |
+| Suplemento, escaneo de documentos | 12/12 | — |
+| Suplemento, foto del envase | 12/12 | — |
+| Etiqueta verde deteriorada | 8/8 | — |
+| Vive 100, botella completa | 8/10 | Cantidad y unidad de la porción. La app muestra una ampliación para confirmar la sugerencia de 240 ml. |
+| Tostadas multicereal Natri, captura del envase | 10/12 | Cantidad y unidad de la porción de 28 g. Reconoce las calorías y los tres macros de ambas columnas. |
+| Café, foto original | 10/10 | — |
+
+La etiqueta del café imprime 12 g para dos cucharadas. En Natri, la porción impresa equivale a cuatro tostadas (28 g). El lector deja estos 28 g para revisión y conserva las dos columnas con sus cifras impresas. Las sugerencias que requieren confirmación quedan fuera de los campos acertados.

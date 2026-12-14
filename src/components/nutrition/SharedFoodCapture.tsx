@@ -394,7 +394,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     ? formatFoodUnitServing(product.unidadesPorcion, product.cantidadPorcion) : undefined;
   const unit = product?.unidad === 'gr' ? 'g' : product?.unidad;
   const reviewedGrams = Number(draft.cantidad_base.replace(',', '.'));
-  const suggestedAmount = selectedColumn === null ? undefined : columns[selectedColumn]?.suggestedAmount;
+  const servingSuggestion = selectedColumn === null ? undefined : columns[selectedColumn];
+  const suggestedAmount = servingSuggestion?.suggestedAmount;
   function confirmServing(amount: number) {
     setColumns(previous => previous.map((column, index) => index === selectedColumn
       ? { label: `Por porción (${amount} ml)`, values: { ...column.values, unidad: 'ml', cantidad_base: String(amount) } }
@@ -485,10 +486,11 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
           <p id="shared-food-serving-help">Indica la porción del envase en la unidad seleccionada. Las calorías y los macros corresponden a la cantidad de referencia.</p>
           {suggestedAmount && !draft.cantidad_base && draft.unidad === 'ml' && (
             <div className="shared-food-actions">
+              {servingSuggestion?.servingDetail && <img className="shared-food-serving-detail" src={servingSuggestion.servingDetail} alt="Detalle de la porción impresa" />}
+              <p>Porción estimada por las cifras de ambas columnas. Compárala con la medida impresa antes de confirmarla.</p>
               <button type="button" className="btn btn-ghost" onClick={() => confirmServing(suggestedAmount)}>
                 Confirmar {suggestedAmount} ml de la etiqueta
               </button>
-              <p>Porción estimada por las cifras de ambas columnas. Confírmala en el envase.</p>
             </div>
           )}
           {!columns.length && draft.cucharasPorcion && draft.unidad === 'gr' && reviewedGrams > 0 && (

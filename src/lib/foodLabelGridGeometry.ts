@@ -30,7 +30,7 @@ function sampleImage(source: HTMLCanvasElement) {
   return { scale, gray, width, height };
 }
 
-function sampleCells(image: ReturnType<typeof sampleImage>, threshold: number) {
+function sampleCells(image: ReturnType<typeof sampleImage>, threshold: number, compact: boolean) {
   const { width, height, gray } = image;
   const light = Uint8Array.from(gray, pixel => +(pixel >= threshold));
   const cells: LabelCell[] = [];
@@ -56,7 +56,7 @@ function sampleCells(image: ReturnType<typeof sampleImage>, threshold: number) {
       visit(index + width);
     }
     const w = right - left + 1, h = bottom - top + 1;
-    if (w < .10 * width || h < .012 * height || length < .49 * w * h) continue;
+    if (w < (compact ? .055 : .10) * width || h < (compact ? .006 : .012) * height || length < .49 * w * h) continue;
     const topEdge = new Int16Array(w).fill(height);
     const bottomEdge = new Int16Array(w);
     for (let j = 0; j < length; j++) {
@@ -103,7 +103,8 @@ function findRows(cells: LabelCell[]) {
   return groups.sort((a, b) => b.length - a.length);
 }
 
-function findHeader(cells: LabelCell[], groups: Pair[][]) {
+function findHeader(cells: LabelCell[], groups: Pair[][],
+  recoverCaption?: (header: Pair, energy: Pair, body: Pair[]) => LabelCell | null) {
   for (const group of groups) {
     if (group.length < 4) return;
     const rows = [...group].sort((a, b) => a[0].top - b[0].top);
@@ -111,15 +112,33 @@ function findHeader(cells: LabelCell[], groups: Pair[][]) {
       const header = rows[i], energy = rows[i + 1];
       const upper = edgeHeight(header[0], .09), lower = edgeHeight(energy[0], .09);
       if (lower.top - upper.bottom > header[0].height * .3 || lower.top <= upper.top) continue;
+      const body = rows.slice(i + 2);
       const caption = cells.find(cell => {
         const seam = edgeHeight(cell, .91);
         return cell.width >= .7 * header[0].width && cell.right < header[0].left && header[0].left - cell.right < .16 * header[0].width &&
           Math.abs(seam.top - upper.top) <= .45 * header[0].height && Math.abs(seam.bottom - lower.bottom) <= .45 * energy[0].height;
-      });
-      if (caption) return { caption, header, energy, body: rows.slice(i + 2) };
+      }) ?? recoverCaption?.(header, energy, body);
+      if (caption) return { caption, header, energy, body };
     }
   }
   return undefined;
+}
+
+function recoverOpenCaption(raster: ReturnType<typeof sampleCells>, labelCells: LabelCell[], header: Pair, energy: Pair, body: Pair[]) {
+  // A broken border can join the caption to the surrounding packaging. The
+  // remaining row labels still establish its left edge and numeric columns.
+  const edges = body.flatMap(([value]) => labelCells.filter(cell => cell.right < value.left &&
+    value.left - cell.right < value.width * .16 && cell.width >= value.width * .7 && cell.width < value.width * 3 &&
+    sameRow(cell, value)).map(cell => cell.left)).sort((a, b) => a - b);
+  if (edges.length < 3) return null;
+  const left = Math.max(1, edges[Math.floor(edges.length / 2)]), right = header[0].left - 3;
+  if (right <= left) return null;
+  const upper = edgeHeight(header[0], .08), lower = edgeHeight(energy[0], .08);
+  const height = lower.bottom - upper.top;
+  const top = followEdge(raster, upper.top - 1, left, right, height / 2);
+  const bottom = followEdge(raster, lower.bottom + 1, left, right, height / 2);
+  if (!top || !bottom || top.some((y, i) => bottom[i] - y < height * .7)) return null;
+  return createCell(left, right, top, bottom);
 }
 
 // Thin horizontal lines may disappear from the connected areas in a phone photo.
@@ -158,12 +177,14 @@ function rowLabel(raster: ReturnType<typeof sampleCells>, caption: LabelCell, va
   return createCell(left, right, top, bottom);
 }
 
-export function findFoodLabelGrid(source: HTMLCanvasElement) {
+export function findFoodLabelGrid(source: HTMLCanvasElement, compact = false) {
   const image = sampleImage(source);
   // The higher threshold can recover fine rules washed out by lighting or resizing.
-  const candidates = [135, 155].flatMap(threshold => {
-    const raster = sampleCells(image, threshold);
-    const layout = findHeader(raster.cells, findRows(raster.cells));
+  const rasters = [135, 155].map(threshold => sampleCells(image, threshold, compact));
+  const labelCells = compact ? rasters.flatMap(raster => raster.cells) : [];
+  const candidates = rasters.flatMap(raster => {
+    const layout = findHeader(raster.cells, findRows(raster.cells), compact
+      ? (header, energy, body) => recoverOpenCaption(raster, labelCells, header, energy, body) : undefined);
     return layout ? [{ raster, layout }] : [];
   });
   const chosen = candidates.sort((a, b) => b.layout.body.length - a.layout.body.length)[0];
@@ -180,6 +201,8 @@ export function findFoodLabelGrid(source: HTMLCanvasElement) {
   const servingBox = beforeHeader ? {
     left: Math.max(beforeHeader.left, caption.left), right: Math.min(beforeHeader.right, header[1].right),
     top: beforeHeader.top, bottom: Math.min(beforeHeader.bottom, caption.top - 2),
+  } : compact && caption.top > caption.height ? {
+    left: caption.left, right: header[1].right, top: Math.max(0, caption.top - caption.height * 1.65), bottom: caption.top - 2,
   } : null;
-  return { caption, header, energy, rows, servingBox, scale: raster.scale };
+  return { caption, header, energy, rows, servingBox, compact, scale: raster.scale };
 }

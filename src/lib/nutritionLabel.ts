@@ -107,6 +107,7 @@ export interface NutritionLabelColumn {
   label: string;
   values: NutritionValues;
   suggestedAmount?: number;
+  servingDetail?: string;
 }
 
 // A serving title may gain its printed measure on a second OCR pass.

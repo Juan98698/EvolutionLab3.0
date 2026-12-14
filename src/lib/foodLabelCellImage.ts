@@ -1,5 +1,17 @@
 import { edgeHeight, luminance, type LabelBox, type LabelCell } from './foodLabelGridGeometry';
 
+export function cropLabel(source: HTMLCanvasElement, box: LabelBox, zoomX: number, zoomY: number) {
+  const width = box.right - box.left, height = box.bottom - box.top;
+  const image = document.createElement('canvas');
+  image.width = Math.round(width * zoomX) + 24;
+  image.height = Math.round(height * zoomY) + 24;
+  const context = image.getContext('2d', { willReadFrequently: true })!;
+  context.fillStyle = 'white';
+  context.fillRect(0, 0, image.width, image.height);
+  context.drawImage(source, box.left, box.top, width, height, 12, 12, width * zoomX, height * zoomY);
+  return image;
+}
+
 export function cellImage(source: HTMLCanvasElement, box: LabelBox | LabelCell, scale: number, targetHeight: number, targetWidth: number) {
   const width = box.right - box.left - 2;
   const cell = 'topEdge' in box ? box : null;
@@ -83,4 +95,15 @@ export function deskewNumber(source: HTMLCanvasElement, cell: LabelCell, scale: 
     12 - (cell.left + cell.width * .04) * factor, 12 - (y + .75 - slope * cell.left) * factor);
   ctx.drawImage(source, 0, 0);
   return canvas;
+}
+
+export function isolateRowName(image: HTMLCanvasElement, narrow: boolean) {
+  const { width, height } = image;
+  const top = Math.round(height * (narrow ? .24 : .23));
+  const bottom = Math.round(height * (narrow ? .78 : .82));
+  const data = image.getContext('2d')!.getImageData(0, 0, width, height).data;
+  const bands = inkBands(data, width, { left: 13, right: width - 13, top, bottom }, narrow ? 165 : 175);
+  if (!bands.length) return null;
+  const left = Math.max(12, bands[0].left - 4), right = Math.min(width - 12, bands.at(-1)!.right + 5);
+  return cropLabel(image, { left, right, top, bottom }, narrow ? 1.5 : 1.1, narrow ? 1 : .74);
 }
