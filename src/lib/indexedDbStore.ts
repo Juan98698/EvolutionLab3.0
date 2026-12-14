@@ -51,6 +51,17 @@ export async function idbSet<T>(key: string, value: T): Promise<void> {
   await db.put(STORE_NAME, value, key);
 }
 
+/** Reads and writes in one transaction, including across tabs. */
+export async function idbUpdate<T>(key: string, update: (previous: T | undefined) => T): Promise<T> {
+  if (!isIndexedDbAvailable()) throw new Error('El almacenamiento del dispositivo no está disponible.');
+  const db = await getDb();
+  const transaction = db.transaction(STORE_NAME, 'readwrite');
+  const value = update(await transaction.store.get(key));
+  await transaction.store.put(value, key);
+  await transaction.done;
+  return value;
+}
+
 /** Borra un valor por su key. No falla si la key no existía. */
 export async function idbDelete(key: string): Promise<void> {
   if (!isIndexedDbAvailable()) return;

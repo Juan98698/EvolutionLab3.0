@@ -106,7 +106,7 @@ export const AthleteFoodSubstitutionModal: React.FC<AthleteFoodSubstitutionModal
                 🔄 SUSTITUCIÓN DE ALIMENTO
               </span>
               <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#fff' }}>
-                Reemplazo para hoy
+                Sustitución
               </h3>
             </div>
             <button
@@ -168,7 +168,7 @@ export const AthleteFoodSubstitutionModal: React.FC<AthleteFoodSubstitutionModal
               lineHeight: 1.4,
             }}
           >
-            Selecciona la opción que deseas consumir hoy. Las cantidades están calculadas con
+            Selecciona la opción que deseas consumir. Las cantidades están calculadas con
             exactitud para cumplir tus metas diarias:
           </div>
 
@@ -334,7 +334,7 @@ export const AthleteFoodSubstitutionModal: React.FC<AthleteFoodSubstitutionModal
                 cursor: approvedOptions.length > 0 ? 'pointer' : 'not-allowed',
               }}
             >
-              ✅ Usar este reemplazo hoy
+              ✅ Usar este reemplazo
             </button>
           </div>
         </div>

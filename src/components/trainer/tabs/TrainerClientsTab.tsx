@@ -18,6 +18,7 @@ interface TrainerClientsTabProps {
   handleOpenEvolutionModal: (atleta: Profile) => void;
   handleOpenAnthropometryModal?: (atleta: Profile) => void;
   handleOpenNutritionModal?: (atleta: Profile) => void;
+  handleOpenNutritionIntake?: (atleta: Profile) => void;
   trainerSubscription?: { plan: string; estado: string; expira_at: string | null } | null;
   trainerProfile?: Profile | null;
   showToast?: (msg: string, type: 'success' | 'error' | 'info') => void;
@@ -71,6 +72,7 @@ const TrainerClientsTab: React.FC<TrainerClientsTabProps> = (props) => {
             <button className="btn" onClick={() => props.navigate('/trainer/config')}>Reglas</button>
             {props.handleOpenAnthropometryModal && <button className="btn" onClick={() => premium(() => props.handleOpenAnthropometryModal?.(athlete))}>Antropometría y macros{!paid && ' · Pro'}</button>}
             {props.handleOpenNutritionModal && <button className="btn" onClick={() => premium(() => props.handleOpenNutritionModal?.(athlete))}>Nutrición{!paid && ' · Pro'}</button>}
+            {props.handleOpenNutritionIntake && <button className="btn" onClick={() => props.handleOpenNutritionIntake?.(athlete)}>Consumo semanal</button>}
           </div>
         </details>
       </article>)}</div>}

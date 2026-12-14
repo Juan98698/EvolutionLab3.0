@@ -31,3 +31,9 @@ El código 7702129014250 identifica otra presentación de quesito. Las fichas an
 - Pan integral Bimbo y espagueti Doria. Falta identificar el envase colombiano correspondiente a cada ficha.
 - Hígado de cerdo cocido o asado y maní salado. Falta una referencia que coincida con la preparación de la ficha.
 - Salsa de tomate frito Receta y PASE quedaron por verificar. Tampoco se puede agregar la ficha que indica cinco cucharas de creatina sin equivalencia en gramos. Las fichas de agua, sal y creatina pura por gramos conservan sus ceros.
+
+## Prioridad según el uso en dietas activas
+
+La consulta del 13 de diciembre de 2026 encontró dos dietas activas con siete fichas del catálogo base. La **arepa de maíz mediana** aparece en ambas y queda como primera ficha pendiente de auditar. Falta confirmar el peso comestible que representa una unidad.
+
+La pechuga de pollo, el arroz blanco, la papa sabanera, el plátano hartón y el aguacate Hass también aparecen en ambas dietas y tienen una referencia por 100 g en esta auditoría. El churrasco figura en una dieta y cuenta con su referencia por 100 g. El recuento se hizo una vez por ficha y plan activo.

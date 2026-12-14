@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { readWorkoutDraft } from '../src/lib/workoutDraft';
 import type { NutritionPlan } from '../src/types/nutrition.types';
+import type { IntakeRecord } from '../src/lib/nutritionIntake';
 
 const press = 'Press de banca';
 const row = 'Remo con mancuerna';
@@ -224,6 +225,78 @@ test('La PWA se actualiza al salir del entrenamiento y conserva el borrador para
   } finally {
     await request.delete('/api/e2e-release');
   }
+});
+
+test('El consumo con cantidad real reabre sin red y se sincroniza sin editar la dieta', async ({ page, context }) => {
+  let record: IntakeRecord | undefined;
+  let planWrites = 0;
+  const plan = {
+    id: 'intake-plan', cliente_id: 'test-client-id', entrenador_id: 'test-trainer-id', activo: true,
+    modo: 'diario_unico', nombre: 'Plan del atleta', target_calorias: 2000, target_proteina_g: 150,
+    target_carbohidratos_g: 200, target_grasa_g: 60,
+    datos_plan: { modo: 'diario_unico', days: {
+      todos: { id: 'every-day', diaSemana: 'todos', nombre: 'Todos los días', meals: [
+        { id: 'meal', nombre: 'Desayuno', orden: 1, foods: [{
+          id: 'food', foodId: 'tostada', nombre: 'Tostadas integrales', grupo: 'Cereales y Tubérculos',
+          cantidad: 4, cantidadBase: 4, unidad: 'u', calorias: 120, proteina: 4, carbohidratos: 22, grasa: 2,
+        }] },
+      ] },
+    } },
+  } satisfies NutritionPlan;
+
+  await context.addInitScript(() => {
+    localStorage.setItem('e2e:nutrition-offline', '1');
+    localStorage.setItem('e2e:nutrition-plan-persistence', '1');
+    localStorage.setItem('e2e:nutrition-intake', '1');
+  });
+  await context.route('**/rest/v1/planes_nutricionales*', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: [plan] });
+    planWrites++;
+    return route.fulfill({ status: 409, json: {} });
+  });
+  await context.route('**/rest/v1/registros_consumo_nutricional*', route => route.fulfill({ json: record ? [record] : [] }));
+  await context.route('**/rest/v1/rpc/registrar_consumo_nutricional', route => {
+    const args = route.request().postDataJSON();
+    record = { cliente_id: args.p_cliente_id, fecha: args.p_fecha, clave: args.p_clave,
+      datos: args.p_datos, modificado_at: args.p_modificado_at, operacion: args.p_operacion };
+    return route.fulfill({ json: record });
+  });
+
+  const journal = (tab: Page) => tab.getByRole('region', { name: 'Consumo registrado', exact: true });
+  const open = async (tab: Page) => {
+    await tab.getByRole('button', { name: 'Ver nutrición', exact: true }).press('Enter');
+    await expect(journal(tab)).toBeVisible();
+  };
+  await loadWorkoutDashboard(page);
+  await open(page);
+  await expect(page.getByRole('region', { name: 'Planeado' })).toContainText('120 kcal');
+  await expect.poll(async () => (await cachedPaths(page, 'on-demand-chunks-cache'))
+    .some(path => /\/AthleteNutritionCard-.*\.js$/.test(path))).toBe(true);
+
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Registrar consumo de Tostadas integrales' }).click();
+  const entry = page.getByRole('dialog', { name: 'Registrar consumo', exact: true });
+  await expect(entry).toBeInViewport({ ratio: 1 });
+  await entry.getByLabel('Cantidad consumida (u)').fill('2');
+  await entry.getByRole('button', { name: 'Guardar consumo' }).click();
+  await expect(journal(page)).toContainText('Desayuno · 2 u');
+  await expect(journal(page)).toContainText('Pendiente de sincronizar');
+  expect(record).toBeUndefined();
+  await page.close();
+
+  const reopened = await context.newPage();
+  const response = await reopened.goto('/dashboard?preview=coached', { waitUntil: 'domcontentloaded' });
+  expect(response?.fromServiceWorker()).toBe(true);
+  expect(await reopened.evaluate(() => navigator.onLine)).toBe(false);
+  await open(reopened);
+  await expect(journal(reopened)).toContainText('60 kcal');
+  await expect(journal(reopened)).toContainText('Pendiente de sincronizar');
+  await context.setOffline(false);
+  await expect(journal(reopened)).not.toContainText('Pendiente de sincronizar');
+  expect(record).toMatchObject({ cliente_id: 'test-client-id', datos: {
+    consumido: { cantidad: 2, unidad: 'u', calorias: 60 }, planeado: { cantidad: 4, calorias: 120 },
+  } });
+  expect(planWrites).toBe(0);
 });
 
 test('Una dieta pendiente reabre sin red y conserva los cambios de dos dispositivos', async ({ browser, context, page }) => {

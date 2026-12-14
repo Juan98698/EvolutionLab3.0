@@ -36,7 +36,7 @@ describe('Ediciones de nutrición desde dos dispositivos', () => {
     expect(mergeNutritionPlans(undefined, local, remote).conflicts[0].label).toBe('Dieta completa');
   });
 
-  it('conserva el consumo del atleta y mantiene unidos la cantidad y los nutrientes', () => {
+  it('conserva el check legado y mantiene unidos la cantidad y los nutrientes', () => {
     const base = diet();
     const food: MealFoodItem = {
       id: 'item-1', foodId: 'arroz', nombre: 'Arroz', grupo: 'Cereales y Tubérculos', unidad: 'gr',

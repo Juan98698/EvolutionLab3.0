@@ -27,6 +27,8 @@ const EvolutionModal = lazyWithRetry(() => import('./modals/EvolutionModal'));
 const RMCalculatorModal = lazyWithRetry(() => import('../common/RMCalculatorModal'));
 const AnthropometryModal = lazyWithRetry(() => import('./modals/AnthropometryModal'));
 const NutritionPlannerModal = lazyWithRetry(() => import('../nutrition/NutritionPlannerModal'));
+const TrainerNutritionIntakeModal = lazyWithRetry(() => import('../nutrition/TrainerNutritionIntakeModal')
+  .then(module => ({ default: module.TrainerNutritionIntakeModal })));
 const TrainerAlertsHub = lazyWithRetry(() => import('./TrainerAlertsHub'));
 const TrainerAuditsTab = lazyWithRetry(() => import('./tabs/TrainerAuditsTab'));
 const OnboardingModal = lazyWithRetry(() => import('../common/OnboardingModal'));
@@ -98,6 +100,7 @@ export const TrainerDashboard: React.FC = () => {
   } | null>(null);
   const nutritionRequest = useRef(0);
   const [nutritionWork, setNutritionWork] = useState<Awaited<ReturnType<typeof listNutritionWork>>>([]);
+  const [intakeAthlete, setIntakeAthlete] = useState<Profile | null>(null);
 
   useEffect(() => {
     let stopped = false;
@@ -562,6 +565,7 @@ export const TrainerDashboard: React.FC = () => {
               handleOpenEvolutionModal={handleOpenEvolutionModal}
               handleOpenAnthropometryModal={handleOpenAnthropometryModal}
               handleOpenNutritionModal={handleOpenNutritionModal}
+              handleOpenNutritionIntake={setIntakeAthlete}
               trainerSubscription={trainerSubscription}
               trainerProfile={profile}
               showToast={showToast}
@@ -649,6 +653,9 @@ export const TrainerDashboard: React.FC = () => {
               }}
             />
           )}
+
+          {intakeAthlete && <TrainerNutritionIntakeModal key={intakeAthlete.id} athleteId={intakeAthlete.id}
+            athleteName={intakeAthlete.nombre} onClose={() => setIntakeAthlete(null)} />}
 
           {nutritionEditor && (
             <NutritionPlannerModal

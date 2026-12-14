@@ -32,6 +32,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   const sharedFoodLabels = localStorage.getItem('e2e:shared-food-labels') === '1';
   const personalFoodLabels = localStorage.getItem('e2e:personal-food-labels') === '1';
   const nutritionPlanPersistence = localStorage.getItem('e2e:nutrition-plan-persistence') === '1';
+  const nutritionIntake = localStorage.getItem('e2e:nutrition-intake') === '1';
   const foodCorrections = localStorage.getItem('e2e:food-corrections') === '1';
   const alertSessionDate = '2026-11-20';
   const alertExercises: Record<string, string[]> = {
@@ -49,6 +50,7 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   let mockPlanObj: any = null;
   const originalRpc = supabase.rpc.bind(supabase);
   supabase.rpc = ((name: string, args: Record<string, unknown>) => {
+    if (nutritionIntake && name === 'registrar_consumo_nutricional') return originalRpc(name, args);
     if (foodCorrections && ['guardar_correccion_alimento', 'editar_ficha_alimento', 'buscar_alimentos_personales_admin'].includes(name)) return originalRpc(name, args);
     if (name === 'save_trainer_plan') {
       mockPlanObj = { ...mockPlanObj, id: args.p_plan_id, datos_plan: args.p_datos_plan };
@@ -200,7 +202,8 @@ export function installSupabaseMock(supabase: SupabaseClient) {
   supabase.from = (table: string) => {
     if (!isE2E || (sharedFoodLabels && table === 'alimentos_compartidos') || (personalFoodLabels && table === 'alimentos_personalizados')
       || (foodCorrections && ['reportes_alimentos', 'correcciones_alimentos'].includes(table))
-      || (nutritionPlanPersistence && table === 'planes_nutricionales')) {
+      || (nutritionPlanPersistence && table === 'planes_nutricionales')
+      || (nutritionIntake && table === 'registros_consumo_nutricional')) {
       return originalFrom(table);
     }
 

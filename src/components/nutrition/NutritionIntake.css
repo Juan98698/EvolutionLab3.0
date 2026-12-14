@@ -1,0 +1,91 @@
+.nutrition-intake-summary {
+  margin-block: .9rem;
+  padding: .8rem;
+  border: 1px solid var(--studio-line, rgba(145, 182, 161, .26));
+  border-radius: .75rem;
+}
+
+.nutrition-intake-date {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+  font-size: .875rem;
+}
+
+.nutrition-intake-date input {
+  max-width: 100%;
+  min-height: 2.5rem;
+  padding: .38rem .6rem;
+}
+
+.nutrition-intake-entries {
+  list-style: none;
+  padding: 0;
+  margin: .5rem 0 0;
+}
+
+.nutrition-intake-entries li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem .7rem;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: .55rem;
+  border-top: 1px solid var(--studio-line, rgba(145, 182, 161, .26));
+}
+
+.nutrition-intake-entries li > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nutrition-intake-entries li span {
+  display: block;
+  font-size: .8125rem;
+}
+
+.nutrition-intake-totals {
+  margin-block: .6rem;
+  font-weight: 700;
+}
+
+.nutrition-intake-food {
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+
+.nutrition-intake-food > div {
+  flex: 1 1 9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nutrition-intake-food .btn,
+.nutrition-intake-actions .btn {
+  min-height: 2.75rem;
+}
+
+.nutrition-intake-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  align-items: center;
+}
+
+.nutrition-intake-overlay {
+  z-index: 10100;
+}
+
+.nutrition-intake-modal.modal-box {
+  width: min(100%, 36rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}

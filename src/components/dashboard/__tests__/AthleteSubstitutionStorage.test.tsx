@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AthleteNutritionCard } from '../AthleteNutritionCard';
 import { NutritionPlan } from '../../../types/nutrition.types';
+import { intakeDateKey, intakeSlot } from '../../../lib/nutritionIntake';
 
 let mockRemotePlan: any = null;
 
@@ -116,7 +117,7 @@ describe('Sustitución de Alimentos del Atleta con Persistencia Segura (Zero-Cor
   });
 
   it('permite al atleta sustituir por hoy: se persiste en localStorage y NO modifica datos_plan en Supabase', async () => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = intakeDateKey();
     const expectedStorageKey = `athlete_nutrition_subs_athlete-storage-id_${todayStr}`;
 
     render(<AthleteNutritionCard clienteId="athlete-storage-id" defaultExpanded={true} />);
@@ -136,21 +137,21 @@ describe('Sustitución de Alimentos del Atleta con Persistencia Segura (Zero-Cor
       expect(screen.getAllByText(/Filete de Tilapia Blanca/i).length).toBeGreaterThan(0);
     });
 
-    // Presionar "Usar este reemplazo hoy"
-    const applyBtn = screen.getByRole('button', { name: /Usar este reemplazo hoy/i });
+    const applyBtn = screen.getByRole('button', { name: /Usar este reemplazo/i });
     fireEvent.click(applyBtn);
 
     // 1. Debe guardarse en localStorage bajo la clave de la fecha actual
     await waitFor(() => {
       const stored = localStorage.getItem(expectedStorageKey);
       expect(stored).not.toBeNull();
-      expect(stored).toContain('Filete de Tilapia Blanca');
+      expect(JSON.parse(stored!)[intakeSlot('m-almuerzo-1', 'food-chicken-orig')])
+        .toMatchObject({ nombre: 'Filete de Tilapia Blanca', cantidad: 165 });
     });
 
     // 2. En la interfaz se muestra el alimento sustituido
     await waitFor(() => {
       expect(screen.getAllByText(/Filete de Tilapia Blanca/i).length).toBeGreaterThan(0);
-      expect(screen.getByText(/Sustituido hoy/i)).toBeInTheDocument();
+      expect(screen.getByText(/Sustitución elegida/i)).toBeInTheDocument();
     });
 
     // 3. CRÍTICO: Ningún llamado a Supabase update modificó datos_plan con esta sustitución

@@ -167,9 +167,8 @@ describe('AthleteNutritionCard — Vista de Nutrición del Atleta', () => {
     });
 
     // En modo colapsado debe mostrar las píldoras resumen de macros de hoy
-    expect(screen.getByText(/Meta Hoy/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/2200/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/150g/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Meta del día/i)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Planeado' })).toHaveTextContent('P 150 g');
 
     // Botones de acción rápida visibles
     expect(screen.getByRole('button', { name: /📄 Descargar PDF/i })).toBeInTheDocument();

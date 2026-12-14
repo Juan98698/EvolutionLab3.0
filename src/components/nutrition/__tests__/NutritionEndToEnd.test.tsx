@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NutritionPlannerModal } from '../NutritionPlannerModal';
 import { AthleteNutritionCard } from '../../dashboard/AthleteNutritionCard';
 import AnthropometryModal from '../../trainer/modals/AnthropometryModal';
 import { Profile, ValoracionAntropometrica } from '../../../types/database.types';
 import { NutritionPlan, NutritionDay, Meal, FoodGroup } from '../../../types/nutrition.types';
+import { intakeDateKey, intakeDateOffset, type IntakeRecord } from '../../../lib/nutritionIntake';
+import { TrainerNutritionIntakeModal } from '../TrainerNutritionIntakeModal';
 
 // Mock Supabase
 let currentTable = '';
+const intakeRows = new Map<string, IntakeRecord>();
 const mockSupabaseData: { remotePlan: any; remoteValuation: any } = {
   remotePlan: null,
   remoteValuation: null,
@@ -41,10 +44,28 @@ vi.mock('../../../lib/supabaseClient', () => {
 
   return {
     supabase: {
+      rpc: vi.fn(async (_name: string, args) => {
+        const row = { cliente_id: args.p_cliente_id, fecha: args.p_fecha, clave: args.p_clave,
+          datos: args.p_datos, modificado_at: args.p_modificado_at, operacion: args.p_operacion };
+        intakeRows.set(JSON.stringify([row.cliente_id, row.fecha, row.clave]), row);
+        return { data: row, error: null };
+      }),
       auth: {
         getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'trainer-uuid' } } }),
       },
       from: vi.fn((table: string) => {
+        if (table === 'registros_consumo_nutricional') {
+          let from = '';
+          let to = '';
+          const query = {
+            select: () => query, eq: () => query, order: () => query, range: () => query, abortSignal: () => query,
+            gte: (_field: string, value: string) => { from = value; return query; },
+            lte: (_field: string, value: string) => { to = value; return query; },
+            then: (resolve: (value: { data: IntakeRecord[]; error: null }) => void) =>
+              Promise.resolve({ data: [...intakeRows.values()].filter(row => row.fecha >= from && row.fecha <= to), error: null }).then(resolve),
+          };
+          return query;
+        }
         currentTable = table;
         return mockQuery();
       }),
@@ -95,6 +116,9 @@ vi.mock('../../../lib/indexedDbStore', () => ({
   idbGet: vi.fn(async (key: string) => {
     return mockIdb[key] || null;
   }),
+  idbUpdate: vi.fn(async (key: string, update: (previous: any) => unknown) => (mockIdb[key] = update(mockIdb[key]))),
+  idbValuesWithPrefix: vi.fn(async (prefix: string) =>
+    Object.entries(mockIdb).filter(([key]) => key.startsWith(prefix)).map(([, value]) => value)),
 }));
 
 const mockAthlete: Profile = {
@@ -137,12 +161,14 @@ const mockValuation: ValoracionAntropometrica = {
 describe('Nutrition & Diet Planning End-to-End Suite', () => {
   beforeEach(() => {
     mockSupabaseData.remotePlan = null;
+    intakeRows.clear();
     for (const key in mockIdb) delete mockIdb[key];
     vi.clearAllMocks();
   });
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   it('renders NutritionPlannerModal and inherits target calories & macros from anthropometry valuation', async () => {
@@ -318,7 +344,7 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
     );
   });
 
-  it('AthleteNutritionCard renders and allows athlete to toggle meal item completion', async () => {
+  it('recupera la cantidad real sin red, la sincroniza y el entrenador la ve aunque cambie el plan', async () => {
     const defaultMeal: Meal = {
       id: 'meal-1',
       nombre: 'Desayuno Proteico',
@@ -337,7 +363,7 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
           carbohidratos: 53.6,
           grasa: 5.6,
           calorias: 304,
-          completado: false,
+          completado: true,
         },
       ],
     };
@@ -365,6 +391,11 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
       datos_plan: {
         modo: 'semanal',
         vigenciaDias: 30,
+        equivalencias: { 'avena en hojuelas': [{
+          foodId: 'tostada', nombre: 'Tostada integral', grupo: 'Cereales y Tubérculos',
+          cantidad: 4, unidad: 'u', calorias: 120, proteina: 4, carbohidratos: 22, grasa: 2,
+          deltaCaloriasPct: 0, activo: true,
+        }] },
         days: {
           lunes: buildDay('lunes', 'Lunes'),
           martes: buildDay('martes', 'Martes'),
@@ -379,7 +410,8 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
 
     mockSupabaseData.remotePlan = planWithFood;
 
-    render(<AthleteNutritionCard clienteId="athlete-123" />);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const athlete = render(<AthleteNutritionCard clienteId="athlete-123" />);
 
     await waitFor(() => {
       expect(screen.getByText(/MI DIETA/i)).toBeInTheDocument();
@@ -387,17 +419,39 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
       expect(screen.getAllByText(/Avena en hojuelas/i).length).toBeGreaterThan(0);
     });
 
-    const checkboxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
-    expect(checkboxes.length).toBeGreaterThan(0);
-    const checkbox = checkboxes[0];
-    expect(checkbox.checked).toBe(false);
+    const journal = () => within(screen.getByRole('region', { name: 'Consumo registrado' }));
+    expect(await journal().findByText('Sin consumo registrado.')).toBeInTheDocument();
+    await waitFor(() => expect(mockIdb['nutrition_plan_athlete-123']).toBeTruthy());
+    online.mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Sustituir Avena en hojuelas' }));
+    fireEvent.click(screen.getByRole('button', { name: /Usar este reemplazo/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar consumo de Tostada integral' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Registrar consumo' }));
+    fireEvent.change(dialog.getByLabelText(/Cantidad consumida/), { target: { value: '2' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Guardar consumo' }));
+    expect(await journal().findByText('Desayuno Proteico · 2 u')).toBeInTheDocument();
+    expect(journal().getAllByText(/60 kcal/).length).toBeGreaterThan(0);
+    expect(journal().getAllByText(/Pendiente de sincronizar/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('region', { name: 'Planeado' })).toHaveTextContent('304 kcal');
+    expect(intakeRows.size).toBe(0);
+    athlete.unmount();
 
-    // Click the row containing the food item
-    const foodItemElement = screen.getAllByText(/Avena en hojuelas/i)[0];
-    fireEvent.click(foodItemElement);
+    const reopened = render(<AthleteNutritionCard clienteId="athlete-123" />);
+    expect(await screen.findByText('Desayuno Proteico · 2 u')).toBeInTheDocument();
+    fireEvent.change(journal().getByLabelText('Fecha de consumo'), { target: { value: intakeDateOffset(intakeDateKey(), -7) } });
+    expect(await journal().findByText('Sin consumo registrado.')).toBeInTheDocument();
+    fireEvent.change(journal().getByLabelText('Fecha de consumo'), { target: { value: intakeDateKey() } });
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(intakeRows.size).toBe(1));
+    await waitFor(() => expect(journal().queryByText(/Pendiente de sincronizar/)).toBeNull());
+    reopened.unmount();
 
-    await waitFor(() => {
-      expect(checkbox.checked).toBe(true);
-    });
+    planWithFood.datos_plan.days = {};
+    render(<TrainerNutritionIntakeModal athleteId="athlete-123" athleteName="Atleta" onClose={vi.fn()} />);
+    const coach = within(screen.getByRole('dialog', { name: 'Consumo semanal' }));
+    expect(await coach.findByText('Tostada integral')).toBeInTheDocument();
+    expect(coach.getByText(/80 g · Avena en hojuelas/)).toBeInTheDocument();
+    expect(coach.getByText('Desayuno Proteico · 2 u')).toBeInTheDocument();
   });
 });

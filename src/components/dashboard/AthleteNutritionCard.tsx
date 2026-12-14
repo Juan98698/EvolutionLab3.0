@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { flushSync } from 'react-dom';
-import { NutritionPlan, NutritionDay, DayOfWeek, NutritionReportBrand } from '../../types/nutrition.types';
+import { NutritionPlan, NutritionDay, NutritionReportBrand } from '../../types/nutrition.types';
 import {
   calculateDayTotals,
   calculateMealTotals,
-  calculateCompliance,
   getPlanOffline,
   savePlanOffline,
   sortMealsChronologically,
@@ -15,7 +14,9 @@ import { useSupabase } from '../../context/SupabaseContext';
 import { AthleteFoodSubstitutionModal } from '../nutrition/AthleteFoodSubstitutionModal';
 import { FoodEquivalentOption, MealFoodItem } from '../../types/nutrition.types';
 import { getAutomaticEquivalents, normalizeFoodSearchText } from '../../lib/nutritionEngine';
-import { syncFoodCompletion } from '../../lib/nutritionPlanSync';
+import { intakeDateKey, intakeDateOffset, intakePortion, intakeSlot, intakeWeekday, intakeWeekStart, type IntakeRecord, type IntakeTarget, type IntakeData } from '../../lib/nutritionIntake';
+import { IntakeDateInput, IntakeMacros, NutritionIntakeEditor, NutritionIntakeEntries } from '../nutrition/NutritionIntakeJournal';
+import { useNutritionIntake } from '../nutrition/useNutritionIntake';
 
 interface AthleteNutritionCardProps {
   clienteId: string;
@@ -36,6 +37,15 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
   const [pdfError, setPdfError] = useState(false);
   const [pdfScope, setPdfScope] = useState<'all' | 'current'>('all');
   const [resolvedTrainer, setResolvedTrainer] = useState<NutritionReportBrand | null>(trainerProfile ?? null);
+  const today = intakeDateKey();
+  const [chosenDate, setChosenDate] = useState<string>();
+  const date = chosenDate ?? today;
+  const selectedDayKey = intakeWeekday(date);
+  const weekStart = intakeWeekStart(date);
+  const visibleDates = DAYS_OF_WEEK.map((day, index) => ({ ...day, date: intakeDateOffset(weekStart, index) }));
+  const intake = useNutritionIntake(clienteId, date);
+  const [intakeTarget, setIntakeTarget] = useState<IntakeTarget | null>(null);
+  const recordedBySlot = new Map(intake.records.map(row => [row.clave, row]));
 
   // Estado colapsado / desplegable para evitar scrolls excesivos
   const [isExpanded, setIsExpanded] = useState<boolean>(() => {
@@ -56,30 +66,23 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
     });
   };
 
-  // Clave de almacenamiento aislada por cliente y fecha para sustituciones no destructivas
-  const todayDateStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const subsStorageKey = useMemo(
-    () => `athlete_nutrition_subs_${clienteId}_${todayDateStr}`,
-    [clienteId, todayDateStr]
-  );
-
-  const [activeSubstitutions, setActiveSubstitutions] = useState<Record<string, FoodEquivalentOption>>(
-    () => {
-      if (typeof window === 'undefined') return {};
-      try {
-        const saved = localStorage.getItem(`athlete_nutrition_subs_${clienteId}_${new Date().toISOString().slice(0, 10)}`);
-        return saved ? JSON.parse(saved) : {};
-      } catch {
-        return {};
-      }
+  const subsStorageKey = `athlete_nutrition_subs_${clienteId}_${date}`;
+  const [editedSubstitutions, setEditedSubstitutions] = useState<{ key: string; options: Record<string, FoodEquivalentOption> }>();
+  const activeSubstitutions = useMemo<Record<string, FoodEquivalentOption>>(() => {
+    if (editedSubstitutions?.key === subsStorageKey) return editedSubstitutions.options;
+    try {
+      return JSON.parse(localStorage.getItem(subsStorageKey) ?? '{}') ?? {};
+    } catch {
+      return {};
     }
-  );
+  }, [editedSubstitutions, subsStorageKey]);
 
   const [substitutionModalOpen, setSubstitutionModalOpen] = useState(false);
   const [substitutionTarget, setSubstitutionTarget] = useState<{
     food: MealFoodItem;
     mealId: string;
     foodKey: string;
+    legacyKey: string;
     approvedOptions: FoodEquivalentOption[];
   } | null>(null);
 
@@ -94,7 +97,7 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
     }
 
     const key = normalizeFoodSearchText(targetPrescribedFood.nombre);
-    const subKey = `${mealId}_${key}`;
+    const subKey = intakeSlot(mealId, food.id);
     const configured = plan?.datos_plan?.equivalencias?.[key];
     const allOptions = Array.isArray(configured) ? configured : getAutomaticEquivalents(targetPrescribedFood);
     const approved = allOptions.filter((opt) => opt.activo !== false);
@@ -103,6 +106,7 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
       food: targetPrescribedFood,
       mealId,
       foodKey: subKey,
+      legacyKey: `${mealId}_${key}`,
       approvedOptions: approved,
     });
     setSubstitutionModalOpen(true);
@@ -112,7 +116,7 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
     if (!substitutionTarget) return;
     const subKey = substitutionTarget.foodKey;
     const nextSubs = { ...activeSubstitutions, [subKey]: selectedOption };
-    setActiveSubstitutions(nextSubs);
+    setEditedSubstitutions({ key: subsStorageKey, options: nextSubs });
     try {
       localStorage.setItem(subsStorageKey, JSON.stringify(nextSubs));
     } catch {
@@ -125,30 +129,14 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
     const subKey = substitutionTarget.foodKey;
     const nextSubs = { ...activeSubstitutions };
     delete nextSubs[subKey];
-    setActiveSubstitutions(nextSubs);
+    delete nextSubs[substitutionTarget.legacyKey];
+    setEditedSubstitutions({ key: subsStorageKey, options: nextSubs });
     try {
       localStorage.setItem(subsStorageKey, JSON.stringify(nextSubs));
     } catch {
       // Ignorar excepciones de localStorage
     }
   };
-
-  // Obtener el día actual de la semana en español
-  const todayKey = useMemo<DayOfWeek>(() => {
-    const dayIndex = new Date().getDay(); // 0 es Domingo, 1 es Lunes
-    const map: Record<number, DayOfWeek> = {
-      0: 'domingo',
-      1: 'lunes',
-      2: 'martes',
-      3: 'miercoles',
-      4: 'jueves',
-      5: 'viernes',
-      6: 'sabado',
-    };
-    return map[dayIndex] || 'lunes';
-  }, []);
-
-  const [selectedDayKey, setSelectedDayKey] = useState<DayOfWeek>(todayKey);
 
   // Resolver el perfil del entrenador si no vino directamente por props
   useEffect(() => {
@@ -178,8 +166,12 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
     let isMounted = true;
     const fetchPlan = async () => {
       setLoading(true);
+      const offlinePlan = await getPlanOffline(clienteId).catch(() => undefined);
+      if (!isMounted) return;
+      setPlan(offlinePlan ?? null);
+      if (offlinePlan || !navigator.onLine) setLoading(false);
+      if (!navigator.onLine) return;
       try {
-        // 1. Intentar desde Supabase
         const { data, error } = await supabase
           .from('planes_nutricionales')
           .select('*')
@@ -189,16 +181,9 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
           .limit(1)
           .maybeSingle();
 
-        if (data && !error && isMounted) {
-          setPlan(data as unknown as NutritionPlan);
-          await savePlanOffline(data as unknown as NutritionPlan);
-          return;
-        }
-
-        // 2. Fallback a IndexedDB
-        const offlinePlan = await getPlanOffline(clienteId);
-        if (offlinePlan && isMounted) {
-          setPlan(offlinePlan);
+        if (!error && isMounted) {
+          setPlan(data as NutritionPlan | null);
+          if (data) await savePlanOffline(data as NutritionPlan);
         }
       } catch (err) {
         console.error('Error al cargar plan de atleta:', err);
@@ -216,14 +201,15 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
 
   const currentDay: NutritionDay | undefined = useMemo(() => {
     if (!plan) return undefined;
-    return plan.datos_plan.days[selectedDayKey] || Object.values(plan.datos_plan.days)[0];
+    const { days } = plan.datos_plan;
+    return days[selectedDayKey] ?? days.todos ?? (plan.modo === 'diario_unico' ? Object.values(days)[0] : undefined);
   }, [plan, selectedDayKey]);
 
-  // Comidas con sustituciones de hoy aplicadas en memoria (no destructivas)
+  // Aplicar visualmente la sustitución elegida para la fecha.
   const effectiveMeals = useMemo(() => {
     if (!currentDay || !currentDay.meals) return [];
     const hasSubs = Object.keys(activeSubstitutions).length > 0;
-    if (selectedDayKey !== todayKey || !hasSubs) {
+    if (!hasSubs) {
       return currentDay.meals;
     }
 
@@ -231,25 +217,32 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
       const updatedFoods = meal.foods.map((food) => {
         const originalName = food.nombreOriginal || food.nombre;
         const subKey = `${meal.id}_${normalizeFoodSearchText(originalName)}`;
-        const sub = activeSubstitutions[subKey];
+        const sub = activeSubstitutions[intakeSlot(meal.id, food.id)] ?? activeSubstitutions[subKey];
         if (!sub) return food;
         return {
           ...food,
+          foodId: sub.foodId,
           nombreOriginal: originalName,
           nombre: sub.nombre,
           grupo: sub.grupo,
           cantidad: sub.cantidad,
+          cantidadBase: sub.cantidad,
           unidad: sub.unidad,
+          gramosPorUnidad: undefined,
           calorias: sub.calorias,
           proteina: sub.proteina,
           carbohidratos: sub.carbohidratos,
           grasa: sub.grasa,
+          caloriasBase: sub.calorias,
+          proteinaBase: sub.proteina,
+          carbohidratosBase: sub.carbohidratos,
+          grasaBase: sub.grasa,
           esSustituido: true,
         };
       });
       return { ...meal, foods: updatedFoods };
     });
-  }, [currentDay, selectedDayKey, todayKey, activeSubstitutions]);
+  }, [currentDay, activeSubstitutions]);
 
   // Comidas ordenadas en riguroso orden cronológico por hora
   const sortedMeals = useMemo(() => {
@@ -261,23 +254,19 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
       id: currentDay?.id || 'day-effective',
       diaSemana: selectedDayKey,
       nombre: currentDay?.nombre || 'Día',
-      meals: effectiveMeals,
+      meals: currentDay?.meals ?? [],
     });
-  }, [currentDay, selectedDayKey, effectiveMeals]);
+  }, [currentDay, selectedDayKey]);
 
   // Plan con las sustituciones del atleta reflejadas en memoria para la exportación del PDF
   const planForPdf = useMemo(() => {
-    if (!plan) return plan;
+    if (!plan || !currentDay) return plan;
     const hasSubs = Object.keys(activeSubstitutions).length > 0;
     if (!hasSubs) return plan;
 
     const updatedDays = { ...plan.datos_plan.days };
-    if (updatedDays[selectedDayKey]) {
-      updatedDays[selectedDayKey] = {
-        ...updatedDays[selectedDayKey],
-        meals: effectiveMeals,
-      };
-    }
+    const key = updatedDays[selectedDayKey] ? selectedDayKey : currentDay.diaSemana;
+    updatedDays[key] = { ...currentDay, meals: effectiveMeals };
     return {
       ...plan,
       datos_plan: {
@@ -285,58 +274,41 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
         days: updatedDays,
       },
     };
-  }, [plan, activeSubstitutions, selectedDayKey, effectiveMeals]);
+  }, [plan, currentDay, activeSubstitutions, selectedDayKey, effectiveMeals]);
 
-  const compliance = useMemo(() => {
-    if (!plan) return null;
-    return calculateCompliance(dayTotals, {
-      calorias: plan.target_calorias,
-      proteinaGrams: plan.target_proteina_g,
-      carbohidratosGrams: plan.target_carbohidratos_g,
-      grasaGrams: plan.target_grasa_g,
-    });
-  }, [plan, dayTotals]);
+  const editIntake = (row: IntakeRecord, datos: IntakeData) =>
+    setIntakeTarget({ fecha: row.fecha, clave: row.clave, datos, registrado: true });
 
-  // Alternar checkmark de alimento consumido
-  const handleToggleFoodComplete = async (mealId: string, foodIndex: number) => {
-    if (!plan || !currentDay) return;
-
-    const originalMealIdx = currentDay.meals.findIndex((m) => m.id === mealId);
-    if (originalMealIdx === -1) return;
-
-    const newMeals = [...currentDay.meals];
-    const targetMeal = { ...newMeals[originalMealIdx] };
-    if (!targetMeal) return;
-
-    targetMeal.foods = targetMeal.foods.map((f, idx) =>
-      idx === foodIndex ? { ...f, completado: !f.completado } : f
-    );
-    newMeals[originalMealIdx] = targetMeal;
-
-    const updatedPlan: NutritionPlan = {
-      ...plan,
-      datos_plan: {
-        ...plan.datos_plan,
-        days: {
-          ...plan.datos_plan.days,
-          [selectedDayKey]: {
-            ...currentDay,
-            meals: newMeals,
-          },
-        },
-      },
-      updated_at: new Date().toISOString(),
-    };
-
-    setPlan(updatedPlan);
-    await savePlanOffline(updatedPlan);
-
-    const food = targetMeal.foods[foodIndex];
-    if (plan.id && food && navigator.onLine) {
-      void syncFoodCompletion(clienteId, plan.id, selectedDayKey, mealId, food.id, Boolean(food.completado))
-        .catch(error => console.warn('No se pudo sincronizar el registro de consumo:', error));
+  const registerIntake = (mealId: string, mealName: string, food: MealFoodItem) => {
+    const clave = intakeSlot(mealId, food.id);
+    const previous = recordedBySlot.get(clave);
+    if (previous?.datos) {
+      editIntake(previous, previous.datos);
+      return;
     }
+    const prescribed = currentDay?.meals.find(meal => meal.id === mealId)?.foods.find(item => item.id === food.id);
+    if (!prescribed || prescribed.cantidad <= 0 || food.cantidad <= 0 || date > intakeDateKey()) return;
+    const portion = intakePortion(food);
+    setIntakeTarget({ fecha: date, clave, registrado: false,
+      datos: { comida: mealName, planeado: intakePortion(prescribed), referencia: portion, consumido: portion } });
   };
+
+  const journal = (
+    <section className="nutrition-intake-summary" aria-label="Consumo registrado">
+      <IntakeDateInput date={date} onChange={setChosenDate} />
+      <h4>Consumo registrado</h4>
+      {intake.loading ? <p role="status">Cargando consumo…</p> :
+        <NutritionIntakeEntries records={intake.records} onEdit={editIntake} />}
+      {intake.records.some(row => row.pending) &&
+        <p role="status">Cambios guardados en este dispositivo. Pendiente de sincronizar.</p>}
+      {intake.error && <div className="nutrition-intake-actions">
+        <span role="status">No se pudo completar la sincronización.</span>
+        <button type="button" className="btn btn-ghost" onClick={intake.retry}>Reintentar</button>
+      </div>}
+      {intakeTarget && <NutritionIntakeEditor target={intakeTarget} onClose={() => setIntakeTarget(null)}
+        onSave={data => intake.save(intakeTarget.fecha, intakeTarget.clave, data)} />}
+    </section>
+  );
 
   const handleDownloadPDF = async () => {
     if (!plan || downloadingPdf) return;
@@ -406,6 +378,7 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
         <p style={{ margin: '0 auto', maxWidth: '420px', fontSize: '13px', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5 }}>
           Aún no tienes un plan alimenticio activo asignado. Consulta con tu entrenador para realizar tu valoración antropométrica y programar tu dieta personalizada.
         </p>
+        {journal}
       </div>
     );
   }
@@ -538,76 +511,13 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
         </div>
       </div>
 
-      {/* PÍLDORAS RESUMEN DE MACROS DE HOY (Siempre visibles en cabecera) */}
-      {compliance && (
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '8px',
-            alignItems: 'center',
-            marginTop: '12px',
-            paddingTop: '12px',
-            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-          }}
-        >
-          <div style={{ fontSize: '12px', color: '#a4b0a8', fontWeight: 600 }}>
-            Meta Hoy ({DAYS_OF_WEEK.find((d) => d.key === selectedDayKey)?.label || selectedDayKey}):
-          </div>
-          <div
-            style={{
-              fontSize: '12px',
-              fontWeight: 700,
-              color: '#ffffff',
-              background: 'rgba(145, 182, 161, 0.1)',
-              border: '1px solid rgba(145, 182, 161, 0.25)',
-              borderRadius: '6px',
-              padding: '3px 8px',
-            }}
-          >
-            🔥 {dayTotals.calorias} / {plan.target_calorias} kcal
-          </div>
-          <div
-            style={{
-              fontSize: '12px',
-              fontWeight: 700,
-              color: '#3b82f6',
-              background: 'rgba(59, 130, 246, 0.1)',
-              border: '1px solid rgba(59, 130, 246, 0.25)',
-              borderRadius: '6px',
-              padding: '3px 8px',
-            }}
-          >
-            🥩 {dayTotals.proteina}g / {plan.target_proteina_g}g
-          </div>
-          <div
-            style={{
-              fontSize: '12px',
-              fontWeight: 700,
-              color: '#10b981',
-              background: 'rgba(16, 185, 129, 0.1)',
-              border: '1px solid rgba(16, 185, 129, 0.25)',
-              borderRadius: '6px',
-              padding: '3px 8px',
-            }}
-          >
-            🍚 {dayTotals.carbohidratos}g / {plan.target_carbohidratos_g}g
-          </div>
-          <div
-            style={{
-              fontSize: '12px',
-              fontWeight: 700,
-              color: '#f59e0b',
-              background: 'rgba(245, 158, 11, 0.1)',
-              border: '1px solid rgba(245, 158, 11, 0.25)',
-              borderRadius: '6px',
-              padding: '3px 8px',
-            }}
-          >
-            🥑 {dayTotals.grasa}g / {plan.target_grasa_g}g
-          </div>
-        </div>
-      )}
+      <section className="nutrition-intake-summary" aria-label="Planeado">
+        <h4>Planeado en la dieta vigente · {DAYS_OF_WEEK.find(day => day.key === selectedDayKey)?.label}</h4>
+        <IntakeMacros totals={dayTotals} />
+        <p>Meta del día · <IntakeMacros totals={{ calorias: plan.target_calorias, proteina: plan.target_proteina_g,
+          carbohidratos: plan.target_carbohidratos_g, grasa: plan.target_grasa_g }} /></p>
+      </section>
+      {journal}
 
       {/* CONTENIDO DESPLEGABLE COMPLETO (Solo visible cuando isExpanded === true) */}
       {isExpanded && (
@@ -676,80 +586,16 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
             </div>
           </div>
 
-          {/* MONITOR DETALLADO DE MACROS CON BARRAS */}
-          {compliance && (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                gap: '10px',
-                background: 'rgba(0, 0, 0, 0.35)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-                borderRadius: '12px',
-                padding: '12px 14px',
-                marginBottom: '16px',
-              }}
-            >
-              <div>
-                <span style={{ fontSize: '12px', color: '#a4b0a8', fontWeight: 700 }}>
-                  🔥 CALORÍAS HOY
-                </span>
-                <div style={{ fontSize: '16px', fontWeight: 900, color: '#fff' }}>
-                  {dayTotals.calorias} <span style={{ fontSize: '12px', fontWeight: 500 }}>/ {plan.target_calorias} kcal</span>
-                </div>
-                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                  <div style={{ width: `${Math.min(100, compliance.caloriasPct)}%`, height: '100%', background: '#91b6a1', borderRadius: '2px' }} />
-                </div>
-              </div>
-
-              <div>
-                <span style={{ fontSize: '12px', color: '#3b82f6', fontWeight: 700 }}>
-                  🥩 PROTEÍNA
-                </span>
-                <div style={{ fontSize: '16px', fontWeight: 900, color: '#3b82f6' }}>
-                  {dayTotals.proteina}g <span style={{ fontSize: '12px', fontWeight: 500 }}>/ {plan.target_proteina_g}g</span>
-                </div>
-                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                  <div style={{ width: `${Math.min(100, compliance.proteinaPct)}%`, height: '100%', background: '#3b82f6', borderRadius: '2px' }} />
-                </div>
-              </div>
-
-              <div>
-                <span style={{ fontSize: '12px', color: '#10b981', fontWeight: 700 }}>
-                  🍚 CARBOS
-                </span>
-                <div style={{ fontSize: '16px', fontWeight: 900, color: '#10b981' }}>
-                  {dayTotals.carbohidratos}g <span style={{ fontSize: '12px', fontWeight: 500 }}>/ {plan.target_carbohidratos_g}g</span>
-                </div>
-                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                  <div style={{ width: `${Math.min(100, compliance.carbohidratosPct)}%`, height: '100%', background: '#10b981', borderRadius: '2px' }} />
-                </div>
-              </div>
-
-              <div>
-                <span style={{ fontSize: '12px', color: '#f59e0b', fontWeight: 700 }}>
-                  🥑 GRASAS
-                </span>
-                <div style={{ fontSize: '16px', fontWeight: 900, color: '#f59e0b' }}>
-                  {dayTotals.grasa}g <span style={{ fontSize: '12px', fontWeight: 500 }}>/ {plan.target_grasa_g}g</span>
-                </div>
-                <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                  <div style={{ width: `${Math.min(100, compliance.grasaPct)}%`, height: '100%', background: '#f59e0b', borderRadius: '2px' }} />
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* SELECTOR DE DÍAS */}
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '8px', marginBottom: '14px' }}>
-            {DAYS_OF_WEEK.map((d) => {
+            {visibleDates.map((d) => {
               const isSelected = selectedDayKey === d.key;
-              const isToday = todayKey === d.key;
+              const isToday = today === d.date;
               return (
                 <button
                   key={d.key}
                   type="button"
-                  onClick={() => setSelectedDayKey(d.key)}
+                  onClick={() => setChosenDate(d.date)}
                   style={{
                     padding: '6px 12px',
                     borderRadius: '8px',
@@ -811,88 +657,24 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        {meal.foods.map((food, fIdx) => {
-                          const isDone = Boolean(food.completado);
-                          const originalName = food.nombreOriginal || food.nombre;
-                          const subKey = `${meal.id}_${normalizeFoodSearchText(originalName)}`;
-                          const substitution = activeSubstitutions[subKey];
+                        {meal.foods.map((food, index) => {
+                          const recorded = recordedBySlot.get(intakeSlot(meal.id, food.id))?.datos;
+                          const mayRecord = date <= today && food.cantidad > 0;
                           return (
-                            <div
-                              key={food.id || fIdx}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '8px',
-                                width: '100%',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => handleToggleFoodComplete(meal.id, fIdx)}
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  flex: 1,
-                                  textAlign: 'left',
-                                  padding: '6px 10px',
-                                  borderRadius: '6px',
-                                  background: isDone ? 'rgba(16, 185, 129, 0.08)' : 'rgba(0, 0, 0, 0.2)',
-                                  border: isDone ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(255, 255, 255, 0.04)',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={isDone}
-                                    onChange={() => {}}
-                                    style={{ accentColor: '#10b981', cursor: 'pointer' }}
-                                  />
-                                  <div>
-                                    <span
-                                      style={{
-                                        fontSize: '12px',
-                                        textDecoration: isDone ? 'line-through' : 'none',
-                                        color: isDone ? '#a4b0a8' : '#ffffff',
-                                      }}
-                                    >
-                                      {food.nombre}
-                                    </span>
-                                    {substitution && (
-                                      <span style={{ display: 'block', fontSize: '12px', color: '#91b6a1' }}>
-                                        🔄 Sustituido hoy
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                <span style={{ fontSize: '12px', fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>
-                                  {food.cantidad} {food.unidad} • {food.calorias} kcal
-                                </span>
+                            <div key={food.id || index} className="nutrition-intake-food">
+                              <div>
+                                <strong>{food.nombre}</strong>
+                                <div>{food.cantidad} {food.unidad} · {food.calorias} kcal{food.esSustituido ? ' · Sustitución elegida' : ''}</div>
+                              </div>
+                              <button type="button" className="btn btn-ghost" disabled={!mayRecord}
+                                aria-label={`${recorded ? 'Editar registro' : 'Registrar consumo'} de ${food.nombre}`}
+                                onClick={() => registerIntake(meal.id, meal.nombre, food)}>
+                                {recorded ? 'Registrado' : 'Registrar'}
                               </button>
-
-                              {/* BOTÓN SUSTITUIR ALIMENTO */}
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSubstitution(meal.id, food)}
-                                style={{
-                                  background: substitution ? 'rgba(145, 182, 161, 0.15)' : 'rgba(255, 255, 255, 0.05)',
-                                  border: substitution ? '1px solid #91b6a1' : '1px solid rgba(255, 255, 255, 0.12)',
-                                  borderRadius: '6px',
-                                  color: substitution ? '#91b6a1' : 'rgba(255, 255, 255, 0.75)',
-                                  padding: '6px 9px',
-                                  fontSize: '12px',
-                                  fontWeight: 600,
-                                  cursor: 'pointer',
-                                  whiteSpace: 'nowrap',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                }}
-                                title={substitution ? 'Cambiar o revertir sustitución' : 'Sustituir por alimento equivalente'}
-                              >
-                                <span>🔄</span>
-                                <span>{substitution ? 'Cambiar' : 'Sustituir'}</span>
+                              <button type="button" className="btn btn-ghost" disabled={date > today}
+                                aria-label={`${food.esSustituido ? 'Cambiar sustitución de' : 'Sustituir'} ${food.nombre}`}
+                                onClick={() => handleOpenSubstitution(meal.id, food)}>
+                                {food.esSustituido ? 'Cambiar' : 'Sustituir'}
                               </button>
                             </div>
                           );
@@ -983,7 +765,7 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
           }}
           originalFood={substitutionTarget.food}
           approvedOptions={substitutionTarget.approvedOptions}
-          currentSubstitution={activeSubstitutions[substitutionTarget.foodKey] || null}
+          currentSubstitution={activeSubstitutions[substitutionTarget.foodKey] ?? activeSubstitutions[substitutionTarget.legacyKey] ?? null}
           onApplySubstitution={handleApplySubstitution}
           onRevertToOriginal={handleRevertSubstitution}
         />

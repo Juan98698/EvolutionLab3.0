@@ -1,4 +1,4 @@
-import type { DayOfWeek, NutritionPlan } from '../types/nutrition.types';
+import type { NutritionPlan } from '../types/nutrition.types';
 import { supabase } from './supabaseClient';
 
 type VersionChoice = 'local' | 'remote';
@@ -95,7 +95,6 @@ export async function readActiveNutritionPlan(athleteId: string): Promise<Nutrit
   if (error) throw error;
   return data as NutritionPlan | null;
 }
-
 export async function writeNutritionPlan(plan: NutritionPlan, remote: NutritionPlan | null): Promise<NutritionPlan | null> {
   const payload = { ...nutritionPlanContent(plan), updated_at: new Date().toISOString() };
   if (remote?.id) {
@@ -110,22 +109,4 @@ export async function writeNutritionPlan(plan: NutritionPlan, remote: NutritionP
   if (error?.code === '23505') return null;
   if (error) throw error;
   return data as NutritionPlan | null;
-}
-
-export async function syncFoodCompletion(
-  athleteId: string, planId: string, dayKey: DayOfWeek, mealId: string, foodId: string, completed: boolean,
-): Promise<void> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const plan = await readActiveNutritionPlan(athleteId);
-    if (!plan || plan.id !== planId) return;
-    const day = plan.datos_plan.days[dayKey];
-    const meal = day?.meals.find(item => item.id === mealId);
-    const food = meal?.foods.find(item => item.id === foodId);
-    if (!food || !meal || Boolean(food.completado) === completed) return;
-    const meals = day.meals.map(item => item.id === mealId
-      ? { ...item, foods: item.foods.map(entry => entry.id === foodId ? { ...entry, completado: completed } : entry) }
-      : item);
-    const updated = { ...plan, datos_plan: { ...plan.datos_plan, days: { ...plan.datos_plan.days, [dayKey]: { ...day, meals } } } };
-    if (await writeNutritionPlan(updated, plan)) return;
-  }
 }
