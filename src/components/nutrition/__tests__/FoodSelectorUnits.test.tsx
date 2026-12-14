@@ -3,11 +3,10 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FoodSelectorModal } from '../FoodSelectorModal';
 
-// Mock catalog
-vi.mock('../../../data/foodCatalog', () => ({
-  BASE_FOOD_CATALOG: [],
-  PENDING_FOOD_CATALOG: [],
-}));
+vi.mock('../../../data/foodCatalog', async () => {
+  const { default: catalog } = await import('../../../data/masterFoodCatalog.json');
+  return { BASE_FOOD_CATALOG: catalog.filter(food => food.id === 'evo_food_1383'), PENDING_FOOD_CATALOG: [] };
+});
 
 // Mock nutritionEngine
 const mockGetCustomFoods = vi.fn().mockResolvedValue([]);
@@ -174,5 +173,30 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     expect(filter).toHaveValue('Mis Alimentos');
     fireEvent.change(filter, { target: { value: 'Suplementación' } });
     expect(screen.getByRole('button', { name: /^Omega 3 Ultra Puro/i })).toBeInTheDocument();
+  });
+
+  it('guarda la arepa de referencia por una unidad de 52 g y por 100 g', async () => {
+    render(<FoodSelectorModal isOpen onClose={onCloseMock} mealName="Desayuno" onAddFood={onAddFoodMock} />);
+    const arepa = await screen.findByRole('button', { name: /^Arepa de maíz mediana/ });
+    fireEvent.click(arepa);
+
+    expect(screen.getByLabelText('Medida de la porción')).toHaveValue('u');
+    expect(screen.getByLabelText('Cantidad a agregar')).toHaveValue(1);
+    fireEvent.click(screen.getByRole('button', { name: /agregar a.*desayuno/i }));
+    expect(onAddFoodMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      foodId: 'evo_food_1383', unidad: 'u', cantidad: 1, gramosPorUnidad: 52,
+      calorias: 84, proteina: 2.1, carbohidratos: 18.9, grasa: 0,
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Arepa de maíz mediana/ }));
+    fireEvent.change(screen.getByLabelText('Medida de la porción'), { target: { value: 'gr' } });
+    const amount = screen.getByLabelText('Cantidad a agregar');
+    expect(amount).toHaveValue(52);
+    fireEvent.change(amount, { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: /agregar a.*desayuno/i }));
+    expect(onAddFoodMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      foodId: 'evo_food_1383', unidad: 'gr', cantidad: 100, gramosPorUnidad: 52,
+      calorias: 162, proteina: 4.1, carbohidratos: 36.3, grasa: 0,
+    }));
   });
 });

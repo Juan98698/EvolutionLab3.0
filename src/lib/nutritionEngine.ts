@@ -155,8 +155,11 @@ export function recalculateFoodItemMacros(
         normalizeFoodSearchText(c.nombre) === foodNorm
     );
 
-    if (catMatch) {
-      cantidadBase = catMatch.cantidadBase > 0 ? catMatch.cantidadBase : 100;
+    // An older plan may count pieces of a food whose catalog base is now in grams.
+    // Use the plan's recorded conversion, or infer the base from its saved portion.
+    const referenceDivisor = catMatch?.unidad === 'gr' && food.unidad === 'u' ? getMealFoodGramsPerUnit(food) : 1;
+    if (catMatch && referenceDivisor) {
+      cantidadBase = (catMatch.cantidadBase > 0 ? catMatch.cantidadBase : 100) / referenceDivisor;
       caloriasBase = Number(catMatch.caloriasBase) || 0;
       proteinaBase = Number(catMatch.proteinaBase) || 0;
       carbohidratosBase = Number(catMatch.carbohidratosBase) || 0;

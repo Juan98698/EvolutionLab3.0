@@ -796,6 +796,30 @@ describe('Nutrition Engine — Cálculos, Integridad y Flujo de Principio a Fin'
   });
 
   describe('8. Resiliencia de Modificación de Cantidad y Auto-curación de Alimentos (Aguacate Hass fix)', () => {
+    it('preserva una porción histórica por unidad cuando la base actual del catálogo está en gramos', () => {
+      const legacyArepa: MealFoodItem = {
+        id: 'legacy-arepa', foodId: 'evo_food_1383', nombre: 'Arepa de maiz mediana',
+        grupo: 'Bebidas y Varios', unidad: 'u', cantidad: 1, cantidadBase: 1,
+        calorias: 160, proteina: 4, carbohidratos: 33.8, grasa: 1,
+      };
+      const plan = createPlanFromValuation('client-1', null);
+      plan.datos_plan.days.lunes.meals[0].foods.push(legacyArepa);
+      const restored = healPlanFoodItems(plan).datos_plan.days.lunes.meals[0].foods[0];
+      expect(restored).toMatchObject({ cantidad: 1, cantidadBase: 1, unidad: 'u', calorias: 160, carbohidratos: 33.8 });
+      expect(recalculateFoodItemMacros(restored, 2)).toMatchObject({ calorias: 320, proteina: 8, carbohidratos: 67.6, grasa: 2 });
+    });
+
+    it('reconstruye la base de una arepa por unidad con la equivalencia que el plan sí conserva', () => {
+      const food: MealFoodItem = {
+        id: 'weighted-arepa', foodId: 'evo_food_1383', nombre: 'Arepa de maíz mediana (blanca, asada)',
+        grupo: 'Cereales y Tubérculos', unidad: 'u', cantidad: 1, cantidadBase: 1, gramosPorUnidad: 52,
+        calorias: 0, proteina: 0, carbohidratos: 0, grasa: 0,
+      };
+      const restored = recalculateFoodItemMacros(food, 1);
+      expect(restored.cantidadBase).toBeCloseTo(100 / 52);
+      expect(restored).toMatchObject({ unidad: 'u', calorias: 84, proteina: 2.1, carbohidratos: 18.9, grasa: 0 });
+    });
+
     it('debe recalcular con precisión los macros al cambiar la cantidad de Aguacate Hass de 100g a 90g', () => {
       const foodItem: MealFoodItem = {
         id: 'f_aguacate_1',

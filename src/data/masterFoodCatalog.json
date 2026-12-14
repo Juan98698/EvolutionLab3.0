@@ -18515,16 +18515,18 @@
   },
   {
     "id": "evo_food_1383",
-    "nombre": "Arepa de maiz mediana",
-    "grupo": "Bebidas y Varios",
-    "subgrupo": "Varios",
-    "cantidadBase": 1,
-    "unidad": "u",
-    "caloriasBase": 160,
-    "proteinaBase": 4,
-    "carbohidratosBase": 33.8,
-    "grasaBase": 1,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "nombre": "Arepa de maíz mediana (blanca, asada)",
+    "grupo": "Cereales y Tubérculos",
+    "subgrupo": "Cereales y Derivados",
+    "cantidadBase": 100,
+    "unidad": "gr",
+    "cantidadPorcion": 52,
+    "unidadesPorcion": 1,
+    "caloriasBase": 162,
+    "proteinaBase": 4.1,
+    "carbohidratosBase": 36.3,
+    "grasaBase": 0,
+    "fuente": "ICBF · TCAC 2018 A006 · Porción de referencia ICBF/FAO"
   },
   {
     "id": "evo_food_1384",
