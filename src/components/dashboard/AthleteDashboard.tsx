@@ -1,5 +1,6 @@
-import { useAthletePlan } from '../../hooks/useAthletePlan';
+import { DELOAD_PENDING_LABEL, useAthletePlan } from '../../hooks/useAthletePlan';
 import { PendingCoachInvitations } from './PendingCoachInvitations';
+import { AthletePlanNoticeDialog } from './AthletePlanNoticeDialog';
 import React, { Suspense, useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import NotificationCard from './NotificationCard';
@@ -115,8 +116,8 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
     return trimmed;
   };
 
-  const { plan, setPlan, loadingPlan, planCreatorId } = useAthletePlan(user?.id, isSoloClient, {
-    showToast: (message, type) => showToast(message, type), refreshProfile, onUpdates: () => setShowUpdateModal(true),
+  const { plan, setPlan, loadingPlan, planCreatorId, planNotice, dismissPlanNotice } = useAthletePlan(user?.id, isSoloClient, {
+    showToast: (message, type) => showToast(message, type), refreshProfile,
   });
   useEffect(() => {
     if (plan || !loadingPlan) completeStartup('athlete');
@@ -224,7 +225,6 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
   const [guideModal, setGuideModal] = useState<{ open: boolean; title: string; content: string }>({ open: false, title: '', content: '' });
   const [is1RMModalOpen, setIs1RMModalOpen] = useState<boolean | null>(null);
   const [showSmartCoach, setShowSmartCoach] = useState<boolean>(false);
-  const [showUpdateModal, setShowUpdateModal] = useState<boolean>(false);
 
   // Directorio de Entrenadores para Atletas Autónomos
   const [trainers, setTrainers] = useState<any[]>([]);
@@ -1070,7 +1070,10 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
         {Boolean(plan?.periodizationConfig?.pending_volume_proposals?.length) && (
           <details className="card" style={{ padding: '1rem', marginBottom: '1rem' }}>
-            <summary style={{ cursor: 'pointer' }}>Cambios de volumen pendientes de tu entrenador</summary>
+            <summary style={{ cursor: 'pointer' }}>
+              {plan?.periodizationConfig?.pending_volume_proposals?.some(proposal => proposal.kind === 'deload')
+                ? DELOAD_PENDING_LABEL : 'Cambios de volumen pendientes de tu entrenador'}
+            </summary>
             {plan?.periodizationConfig?.pending_volume_proposals?.map(proposal => (
               <div key={proposal.id} style={{ marginTop: '.75rem', overflowWrap: 'anywhere' }}>
                 <strong>{proposal.kind === 'deload' ? 'Descarga propuesta' : 'Cambio de series propuesto'}</strong>
@@ -2108,60 +2111,7 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
 
       {evaluationDialog}
 
-      {/* Plan Update Notification Modal */}
-      {showUpdateModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100vw',
-          height: '100vh',
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          background: 'rgba(0,0,0,0.85)',
-          backdropFilter: 'none',
-          zIndex: 999999,
-          padding: '20px',
-          boxSizing: 'border-box'
-        }}>
-          <div style={{
-            background: 'var(--theme-card-bg)',
-            border: '1px solid var(--theme-primary)',
-            borderRadius: '20px',
-            padding: '24px',
-            maxWidth: '400px',
-            width: '100%',
-            textAlign: 'center',
-            boxShadow: 'none'
-          }}>
-            <div style={{ fontSize: '40px', marginBottom: '16px' }}>🤖</div>
-            <h3 style={{ fontFamily: "'Inter', sans-serif", fontSize: '18px', color: 'white', marginBottom: '12px' }}>
-              ¡Tu Plan se ha Actualizado!
-            </h3>
-            <p style={{ fontSize: '14px', color: 'rgba(255,255,255,0.7)', lineHeight: '1.5', marginBottom: '24px' }}>
-              El sistema analizó tus registros recientes y ha calibrado automáticamente tus pesos y series sugeridas para esta semana. 
-              Busca el icono 🤖 en tu plan para ver tus nuevas cargas adaptadas a tu nivel.
-            </p>
-            <button
-              onClick={() => setShowUpdateModal(false)}
-              style={{
-                width: '100%',
-                background: 'var(--theme-primary)',
-                color: 'black',
-                border: 'none',
-                padding: '12px',
-                borderRadius: '12px',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              ¡Entendido! 💪
-            </button>
-          </div>
-        </div>
-      )}
+      {planNotice && <AthletePlanNoticeDialog notice={planNotice} onClose={dismissPlanNotice} />}
 
       {/* Global Toast Alert */}
       <Toast message={toastState.message} type={toastState.type} visible={toastState.visible} />

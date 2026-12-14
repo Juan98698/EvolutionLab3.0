@@ -1,4 +1,4 @@
-import type { Exercise, PeriodizationConfig, PlanData, TrainingDay, VolumeChange, VolumeProposal } from '../types/database.types';
+import type { DeloadReviewResult, Exercise, PeriodizationConfig, PlanData, TrainingDay, VolumeChange, VolumeProposal } from '../types/database.types';
 
 export const WORK_SETS = 'series de trabajo';
 
@@ -113,6 +113,9 @@ export function reviewVolumeProposal(
     edits.set(`${dayIndex}:${exerciseIndex}`, reviewed);
   });
 
+  const deloadReview: DeloadReviewResult | undefined = proposal.kind === 'deload'
+    ? { proposalId: proposal.id, decision: decision.type, reason: proposal.reason } : undefined;
+
   return {
     trainingDays: days.map((day, dayIndex) => ({
       ...day,
@@ -128,5 +131,6 @@ export function reviewVolumeProposal(
       } : {}),
       has_new_updates: true,
     },
+    deloadReview,
   };
 }

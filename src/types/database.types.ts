@@ -128,6 +128,12 @@ export interface VolumeProposal {
   fatigueWeek?: number;
 }
 
+export interface DeloadReviewResult {
+  proposalId: string;
+  decision: 'approve' | 'edit' | 'keep';
+  reason: string;
+}
+
 export interface PeriodizationConfig {
   enabled: boolean;
   objetivo?: 'fuerza' | 'hipertrofia' | 'mantenimiento';
@@ -157,6 +163,7 @@ export interface PeriodizationConfig {
   pending_volume_proposals?: VolumeProposal[];
   last_periodization_operation?: string;
   last_volume_review?: string;
+  last_deload_reviews?: DeloadReviewResult[];
   /**
    * Número de sesiones de entrenamiento que tiene el plan por semana.
    * Se calcula desde trainingDays.length al iniciar el bloque y se usa

@@ -3,10 +3,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { PlanPlanner } from '../PlanPlanner';
 import { ConfirmDialogProvider } from '../../../context/ConfirmDialogContext';
+import type { PeriodizationConfig } from '../../../types/database.types';
 
 // Mock Router
 const mockNavigate = vi.fn();
 const { mockSavePlan } = vi.hoisted(() => ({ mockSavePlan: vi.fn() }));
+let deloadConfig: PeriodizationConfig | undefined;
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ clienteId: 'test-client-id' }),
   useNavigate: () => mockNavigate,
@@ -92,7 +94,10 @@ vi.mock('../../../lib/supabaseClient', () => {
           return new Promise((resolve) => {
             setTimeout(() => {
               if (table === 'planes') {
-                resolve({ data: [mockPlan], error: null });
+                const row = deloadConfig
+                  ? { ...mockPlan, datos_plan: { ...mockPlan.datos_plan, periodizationConfig: structuredClone(deloadConfig) } }
+                  : mockPlan;
+                resolve({ data: [row], error: null });
               } else {
                 resolve({ data: [], error: null });
               }
@@ -104,7 +109,7 @@ vi.mock('../../../lib/supabaseClient', () => {
           return new Promise((resolve) => {
             setTimeout(() => {
               if (table === 'profiles') {
-                resolve({ data: mockProfile, error: null });
+                resolve({ data: deloadConfig ? { ...mockProfile, entrenador_id: 'trainer-id' } : mockProfile, error: null });
               } else if (table === 'planes') {
                 resolve({ data: mockPlan, error: null });
               } else {
@@ -136,6 +141,7 @@ describe('PlanPlanner Component', () => {
     localStorage.setItem('evolution_guided_plan_v1_trainer-id', 'true');
     mockNavigate.mockClear();
     mockSavePlan.mockReset();
+    deloadConfig = undefined;
   });
 
   afterEach(cleanup);
@@ -174,6 +180,44 @@ describe('PlanPlanner Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /Guardar cambios y Salir/ }));
     expect(await screen.findByText(/Plan guardado con éxito/)).toBeVisible();
     expect(mockNavigate).toHaveBeenCalledWith('/trainer');
+  });
+
+  it.each([
+    { decision: 'approve', action: 'Aprobar', series: '2', toast: 'Descarga aplicada. Plan guardado.' },
+    { decision: 'edit', action: 'Editar series', series: '1', toast: 'Descarga aplicada. Plan guardado.' },
+    { decision: 'keep', action: 'Mantener', series: '3', toast: 'Plan mantenido. Revisión guardada.' },
+  ])('incluye el resultado $decision en el mismo guardado que las series', async ({ decision, action, series, toast }) => {
+    deloadConfig = {
+      enabled: true,
+      pending_volume_proposals: [{
+        id: 'propuesta-1', kind: 'deload', reason: 'Descarga programada al cerrar el bloque.',
+        changes: [{
+          dayIndex: 0, exerciseIndex: 0, exerciseName: 'Press de banca plano con barra', fromSets: '3',
+          fromVariables: { 'series de trabajo': '3' }, variables: { 'series de trabajo': '2' },
+        }],
+      }],
+    };
+    mockSavePlan.mockResolvedValue({ data: 'plan-id', error: null });
+    render(<ConfirmDialogProvider><PlanPlanner /></ConfirmDialogProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    if (decision === 'edit') {
+      fireEvent.change(screen.getByRole('spinbutton', { name: /Series para Press/ }), { target: { value: series } });
+      fireEvent.click(screen.getByRole('button', { name: 'Aplicar edición' }));
+    }
+    expect(mockSavePlan).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /GUARDAR EN LA NUBE/ }));
+    await screen.findByText(toast);
+    expect(mockSavePlan).toHaveBeenCalledWith('save_reviewed_trainer_plan', expect.objectContaining({
+      p_datos_plan: expect.objectContaining({
+        trainingDays: [expect.objectContaining({ exercises: expect.arrayContaining([
+          expect.objectContaining({ variables: expect.objectContaining({ 'series de trabajo': series }) }),
+        ]) })],
+        periodizationConfig: expect.objectContaining({
+          last_deload_reviews: [{ proposalId: 'propuesta-1', decision, reason: 'Descarga programada al cerrar el bloque.' }],
+          pending_volume_proposals: [],
+        }),
+      }),
+    }));
   });
 
   // FIX: planes antiguos sin `id` en trainingDays no deben generar el warning

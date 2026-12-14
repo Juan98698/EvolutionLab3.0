@@ -6,7 +6,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { useSupabase } from '../../context/SupabaseContext';
 import { useConfirm } from '../../context/ConfirmDialogContext';
-import { Profile, PlanData, TrainingDay, Exercise, GlobalVariable, PeriodizationConfig } from '../../types/database.types';
+import { Profile, PlanData, TrainingDay, Exercise, GlobalVariable, PeriodizationConfig, DeloadReviewResult } from '../../types/database.types';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import Toast from '../common/Toast';
@@ -88,6 +88,7 @@ export const PlanPlanner: React.FC = () => {
   const [trackerRules, setTrackerRules] = useState<any[]>([]);
   const [periodizationConfig, setPeriodizationConfig] = useState<PeriodizationConfig | undefined>(undefined);
   const loadedPlanJson = useRef<string>();
+  const stagedDeloadReviews = useRef<DeloadReviewResult[]>([]);
   const [weeklyTargets, setWeeklyTargets] = useState<Record<string, number>>({});
 
   // Recalcular pesos sugeridos según marcas 1RM y configuración de periodización
@@ -372,6 +373,7 @@ export const PlanPlanner: React.FC = () => {
 
         setExistingPlanId(planData?.id ?? null);
         loadedPlanJson.current = planData?.datos_plan ? JSON.stringify(planData.datos_plan) : undefined;
+        stagedDeloadReviews.current = [];
         if (planData && planData.datos_plan) {
           const p = planData.datos_plan as PlanData;
 
@@ -1086,6 +1088,7 @@ export const PlanPlanner: React.FC = () => {
       });
     }
 
+    const reviews = stagedDeloadReviews.current;
     const planDataPayload: PlanData = {
       portada: compatiblePortada,
       globalVariables,
@@ -1095,7 +1098,9 @@ export const PlanPlanner: React.FC = () => {
       weekdayMapping,
       trackerConfig,
       trackerRules,
-      periodizationConfig,
+      periodizationConfig: periodizationConfig && reviews.length
+        ? { ...periodizationConfig, last_deload_reviews: reviews, has_new_updates: true }
+        : periodizationConfig,
       weeklyTargets
     };
 
@@ -1121,6 +1126,10 @@ export const PlanPlanner: React.FC = () => {
       if (error) throw error;
       if (savedPlanId !== planId) throw new Error('El servidor no confirmó el guardado del plan.');
       loadedPlanJson.current = JSON.stringify(planDataPayload);
+      if (reviews.length) {
+        stagedDeloadReviews.current = stagedDeloadReviews.current.slice(reviews.length);
+        setPeriodizationConfig(config => config && { ...config, last_deload_reviews: reviews });
+      }
       setExistingPlanId(planId);
       pendingNewPlan.current = null;
 
@@ -1143,7 +1152,10 @@ export const PlanPlanner: React.FC = () => {
 
       rememberPlanExercises(trainerId, trainingDays);
 
-      showToast('¡Plan guardado con éxito!', 'success');
+      const message = reviews.length === 1
+        ? reviews[0].decision === 'keep' ? 'Plan mantenido. Revisión guardada.' : 'Descarga aplicada. Plan guardado.'
+        : reviews.length > 1 ? 'Revisión de descargas guardada.' : '¡Plan guardado con éxito!';
+      showToast(message, 'success');
       return true;
     } catch (err: any) {
       console.error('Error al guardar plan:', err);
@@ -1596,6 +1608,7 @@ export const PlanPlanner: React.FC = () => {
           onReview={(id, decision) => {
             try {
               const result = reviewVolumeProposal({ trainingDays, periodizationConfig }, id, decision);
+              if (result.deloadReview) stagedDeloadReviews.current = [...stagedDeloadReviews.current, result.deloadReview];
               setTrainingDays(result.trainingDays);
               setPeriodizationConfig(result.periodizationConfig);
               showToast('Decisión registrada. Guarda el plan para aplicarla.', 'info');

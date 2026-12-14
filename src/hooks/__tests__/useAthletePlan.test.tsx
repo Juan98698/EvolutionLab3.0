@@ -3,7 +3,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAthletePlan } from '../useAthletePlan';
 import { preloadAthletePlan } from '../../lib/athletePlanQuery';
-import type { PlanData } from '../../types/database.types';
+import type { DeloadReviewResult, PeriodizationConfig, PlanData, VolumeProposal } from '../../types/database.types';
+import { PERIODIZATION_SYNCED_EVENT } from '../../lib/planCache';
 
 const { limit, channel } = vi.hoisted(() => ({ limit: vi.fn(), channel: vi.fn() }));
 vi.mock('../../lib/supabaseClient', () => ({ supabase: {
@@ -11,7 +12,14 @@ vi.mock('../../lib/supabaseClient', () => ({ supabase: {
   channel, removeChannel: vi.fn(),
 } }));
 const plan = (name: string) => ({ portada: { userName: name }, trainingDays: [], globalVariables: [] }) as unknown as PlanData;
-const callbacks = { showToast: vi.fn(), refreshProfile: vi.fn(), onUpdates: vi.fn() };
+const callbacks = { showToast: vi.fn(), refreshProfile: vi.fn() };
+const deload: VolumeProposal = { id: 'deload-1', kind: 'deload', reason: 'Descarga por fatiga.', changes: [] };
+const planResponse = (config: PeriodizationConfig) => ({
+  data: [{ id: 'plan-a', datos_plan: { ...plan('A'), periodizationConfig: config } }], error: null,
+});
+function syncPlan() {
+  window.dispatchEvent(new CustomEvent(PERIODIZATION_SYNCED_EVENT, { detail: 'a' }));
+}
 beforeEach(() => {
   localStorage.clear(); limit.mockReset();
   channel.mockImplementation(() => { const c = { on: () => c, subscribe: () => c }; return c; });
@@ -74,5 +82,45 @@ describe('Account-owned plan loading', () => {
     const hook = renderHook(() => useAthletePlan('b', true, callbacks));
     await waitFor(() => expect(hook.result.current.loadingPlan).toBe(false));
     expect(hook.result.current.plan).toBeNull();
+  });
+
+  it('avisa que la descarga está pendiente y evita volver a anunciarla por cada sesión', async () => {
+    const config = { enabled: true, has_new_updates: true, pending_volume_proposals: [deload] };
+    limit.mockResolvedValueOnce(planResponse({ ...config, last_periodization_operation: 'workout-1' }))
+      .mockResolvedValueOnce(planResponse({ ...config, last_periodization_operation: 'workout-2' }));
+    const hook = renderHook(() => useAthletePlan('a', false, callbacks));
+    await waitFor(() => expect(hook.result.current.planNotice).toEqual({
+      kind: 'deload', pendingReasons: [deload.reason], reviews: [],
+    }));
+
+    act(() => { hook.result.current.dismissPlanNotice(); syncPlan(); });
+    await waitFor(() => expect(hook.result.current.plan?.periodizationConfig?.last_periodization_operation).toBe('workout-2'));
+    expect(hook.result.current.planNotice).toBeNull();
+  });
+
+  it.each(['approve', 'edit', 'keep'] as const)('anuncia la decisión guardada (%s) una sola vez', async decision => {
+    const review: DeloadReviewResult = { proposalId: deload.id, reason: deload.reason, decision };
+    limit.mockResolvedValueOnce(planResponse({ enabled: true, has_new_updates: true, pending_volume_proposals: [deload] }))
+      .mockResolvedValue(planResponse({ enabled: true, has_new_updates: true, last_volume_review: deload.id, last_deload_reviews: [review] }));
+    const hook = renderHook(() => useAthletePlan('a', false, callbacks));
+    await waitFor(() => expect(hook.result.current.planNotice).toMatchObject({ kind: 'deload', reviews: [] }));
+
+    act(syncPlan);
+    await waitFor(() => expect(hook.result.current.planNotice).toEqual({ kind: 'deload', pendingReasons: [], reviews: [review] }));
+    act(() => hook.result.current.dismissPlanNotice());
+    hook.unmount();
+    const reopened = renderHook(() => useAthletePlan('a', false, callbacks));
+    await waitFor(() => expect(reopened.result.current.loadingPlan).toBe(false));
+    expect(reopened.result.current.planNotice).toBeNull();
+  });
+
+  it('conserva el aviso de la decisión si el atleta sale antes de leerlo', async () => {
+    const review: DeloadReviewResult = { proposalId: deload.id, reason: deload.reason, decision: 'keep' };
+    limit.mockResolvedValue(planResponse({ enabled: true, last_deload_reviews: [review] }));
+    const hook = renderHook(() => useAthletePlan('a', false, callbacks));
+    await waitFor(() => expect(hook.result.current.planNotice).toMatchObject({ reviews: [review] }));
+    hook.unmount();
+    const reopened = renderHook(() => useAthletePlan('a', false, callbacks));
+    await waitFor(() => expect(reopened.result.current.planNotice).toMatchObject({ reviews: [review] }));
   });
 });

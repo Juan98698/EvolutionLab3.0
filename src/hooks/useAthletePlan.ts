@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PlanData } from '../types/database.types';
+import type { DeloadReviewResult, PlanData } from '../types/database.types';
 import { supabase } from '../lib/supabaseClient';
 import { normalizePlan } from '../lib/normalizePlan';
 import { bindPlanSnapshot, PERIODIZATION_SYNCED_EVENT, persistPlanSnapshot, readPlanSnapshot } from '../lib/planCache';
 import { loadAthletePlan } from '../lib/athletePlanQuery';
 
-type Callbacks = { showToast: (message: string, type: 'info' | 'error') => void; onUpdates: () => void; refreshProfile: () => void };
+type Callbacks = { showToast: (message: string, type: 'info' | 'error') => void; refreshProfile: () => void };
+
+export type AthletePlanNotice =
+  | { kind: 'update' }
+  | { kind: 'deload'; pendingReasons: string[]; reviews: DeloadReviewResult[] };
+
+export const DELOAD_PENDING_LABEL = 'Pendiente de revisión del entrenador';
+
+type NoticeState = { notice: AthletePlanNotice; markers: [key: string, value: string][] };
+
 function cachedPlan(userId: string | undefined): PlanData | null {
   try {
     const snapshot = readPlanSnapshot(userId);
@@ -18,6 +27,7 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
   const [plan, setPlan] = useState<PlanData | null>(() => cachedPlan(userId));
   const [planCreatorId, setPlanCreatorId] = useState<string>();
   const [loadingPlan, setLoadingPlan] = useState(true);
+  const [planNotice, setPlanNotice] = useState<NoticeState | null>(null);
   const latest = useRef(callbacks);
   latest.current = callbacks;
   useEffect(() => {
@@ -25,6 +35,7 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
     let generation = 0;
     setPlan(cachedPlan(userId));
     setPlanCreatorId(undefined);
+    setPlanNotice(null);
     if (!userId) { setLoadingPlan(false); return; }
     const fetchPlan = async () => {
       const request = ++generation;
@@ -41,19 +52,45 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
           if (localStorage.getItem('evolution_plan_owner') === userId) bindPlanSnapshot(null);
           setPlan(null);
           setPlanCreatorId(undefined);
+          setPlanNotice(null);
           if (!isSoloClient) latest.current.showToast('No tienes un plan activo asignado.', 'info');
           return;
         }
         let next = normalizePlan(row.datos_plan);
-        if (next.periodizationConfig?.has_new_updates) {
-          const config = next.periodizationConfig;
+        const config = next.periodizationConfig;
+        if (config) {
           const key = `evolution:plan-updates-seen:${userId}`;
           const marker = JSON.stringify([row.id, config.last_periodization_operation, config.last_volume_review]);
-          if (localStorage.getItem(key) !== marker) {
-            latest.current.onUpdates();
+          const pending = (config.pending_volume_proposals ?? []).filter(proposal => proposal.kind === 'deload');
+          const reviews = config.last_deload_reviews ?? [];
+          const pendingKey = `${key}:descargas-pendientes`;
+          const reviewKey = `${key}:descargas-revisadas`;
+          const pendingMarker = JSON.stringify([row.id, pending.map(proposal => proposal.id)]);
+          const reviewMarker = JSON.stringify([row.id, reviews.map(review => review.proposalId)]);
+          const hasNewPending = pending.length > 0 && localStorage.getItem(pendingKey) !== pendingMarker;
+          const hasNewReview = reviews.length > 0 && localStorage.getItem(reviewKey) !== reviewMarker;
+
+          if (hasNewPending || hasNewReview) {
+            const markers: NoticeState['markers'] = [[key, marker]];
+            if (hasNewPending) markers.push([pendingKey, pendingMarker]);
+            if (hasNewReview) markers.push([reviewKey, reviewMarker]);
+            setPlanNotice({
+              notice: {
+                kind: 'deload',
+                pendingReasons: [...new Set(pending.map(proposal => proposal.reason))],
+                reviews: hasNewReview ? reviews : [],
+              },
+              markers,
+            });
+          } else if (config.has_new_updates && !pending.length && localStorage.getItem(key) !== marker) {
+            setPlanNotice({ notice: { kind: 'update' }, markers: [[key, marker]] });
+          } else if (config.has_new_updates && pending.length > 0) {
+            // The persistent pending section already explains this plan version.
             localStorage.setItem(key, marker);
           }
-          next = { ...next, periodizationConfig: { ...next.periodizationConfig, has_new_updates: false } };
+          if (config.has_new_updates) {
+            next = { ...next, periodizationConfig: { ...config, has_new_updates: false } };
+          }
         }
         setPlan(next);
         setPlanCreatorId(row.creador_id ?? undefined);
@@ -81,5 +118,11 @@ export function useAthletePlan(userId: string | undefined, isSoloClient: boolean
       void supabase.removeChannel(channel);
     };
   }, [userId, isSoloClient]);
-  return { plan, setPlan, loadingPlan, planCreatorId };
+  const dismissPlanNotice = () => {
+    setPlanNotice(null);
+    try {
+      for (const [key, value] of planNotice?.markers ?? []) localStorage.setItem(key, value);
+    } catch { /* Dismiss the dialog even when the browser cannot store the read markers. */ }
+  };
+  return { plan, setPlan, loadingPlan, planCreatorId, planNotice: planNotice?.notice ?? null, dismissPlanNotice };
 }
