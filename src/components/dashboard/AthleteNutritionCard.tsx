@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { flushSync } from 'react-dom';
-import { NutritionPlan, NutritionDay, NutritionReportBrand } from '../../types/nutrition.types';
+import { NutritionPlan, NutritionReportBrand } from '../../types/nutrition.types';
 import {
   calculateDayTotals,
   calculateMealTotals,
@@ -14,7 +14,7 @@ import { useSupabase } from '../../context/SupabaseContext';
 import { AthleteFoodSubstitutionModal } from '../nutrition/AthleteFoodSubstitutionModal';
 import { FoodEquivalentOption, MealFoodItem } from '../../types/nutrition.types';
 import { getAutomaticEquivalents, normalizeFoodSearchText } from '../../lib/nutritionEngine';
-import { intakeDateKey, intakeDateOffset, intakePortion, intakeSlot, intakeWeekday, intakeWeekStart, type IntakeRecord, type IntakeTarget, type IntakeData } from '../../lib/nutritionIntake';
+import { getIntakePlanDay, intakeDateKey, intakeDateOffset, intakePortion, intakeSlot, intakeWeekday, intakeWeekStart, type IntakeRecord, type IntakeTarget, type IntakeData } from '../../lib/nutritionIntake';
 import { IntakeDateInput, IntakeMacros, NutritionIntakeEditor, NutritionIntakeEntries } from '../nutrition/NutritionIntakeJournal';
 import { useNutritionIntake } from '../nutrition/useNutritionIntake';
 
@@ -199,11 +199,7 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
     };
   }, [clienteId]);
 
-  const currentDay: NutritionDay | undefined = useMemo(() => {
-    if (!plan) return undefined;
-    const { days } = plan.datos_plan;
-    return days[selectedDayKey] ?? days.todos ?? (plan.modo === 'diario_unico' ? Object.values(days)[0] : undefined);
-  }, [plan, selectedDayKey]);
+  const currentDay = getIntakePlanDay(plan, selectedDayKey);
 
   // Aplicar visualmente la sustitución elegida para la fecha.
   const effectiveMeals = useMemo(() => {
@@ -669,7 +665,7 @@ export const AthleteNutritionCard: React.FC<AthleteNutritionCardProps> = ({
                               <button type="button" className="btn btn-ghost" disabled={!mayRecord}
                                 aria-label={`${recorded ? 'Editar registro' : 'Registrar consumo'} de ${food.nombre}`}
                                 onClick={() => registerIntake(meal.id, meal.nombre, food)}>
-                                {recorded ? 'Registrado' : 'Registrar'}
+                                {recorded ? (recorded.consumido.cantidad === 0 ? 'Consumo cero' : 'Registrado') : 'Registrar'}
                               </button>
                               <button type="button" className="btn btn-ghost" disabled={date > today}
                                 aria-label={`${food.esSustituido ? 'Cambiar sustitución de' : 'Sustituir'} ${food.nombre}`}

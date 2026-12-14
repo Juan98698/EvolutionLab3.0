@@ -89,9 +89,10 @@ export function mergeNutritionPlans(
   return { plan: { ...remote, ...(content as ReturnType<typeof nutritionPlanContent>) }, conflicts };
 }
 
-export async function readActiveNutritionPlan(athleteId: string): Promise<NutritionPlan | null> {
-  const { data, error } = await supabase.from('planes_nutricionales').select('*').eq('cliente_id', athleteId)
-    .eq('activo', true).order('created_at', { ascending: false }).limit(1).maybeSingle();
+export async function readActiveNutritionPlan(athleteId: string, signal?: AbortSignal): Promise<NutritionPlan | null> {
+  const query = supabase.from('planes_nutricionales').select('*').eq('cliente_id', athleteId)
+    .eq('activo', true).order('created_at', { ascending: false }).limit(1);
+  const { data, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle();
   if (error) throw error;
   return data as NutritionPlan | null;
 }

@@ -6,7 +6,7 @@ import { AthleteNutritionCard } from '../../dashboard/AthleteNutritionCard';
 import AnthropometryModal from '../../trainer/modals/AnthropometryModal';
 import { Profile, ValoracionAntropometrica } from '../../../types/database.types';
 import { NutritionPlan, NutritionDay, Meal, FoodGroup } from '../../../types/nutrition.types';
-import { intakeDateKey, intakeDateOffset, type IntakeRecord } from '../../../lib/nutritionIntake';
+import { formatIntakeDate, intakeDateKey, intakeDateOffset, type IntakeRecord } from '../../../lib/nutritionIntake';
 import { TrainerNutritionIntakeModal } from '../TrainerNutritionIntakeModal';
 
 // Mock Supabase
@@ -24,6 +24,7 @@ vi.mock('../../../lib/supabaseClient', () => {
     obj.eq = vi.fn().mockReturnValue(obj);
     obj.order = vi.fn().mockReturnValue(obj);
     obj.limit = vi.fn().mockReturnValue(obj);
+    obj.abortSignal = vi.fn().mockReturnValue(obj);
     obj.insert = vi.fn().mockImplementation((plans: any[]) => {
       mockSupabaseData.remotePlan = { ...plans[0], id: 'plan-new-id' };
       return obj;
@@ -447,11 +448,20 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
     await waitFor(() => expect(journal().queryByText(/Pendiente de sincronizar/)).toBeNull());
     reopened.unmount();
 
-    planWithFood.datos_plan.days = {};
     render(<TrainerNutritionIntakeModal athleteId="athlete-123" athleteName="Atleta" onClose={vi.fn()} />);
     const coach = within(screen.getByRole('dialog', { name: 'Consumo semanal' }));
-    expect(await coach.findByText('Tostada integral')).toBeInTheDocument();
-    expect(coach.getByText(/80 g · Avena en hojuelas/)).toBeInTheDocument();
-    expect(coach.getByText('Desayuno Proteico · 2 u')).toBeInTheDocument();
+    const dateLabel = formatIntakeDate(intakeDateKey());
+    const day = () => within(coach.getByRole('region', { name: dateLabel }));
+    await coach.findByRole('region', { name: dateLabel });
+    expect(day().getByRole('group', { name: /^Planeado$/ })).toHaveTextContent('304 kcal');
+    expect(day().getByRole('group', { name: /^Registrado$/ })).toHaveTextContent('60 kcal');
+    expect(day().getByText('Sustitución · Tostada integral')).toBeInTheDocument();
+    expect(day().getByText('Registrado · 2 u · Tostada integral')).toBeInTheDocument();
+
+    planWithFood.datos_plan.days = {};
+    fireEvent.click(coach.getByRole('button', { name: 'Actualizar' }));
+    expect(await coach.findByText('Solo lo planeado que quedó guardado con los registros.')).toBeVisible();
+    expect(day().getByText('Planeado · 80 g · Avena en hojuelas')).toBeInTheDocument();
+    expect(day().getByText('Registrado · 2 u · Tostada integral')).toBeInTheDocument();
   });
 });

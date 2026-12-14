@@ -42,6 +42,7 @@ it('aísla el consumo por atleta y fecha y conserva el resultado frente a reinte
       $$;
     `);
     await db.exec(readFileSync('supabase/migrations/20261213180000_nutrition_intake_log.sql', 'utf8'));
+    await db.exec(readFileSync('supabase/migrations/20261214120000_allow_explicit_zero_nutrition_intake.sql', 'utf8'));
 
     await expect(asUser(coach, save, first)).rejects.toMatchObject({ code: '42501' });
     await expect(asUser(athlete, save, payload(undefined, { ...snapshot, consumido: { ...portion, grasa: -2 } }))).rejects.toMatchObject({ code: '22023' });
@@ -52,7 +53,16 @@ it('aísla el consumo por atleta y fecha y conserva el resultado frente a reinte
     expect((await asUser(coach, query)).rows[0]).toMatchObject({ fecha: '2025-12-08', datos: snapshot });
     expect((await asUser(otherCoach, query)).rows).toEqual([]);
 
-    const removal = payload(undefined, null, '2025-12-08T03:10:00Z');
+    const zero = { ...snapshot, consumido: { ...portion, cantidad: 0, calorias: 0, proteina: 0, carbohidratos: 0, grasa: 0 } };
+    await expect(asUser(athlete, save, payload(undefined, { ...zero, referencia: zero.consumido })))
+      .rejects.toMatchObject({ code: '22023' });
+    await expect(asUser(athlete, save, payload(undefined, { ...zero, consumido: { ...zero.consumido, calorias: 1 } })))
+      .rejects.toMatchObject({ code: '22023' });
+    await asUser(athlete, save, payload(undefined, zero, '2025-12-08T03:10:00Z'));
+    expect((await asUser(coach, query)).rows[0]).toMatchObject({ fecha: '2025-12-08', datos: zero });
+    expect((await asUser(otherCoach, query)).rows).toEqual([]);
+
+    const removal = payload(undefined, null, '2025-12-08T03:20:00Z');
     await asUser(athlete, save, removal);
     const lateRetry = await asUser(athlete, save, first);
     expect(lateRetry.rows).toEqual([{ datos: null }]);

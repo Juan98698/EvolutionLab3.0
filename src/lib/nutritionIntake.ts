@@ -1,4 +1,4 @@
-import type { DayOfWeek, NutritionTotals } from '../types/nutrition.types';
+import type { DayOfWeek, NutritionPlan, NutritionTotals } from '../types/nutrition.types';
 
 export type IntakePortion = NutritionTotals & { foodId?: string | number; nombre: string; cantidad: number; unidad: string };
 
@@ -39,6 +39,12 @@ export function intakeWeekday(date: string) {
   return dayKeys[fromDateKey(date).getDay()];
 }
 
+export function getIntakePlanDay(plan: NutritionPlan | null, day: DayOfWeek) {
+  const days = plan?.datos_plan?.days;
+  if (!days) return undefined;
+  return days[day] ?? days.todos ?? (plan.modo === 'diario_unico' ? Object.values(days)[0] : undefined);
+}
+
 export function intakeDateOffset(date: string, days: number) {
   const local = fromDateKey(date);
   local.setDate(local.getDate() + days);
@@ -51,6 +57,10 @@ export function intakeWeekStart(date: string) {
 
 export const formatIntakeDate = (date: string) =>
   new Intl.DateTimeFormat('es-CO', { dateStyle: 'full' }).format(fromDateKey(date));
+
+const intakeDigits = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
+export const formatIntakeNumber = (value: number) => intakeDigits.format(value);
+export const formatIntakeServing = ({ cantidad, unidad }: IntakePortion) => `${formatIntakeNumber(cantidad)} ${unidad}`;
 
 export const intakeSlot = (mealId: string, foodId: string) => JSON.stringify([mealId, foodId]);
 
@@ -65,11 +75,22 @@ export function scaleIntake(portion: IntakePortion, cantidad: number): IntakePor
     carbohidratos: round(portion.carbohidratos), grasa: round(portion.grasa) };
 }
 
-export function totalIntake(records: IntakeRecord[]): NutritionTotals {
+export function isIntakeSubstitution({ planeado, referencia }: IntakeData): boolean {
+  return planeado.nombre !== referencia.nombre
+    || (planeado.foodId != null && referencia.foodId != null && String(planeado.foodId) !== String(referencia.foodId));
+}
+
+export function totalIntakePortions(portions: IntakePortion[]): NutritionTotals {
   const totals = { calorias: 0, proteina: 0, carbohidratos: 0, grasa: 0 };
-  for (const { datos } of records) {
-    if (!datos) continue;
-    for (const metric of Object.keys(totals) as (keyof NutritionTotals)[]) totals[metric] += datos.consumido[metric];
+  for (const portion of portions) {
+    totals.calorias += portion.calorias;
+    totals.proteina += portion.proteina;
+    totals.carbohidratos += portion.carbohidratos;
+    totals.grasa += portion.grasa;
   }
   return totals;
+}
+
+export function totalIntake(records: IntakeRecord[]): NutritionTotals {
+  return totalIntakePortions(records.flatMap(({ datos }) => datos ? [datos.consumido] : []));
 }

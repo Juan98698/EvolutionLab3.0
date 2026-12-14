@@ -78,6 +78,49 @@
   align-items: center;
 }
 
+.nutrition-intake-zero {
+  display: block;
+  min-height: 2.75rem;
+  margin-block: .45rem;
+}
+
+.weekly-intake-day h4,
+.weekly-intake-day h5 {
+  margin: 0 0 .45rem;
+}
+
+.weekly-intake-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .65rem;
+}
+
+.weekly-intake-totals > div {
+  min-width: 0;
+  padding: .65rem;
+  background: var(--studio-surface, rgba(145, 182, 161, .07));
+  border: 1px solid var(--studio-line, rgba(145, 182, 161, .26));
+  border-radius: .55rem;
+}
+
+.weekly-intake-totals p {
+  margin: .35rem 0 0;
+  font-size: .8125rem;
+}
+
+.weekly-intake-status {
+  font-weight: 700;
+}
+
+.weekly-intake-details {
+  margin-top: .45rem;
+}
+
+.weekly-intake-details summary {
+  padding-block: .7rem;
+  cursor: pointer;
+}
+
 .nutrition-intake-overlay {
   z-index: 10100;
 }

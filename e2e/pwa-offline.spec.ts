@@ -227,7 +227,7 @@ test('La PWA se actualiza al salir del entrenamiento y conserva el borrador para
   }
 });
 
-test('El consumo con cantidad real reabre sin red y se sincroniza sin editar la dieta', async ({ page, context }) => {
+test('La cantidad real y el consumo cero reabren sin red y se sincronizan sin editar la dieta', async ({ page, context }) => {
   let record: IntakeRecord | undefined;
   let planWrites = 0;
   const plan = {
@@ -296,6 +296,29 @@ test('El consumo con cantidad real reabre sin red y se sincroniza sin editar la 
   expect(record).toMatchObject({ cliente_id: 'test-client-id', datos: {
     consumido: { cantidad: 2, unidad: 'u', calorias: 60 }, planeado: { cantidad: 4, calorias: 120 },
   } });
+
+  await context.setOffline(true);
+  await journal(reopened).getByRole('button', { name: 'Editar consumo de Tostadas integrales' }).click();
+  const edit = reopened.getByRole('dialog', { name: 'Editar consumo', exact: true });
+  await edit.getByLabel('Cantidad consumida (u)').fill('');
+  const save = edit.getByRole('button', { name: 'Guardar consumo' });
+  await expect(save).toBeDisabled();
+  await edit.getByRole('button', { name: 'No consumí este alimento' }).click();
+  await expect(edit.getByLabel('Cantidad consumida (u)')).toHaveValue('0');
+  await save.click();
+  await expect(journal(reopened)).toContainText('Consumo cero');
+  await expect(journal(reopened)).toContainText('Pendiente de sincronizar');
+  expect(record).toMatchObject({ datos: { consumido: { cantidad: 2 } } });
+  await reopened.close();
+
+  const again = await context.newPage();
+  expect((await again.goto('/dashboard?preview=coached', { waitUntil: 'domcontentloaded' }))?.fromServiceWorker()).toBe(true);
+  await open(again);
+  await expect(journal(again)).toContainText('Consumo cero');
+  await expect(journal(again)).not.toContainText('Sin consumo registrado');
+  await context.setOffline(false);
+  await expect(journal(again)).not.toContainText('Pendiente de sincronizar');
+  await expect.poll(() => record?.datos?.consumido).toMatchObject({ cantidad: 0, calorias: 0, proteina: 0, carbohidratos: 0, grasa: 0 });
   expect(planWrites).toBe(0);
 });
 
