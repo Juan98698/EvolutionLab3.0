@@ -6,7 +6,7 @@ import { FoodSelectorModal } from '../FoodSelectorModal';
 vi.mock('../../../data/foodCatalog', async () => {
   const { default: catalog } = await import('../../../data/masterFoodCatalog.json');
   return {
-    BASE_FOOD_CATALOG: catalog.filter(food => ['evo_food_0550', 'evo_food_1383'].includes(food.id)),
+    BASE_FOOD_CATALOG: catalog.filter(food => ['evo_food_0464', 'evo_food_0550', 'evo_food_1383'].includes(food.id)),
     PENDING_FOOD_CATALOG: [],
   };
 });
@@ -200,6 +200,20 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     expect(onAddFoodMock).toHaveBeenLastCalledWith(expect.objectContaining({
       foodId: 'evo_food_1383', unidad: 'gr', cantidad: 100, gramosPorUnidad: 52,
       calorias: 162, proteina: 4.1, carbohidratos: 36.3, grasa: 0,
+    }));
+  });
+
+  it('agrega el atún en aceite de soya con los macros de la porción escurrida', async () => {
+    render(<FoodSelectorModal isOpen onClose={onCloseMock} mealName="Desayuno" onAddFood={onAddFoodMock} />);
+    const tuna = await screen.findByRole('button', { name: /^Atún escurrido en aceite de soya/ });
+    expect(tuna).toHaveTextContent('Base: 113 gr');
+    fireEvent.click(tuna);
+
+    expect(screen.getByLabelText('Cantidad a agregar')).toHaveValue(113);
+    fireEvent.click(screen.getByRole('button', { name: /agregar a.*desayuno/i }));
+    expect(onAddFoodMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      foodId: 'evo_food_0464', unidad: 'gr', cantidad: 113, cantidadBase: 113,
+      calorias: 140, proteina: 23, carbohidratos: 0, grasa: 5,
     }));
   });
 

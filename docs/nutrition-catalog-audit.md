@@ -87,12 +87,23 @@ Para coco y semilla de palma se usó la densidad a 40 °C y para palma a 50 °C,
 
 Se revisaron 1.740 fichas del catálogo maestro y 238 fichas por código de barras incluidas en la app. Las 1.978 tenían cantidad base, unidad y cuatro cifras nutricionales numéricas. Ninguna ficha por gramos excedía su masa de referencia en más de un 5 % al sumar los tres macros. El contraste de energía con 4-4-9 se usó para localizar diferencias de más de 18 kcal y 40 % del mayor valor, excluyendo vinos y destilados. Es una revisión de coherencia. La verificación documental se hizo para los hallazgos de esta revisión, y no incluye todas las etiquetas ni las bibliotecas personales.
 
-- El atún escurrido en aceite de soya quedó por verificar. La tabla original presenta 290 kcal, 23,8 g de proteína y 8,2 g de grasa por 100 g. Las cifras difieren en 121 kcal de la energía estimada por esos macros. La ficha invita a elegir atún enlatado en aceite o consultar el envase. [Tabla original de atún](https://www.acalvo.es/arxius/alimentacio/Composicion_de_los_alimentos-Nutricia.pdf#page=10)
+- La ficha histórica de atún en aceite de soya presentaba 290 kcal, 23,8 g de proteína y 8,2 g de grasa por 100 g. Las cifras difieren en 121 kcal de la energía estimada por esos macros. [Tabla original de atún](https://www.acalvo.es/arxius/alimentacio/Composicion_de_los_alimentos-Nutricia.pdf#page=10)
 - La trufa quedó identificada como **trufa negra, cruda**. Se usaron 48 kcal, 6 g de proteína, 0,5 g de grasa y 9,1 g de carbohidratos totales por 100 g. Los carbohidratos totales reúnen 0,7 g disponibles y 8,4 g de fibra. [CREA, trufa negra](https://alimentinutrizione.it/tabelle-nutrizionali/006200)
 - El guarapo de caña se mantuvo en 33 kcal por 100 g según la TCAC H009. El alcohol aporta energía adicional. [ICBF, bebidas](https://www.icbf.gov.co/system/files/tcac_web.pdf)
 - Los ceros declarados del té Natri mangostino y los endulzantes Natri con sucralosa y stevia se confirmaron en sus etiquetas. Los dos endulzantes declaran carbohidratos que incluyen polialcoholes. [Té](https://d1tiendas.vtexassets.com/arquivos/ids/203097) · [Sucralosa](https://d1tiendas.vtexassets.com/arquivos/ids/203709) · [Stevia](https://d1tiendas.vtexassets.com/arquivos/ids/203705)
 - El aceite de coco virgen Natri de 210 ml conserva las cifras de su etiqueta. Declara **90 kcal, 10 g de grasa y 0 g de proteína y carbohidratos por 10 ml**. [Etiqueta del envase](https://images.openfoodfacts.org/images/products/770/030/492/7098/nutrition_fr.5.full.jpg)
 - Una consulta de solo lectura en producción encontró cero fichas en el catálogo compartido y una corrección del administrador con la base y los cuatro valores nutricionales completos.
+
+### Atún escurrido en aceite de soya
+
+La ficha `evo_food_0464` usa la presentación Chicken of the Sea **Chunk Light Tuna in Oil** de 5 oz. El fabricante confirma que lleva aceite de soya y declara una lata escurrida de **113 g** como porción. El catálogo usa esa porción como base. Los valores por 100 g se calculan a partir de la porción declarada y se redondean para mostrarlos. [Chicken of the Sea, ingredientes e información nutricional](https://chickenofthesea.com/products/tuna/chunk-light-tuna-in-oil/)
+
+| Cantidad escurrida | kcal | Proteína (g) | Carbohidratos (g) | Grasa (g) |
+| --- | ---: | ---: | ---: | ---: |
+| 113 g, porción declarada | 140 | 23 | 0 | 5 |
+| 100 g, equivalencia calculada | 124 | 20,4 | 0 | 4,4 |
+
+La ficha identifica la marca y la presentación de referencia en la fuente. Se conserva el identificador del catálogo. El editor usa los valores registrados en las dietas existentes y aplica la ficha corregida a las nuevas selecciones. El 14 de diciembre, una consulta de solo lectura en producción no encontró dietas con este identificador ni con el nombre histórico. La reapertura se comprobó con dietas de prueba con y sin los valores base guardados.
 
 ## Prioridad según el uso en dietas activas
 

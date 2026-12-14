@@ -796,6 +796,23 @@ describe('Nutrition Engine — Cálculos, Integridad y Flujo de Principio a Fin'
   });
 
   describe('8. Resiliencia de Modificación de Cantidad y Auto-curación de Alimentos (Aguacate Hass fix)', () => {
+    it.each([true, false])('conserva el atún de una dieta anterior al reabrirla (con base guardada: %s)', (hasBase) => {
+      const historical: MealFoodItem = {
+        id: 'historical-tuna', foodId: 'evo_food_0464', nombre: 'Atún en aceite (Escurrido,AC.Soja)',
+        unidad: 'gr', grupo: 'Pescados y Mariscos', cantidad: 75, cantidadBase: 100,
+        calorias: 218, proteina: 17.9, carbohidratos: 0, grasa: 6.2,
+        ...(hasBase && { caloriasBase: 290, proteinaBase: 23.8, carbohidratosBase: 0, grasaBase: 8.2 }),
+      };
+      const plan = createPlanFromValuation('client-1', null);
+      plan.datos_plan.days.lunes.meals[0].foods.push(historical);
+      const restored = healPlanFoodItems(plan).datos_plan.days.lunes.meals[0].foods[0];
+      expect(restored).toMatchObject(historical);
+      expect(recalculateFoodItemMacros(restored, 150)).toMatchObject({
+        foodId: historical.foodId, unidad: 'gr', cantidad: 150, calorias: hasBase ? 435 : 436,
+        proteina: hasBase ? 35.7 : 35.8, carbohidratos: 0, grasa: hasBase ? 12.3 : 12.4,
+      });
+    });
+
     it.each([
       ['evo_food_0550', 'Aceite de ajonjolí o sésamo', 'gr', 10, 90, 10],
       ['evo_food_0562', 'Aceite de oliva (1 cucharada de 10 cc)', 'cucharada', 1, 81, 9],

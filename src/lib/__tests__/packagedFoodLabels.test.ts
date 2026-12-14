@@ -33,7 +33,18 @@ describe('Integridad del catálogo nutricional', () => {
     const sesame = BASE_FOOD_CATALOG.find(food => food.id === 'evo_food_0550')!;
     expect(getFoodCatalogReviewReason({ ...sesame, grasaBase: Number.NaN })).toBeDefined();
     expect(getFoodCatalogReviewReason(sesame)).toBeUndefined();
-    expect(PENDING_FOOD_CATALOG.some(food => food.id === 'evo_food_0464')).toBe(true);
+  });
+
+  it('publica el atún en aceite de soya con la porción escurrida de su etiqueta', () => {
+    const tuna = BASE_FOOD_CATALOG.find(food => food.id === 'evo_food_0464')!;
+    expect(tuna).toMatchObject({
+      marca: 'Chicken of the Sea', unidad: 'gr', cantidadBase: 113, cantidadPorcion: 113,
+      caloriasBase: 140, proteinaBase: 23, carbohidratosBase: 0, grasaBase: 5,
+    });
+    expect(PENDING_FOOD_CATALOG.some(food => food.id === tuna.id)).toBe(false);
+    expect(calculatePortionMacros(tuna, 100)).toEqual({
+      calorias: 124, proteina: 20.4, carbohidratos: 0, grasa: 4.4,
+    });
   });
 });
 

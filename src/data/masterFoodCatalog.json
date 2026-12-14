@@ -6568,16 +6568,18 @@
   },
   {
     "id": "evo_food_0464",
-    "nombre": "Atún en aceite (Escurrido,AC.Soja)",
+    "nombre": "Atún escurrido en aceite de soya (Chicken of the Sea)",
+    "marca": "Chicken of the Sea",
     "grupo": "Pescados y Mariscos",
     "subgrupo": "Pescado Azul (Graso)",
-    "cantidadBase": 100,
+    "cantidadBase": 113,
+    "cantidadPorcion": 113,
     "unidad": "gr",
-    "caloriasBase": 290,
-    "proteinaBase": 23.8,
+    "caloriasBase": 140,
+    "proteinaBase": 23,
     "carbohidratosBase": 0,
-    "grasaBase": 8.2,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 5,
+    "fuente": "Chicken of the Sea · etiqueta de la lata de 5 oz · 113 g escurridos"
   },
   {
     "id": "evo_food_0465",
