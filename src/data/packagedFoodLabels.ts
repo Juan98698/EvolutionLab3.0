@@ -1,5 +1,6 @@
 import type { FoodItem } from '../types/nutrition.types';
 import { normalizeFoodBarcode } from '../lib/foodBarcode';
+import type { VerifiedNutritionColumns } from '../lib/nutritionLabel';
 
 type PackagedFoodLabel = Omit<FoodItem, 'id'> & {
   codigoBarras: string;
@@ -8,6 +9,7 @@ type PackagedFoodLabel = Omit<FoodItem, 'id'> & {
   fuente: string;
   labelSource?: string;
   barcodeSource?: string;
+  printedColumns?: VerifiedNutritionColumns;
 };
 
 const colantaBarcodes = 'https://colanta.com/sabe-mas/wp-content/uploads/T%C3%89RMINOS-Y-CONDICIONES-Aniversario-Colanta-2023.pdf';
@@ -1411,6 +1413,10 @@ export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
     caloriasBase: 106, proteinaBase: 2.5, carbohidratosBase: 23, grasaBase: 0.5,
     fuente: 'Etiqueta del envase · D1',
     labelSource: 'https://d1tiendas.vteximg.com.br/arquivos/ids/200092/tostada-multicerealmaiz-natri-panaderia-12000992-a-04.png.png?v=639179653284130000',
+    printedColumns: [
+      { cantidad_base: '100', unidad: 'gr', calorias: '379', proteina: '8.8', carbohidratos: '83', grasa: '1.6' },
+      { cantidad_base: '28', unidad: 'gr', calorias: '106', proteina: '2.5', carbohidratos: '23', grasa: '0.5' },
+    ],
   },
   {
     codigoBarras: '7700304070107', nombre: 'Tostadas de maíz Natri (70 g)', marca: 'Natri',
@@ -1632,6 +1638,10 @@ export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
     unidad: 'ml', cantidadBase: 100, cantidadPorcion: 240,
     caloriasBase: 20, proteinaBase: 0, carbohidratosBase: 5, grasaBase: 0,
     fuente: 'Etiqueta del envase · Proteína no significativa',
+    printedColumns: [
+      { cantidad_base: '100', unidad: 'ml', calorias: '20', carbohidratos: '5', grasa: '0' },
+      { cantidad_base: '240', unidad: 'ml', calorias: '48', carbohidratos: '12', grasa: '0' },
+    ],
   },
   {
     codigoBarras: '7700304243495', nombre: 'Tostadas integrales Horneaditos (150 g)', marca: 'Horneaditos',
@@ -1667,4 +1677,13 @@ const packagedFoodsByBarcode = new Map(VERIFIED_PACKAGED_FOODS.map(food => [food
 export function getVerifiedPackagedFood(barcode: string | undefined): FoodItem | undefined {
   const code = barcode && normalizeFoodBarcode(barcode);
   return code ? packagedFoodsByBarcode.get(code) : undefined;
+}
+
+export function getPrintedPackagedFoodColumns(food: FoodItem | undefined, barcode: string) {
+  const code = normalizeFoodBarcode(barcode);
+  if (!code || !food || food.correccionCatalogoVersion) return undefined;
+  const label = packagedFoodsByBarcode.get(code);
+  // The lookup may return a personal copy or an administrator correction for
+  // the same barcode. Only the audited catalogue record carries these values.
+  return label === food ? label.printedColumns : undefined;
 }

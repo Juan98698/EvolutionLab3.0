@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { getPrintedPackagedFoodColumns, getVerifiedPackagedFood } from '../../data/packagedFoodLabels';
 import { normalizeFoodBarcode } from '../foodBarcode';
-import { applyLabelSuggestion, EMPTY_LABEL, missingLabelFields, readNutritionLabel, validateSharedLabel } from '../nutritionLabel';
+import { applyLabelSuggestion, completeMatchingLabelColumns, EMPTY_LABEL, missingLabelFields, readNutritionLabel, validateSharedLabel } from '../nutritionLabel';
 
 describe('Fichas nutricionales', () => {
   it('valida el dígito de control y unifica UPC-A con EAN-13', () => {
@@ -98,6 +99,29 @@ Proteína 13 g 26 g`;
     expect(applyLabelSuggestion({ ...photo, unidad: 'gr' }, catalog).proteina).toBeUndefined();
     expect(missingLabelFields({ ...catalog, ...result })).toEqual([]);
     expect(missingLabelFields({ ...catalog, ...photo, proteina: '', cantidadPorcion: '' })).toEqual(['tamaño de porción', 'proteína']);
+  });
+
+  it('completa la porción y la proteína impresas de Natri con el código exacto y ambas columnas concordantes', () => {
+    const code = '7700304886708';
+    const food = getVerifiedPackagedFood(code)!;
+    const verified = getPrintedPackagedFoodColumns(food, code);
+    const photo = readNutritionLabel('Por 100 g | Por porción\nCalorías 379 106\nCarbohidratos totales 83 g 23 g\nGrasa total 1,6 g 0,5 g').columns!;
+    const completed = completeMatchingLabelColumns(photo, verified);
+    expect(completed?.[0].values).toMatchObject({ cantidad_base: '100', proteina: '8.8' });
+    expect(completed?.[1]).toMatchObject({ label: 'Por porción (28 g)', values: { cantidad_base: '28', unidad: 'gr', proteina: '2.5' } });
+    expect(getPrintedPackagedFoodColumns(food, '7700304070107')).toBeUndefined();
+    expect(getPrintedPackagedFoodColumns({ ...food, correccionCatalogoVersion: 1 }, code)).toBeUndefined();
+    expect(completeMatchingLabelColumns([photo[0], { ...photo[1], values: { ...photo[1].values, carbohidratos: '24' } }], verified)).toBeUndefined();
+  });
+
+  it('completa la medida impresa de Vive 100 y deja sin cifra la proteína no cuantificada', () => {
+    const code = '7702354960315';
+    const verified = getPrintedPackagedFoodColumns(getVerifiedPackagedFood(code), code);
+    const photo = readNutritionLabel('Por 100 ml | Por porción\nCalorías 20 48\nCarb. total 5 g 12 g\nGrasa total 0 g 0 g').columns!;
+    const completed = completeMatchingLabelColumns(photo, verified);
+    expect(completed?.[1]).toMatchObject({ label: 'Por porción (240 ml)', values: { cantidad_base: '240', unidad: 'ml' } });
+    expect(completed?.[0].values.proteina).toBeUndefined();
+    expect(completed?.[1].values.proteina).toBeUndefined();
   });
 
   it('lee la porción con un defecto en el título y evita atribuir los valores de sodio o fibra a la nota al pie', () => {

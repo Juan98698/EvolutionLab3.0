@@ -102,6 +102,7 @@ export function labelNutrient(text: string): LabelNutrient | undefined {
 
 type Reference = { cantidad_base: string; unidad: LabelUnit };
 type NutritionValues = Partial<Reference & Pick<LabelDraft, LabelNutrient | 'cucharasPorcion'>>;
+export type VerifiedNutritionColumns = readonly [NutritionValues & Reference, NutritionValues & Reference];
 
 export interface NutritionLabelColumn {
   label: string;
@@ -131,6 +132,32 @@ export function applyLabelSuggestion(values: NutritionValues, catalog: LabelDraf
   const completed = { ...values };
   for (const [key] of LABEL_NUTRIENTS) if (completed[key] === undefined && catalog[key] !== '') completed[key] = catalog[key];
   return completed;
+}
+
+export function completeMatchingLabelColumns(columns: readonly NutritionLabelColumn[], verified: VerifiedNutritionColumns | undefined) {
+  if (!verified || columns.length !== 2) return undefined;
+  const unit = verified[0].unidad === 'gr' ? 'g' : 'ml';
+  const base = columns.findIndex(column => column.label === `Por 100 ${unit}`);
+  const serving = columns.findIndex(column => /^Por porción(?:\s*\([^)]*\))?$/.test(column.label));
+  if (base < 0 || serving < 0) return undefined;
+  const packageOrder = [base, serving];
+  const matches = packageOrder.every((index, i) => {
+    const { values } = columns[index];
+    const reference = verified[i];
+    if (values.unidad && values.unidad !== reference.unidad) return false;
+    if (values.cantidad_base && readDecimal(values.cantidad_base) !== readDecimal(reference.cantidad_base)) return false;
+    const observed = LABEL_NUTRIENTS.filter(([key]) => values[key] !== undefined);
+    return observed.length >= 2 && observed.every(([key]) => reference[key] !== undefined &&
+      readDecimal(values[key]!) === readDecimal(reference[key]!));
+  });
+  if (!matches) return undefined;
+  return columns.map((column, index) => {
+    const reference = verified[packageOrder.indexOf(index)];
+    const values: NutritionValues = { ...column.values, cantidad_base: column.values.cantidad_base ?? reference.cantidad_base,
+      unidad: column.values.unidad ?? reference.unidad };
+    for (const [key] of LABEL_NUTRIENTS) if (values[key] === undefined) values[key] = reference[key];
+    return { label: index === serving ? `Por porción (${reference.cantidad_base} ${unit})` : column.label, values };
+  });
 }
 
 function reference(amount: string, unit: string): Reference {

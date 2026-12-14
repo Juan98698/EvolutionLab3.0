@@ -145,7 +145,7 @@ export async function readFoodLabelNumbers(source: HTMLCanvasElement, cells: [La
   if (requirePair && ratio !== undefined && retried.some(value => value === undefined)) {
     for (const [i, alternative] of straightened.entries()) {
       if (!alternative) continue;
-      for (const threshold of [175, 190]) {
+      for (const threshold of [165, 175, 190]) {
         const candidate = await readDigits(worker, signal, alternative, grams, threshold, 16);
         if (candidate && !Number.isInteger(candidate.value)) candidates[i].push(candidate);
       }

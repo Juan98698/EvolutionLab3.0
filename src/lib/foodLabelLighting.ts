@@ -46,3 +46,45 @@ export function normalizeLabelLighting(source: HTMLCanvasElement): HTMLCanvasEle
   context.putImageData(pixels, 0, 0);
   return output;
 }
+
+function localExtremum(values: Float32Array, width: number, height: number, radius: number, horizontal: boolean, high: boolean) {
+  const result = new Float32Array(values.length);
+  const stride = horizontal ? 1 : width;
+  const span = horizontal ? width : height;
+  const pick = high ? Math.max : Math.min;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      const position = horizontal ? x : y;
+      let value = values[index];
+      for (let delta = Math.max(-radius, -position); delta <= Math.min(radius, span - position - 1); delta++) {
+        value = pick(value, values[index + delta * stride]);
+      }
+      result[index] = value;
+    }
+  }
+  return result;
+}
+
+// Estimate the glare beneath the ink by closing narrow gaps in a single
+// colour channel. Subtracting that local background preserves faint strokes.
+export function emphasizeLabelInk(source: HTMLCanvasElement, channel: 1 | 2 | 'redInk', radius: number, cutoff = 0) {
+  const { width, height } = source;
+  const image = source.getContext('2d')!.getImageData(0, 0, width, height);
+  const gray = Float32Array.from({ length: width * height }, (_, i) => channel === 'redInk'
+    ? 255 * image.data[i * 4 + 1] / Math.max(1, image.data[i * 4]) : image.data[i * 4 + channel]);
+  const across = localExtremum(gray, width, height, radius, true, true);
+  const light = localExtremum(across, width, height, radius, false, true);
+  const floor = localExtremum(light, width, height, radius, true, false);
+  const paper = localExtremum(floor, width, height, radius, false, false);
+  for (let i = 0; i < gray.length; i++) {
+    const stroke = paper[i] - gray[i];
+    const shade = cutoff ? Number(stroke <= cutoff) * 255 : 255 - stroke * 7.5;
+    image.data.fill(Math.max(0, Math.min(255, shade)), i * 4, i * 4 + 3);
+  }
+  const output = document.createElement('canvas');
+  output.width = width;
+  output.height = height;
+  output.getContext('2d')!.putImageData(image, 0, 0);
+  return output;
+}

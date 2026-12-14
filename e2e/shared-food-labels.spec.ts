@@ -595,6 +595,50 @@ test('La consulta de una bebida incompleta conserva su identidad y guarda la por
   await expect(added.getByText('C: 12g', { exact: true })).toBeVisible();
 });
 
+test('Completa una foto parcial con las columnas impresas del código identificado', async ({ page }) => {
+  const columns = [
+    { label: 'Por 100 g', values: { cantidad_base: '100', unidad: 'gr', calorias: '379', carbohidratos: '83', grasa: '1.6' } },
+    { label: 'Por porción', values: { calorias: '106', proteina: '2.5', carbohidratos: '23', grasa: '0.5' } },
+  ];
+  await page.route('**/src/lib/foodLabelOcr.ts*', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export async function recognizeFoodLabel() { return ${JSON.stringify({ multipleColumns: true, values: {}, columns })}; }`,
+  }));
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/i });
+  await selector.getByRole('button', { name: /Supermercado/i }).click();
+  await selector.getByRole('button', { name: 'Escanear código de barras', exact: true }).click();
+  await selector.getByLabel('Código de barras del empaque').fill('7700304886708');
+  await selector.getByRole('button', { name: 'Consultar producto', exact: true }).click();
+  await expect(selector.getByRole('heading', { name: 'Tostadas multicereal Natri (70 g)' })).toBeVisible();
+  await selector.getByRole('button', { name: 'Fotografiar tabla nutricional', exact: true }).click();
+  await selector.getByLabel('Imagen de la tabla nutricional').setInputFiles(labelPicture('nutrition-label-two-columns.png'));
+
+  const complete = selector.getByRole('button', { name: 'Completar con la etiqueta verificada', exact: true });
+  const amount = selector.getByLabel('Cantidad de referencia');
+  const serving = selector.getByLabel('Tamaño de porción');
+  const protein = selector.getByLabel('Proteína (g)');
+  await selector.getByRole('radio', { name: 'Por 100 g', exact: true }).check();
+  await expect(protein).toHaveValue('');
+  await complete.click();
+  await expect(amount).toHaveValue('100');
+  await expect(protein).toHaveValue('8.8');
+  await expect(serving).toHaveValue('28');
+  await expect(selector.getByRole('status').filter({ hasText: /etiqueta verificada de este código de barras/ })).toBeVisible();
+
+  await selector.getByRole('radio', { name: 'Por porción', exact: true }).check();
+  await expect(amount).toHaveValue('');
+  await complete.click();
+  await expect(amount).toHaveValue('28');
+  await expect(protein).toHaveValue('2.5');
+  await expect(selector.getByRole('combobox', { name: 'Unidad', exact: true })).toHaveValue('gr');
+});
+
 test('Un código con macros completos se puede usar por su base y conserva la porción al guardarla', async ({ page }) => {
   test.setTimeout(90_000);
   const code = '0070847038764';

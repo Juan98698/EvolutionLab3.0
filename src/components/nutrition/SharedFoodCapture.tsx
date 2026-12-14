@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { FOOD_CATEGORIES, type FoodGroup, type FoodItem } from '../../types/nutrition.types';
+import { getPrintedPackagedFoodColumns } from '../../data/packagedFoodLabels';
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, hasBarcodeMacros, hasBarcodeNutrition, publishSharedFood, toSharedFood } from '../../lib/sharedFoodCatalog';
 import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
 import { formatFoodUnitServing, getFoodGramsPerUnit } from '../../lib/foodUnitPortion';
-import { applyLabelSuggestion, EMPTY_LABEL, LABEL_NUTRIENTS, missingLabelFields, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
+import { applyLabelSuggestion, completeMatchingLabelColumns, EMPTY_LABEL, LABEL_NUTRIENTS, missingLabelFields, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
 import { calculatePortionMacros } from '../../lib/nutritionEngine';
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
 import './SharedFoodCapture.css';
@@ -27,6 +28,7 @@ type ProductStep = { name: 'product'; food: FoodItem; published?: boolean; alrea
 type IncompleteStep = { name: 'incomplete'; identity: BarcodeFoodLookup; lookupFailed: boolean };
 type ResultStep = ProductStep | IncompleteStep;
 type Step = { name: 'barcode' } | { name: 'label'; lookupFailed?: boolean; previousProduct?: ResultStep } | ResultStep;
+type VerifiedDraftField = 'cantidad_base' | 'cantidadPorcion' | (typeof LABEL_NUTRIENTS)[number][0];
 
 function labelDraft(food?: FoodItem, identity?: BarcodeFoodLookup | null): LabelDraft {
   if (food && (food.unidad === 'ml' || food.unidad === 'gr')) {
@@ -45,6 +47,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const [code, setCode] = useState(normalizeFoodBarcode(initialBarcode) ? initialBarcode : '');
   const [draft, setDraft] = useState<LabelDraft>(() => labelDraft(initialFood, initialIdentity));
   const [catalogDraft, setCatalogDraft] = useState<LabelDraft | null>(() => initialFood || initialIdentity ? labelDraft(initialFood, initialIdentity) : null);
+  const [catalogFood, setCatalogFood] = useState(initialFood);
   const [checking, setChecking] = useState(false);
   const [searchingExternal, setSearchingExternal] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<'opening' | 'ready' | null>(null);
@@ -67,6 +70,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const lastMeasuredLookup = useRef<number>();
   const photoRef = useRef<AbortController | null>(null);
   const active = useRef(true);
+  const printedCatalog = getPrintedPackagedFoodColumns(catalogFood, code);
+  const catalogDefaults = printedCatalog ? null : catalogDraft;
 
   useEffect(() => {
     active.current = true;
@@ -146,6 +151,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       else {
         setDraft(EMPTY_LABEL);
         setCatalogDraft(null);
+        setCatalogFood(undefined);
         setStep({ name: 'label', lookupFailed: match.lookupFailed });
       }
     } finally {
@@ -157,6 +163,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     const prefill = result.name === 'product' ? labelDraft(result.food) : labelDraft(undefined, result.identity);
     setDraft(prefill);
     setCatalogDraft(prefill);
+    setCatalogFood(result.name === 'product' ? result.food : undefined);
     setPhoto(null);
     setPhotoStatus('');
     setColumns([]);
@@ -181,6 +188,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       }
       const prefill = labelDraft(food, identity);
       setCatalogDraft(prefill);
+      setCatalogFood(food);
+      const printed = getPrintedPackagedFoodColumns(food, input);
       setDraft(previous => {
         const hasValues = previous.cantidad_base || LABEL_NUTRIENTS.some(([key]) => previous[key]) || columns.length > 0;
         let values = { ...prefill, unidad: previous.unidad || prefill.unidad };
@@ -188,8 +197,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
           const known: NutritionLabelColumn['values'] = {};
           for (const [key] of LABEL_NUTRIENTS) if (previous[key]) known[key] = previous[key];
           if (previous.unidad && previous.cantidad_base) Object.assign(known, { unidad: previous.unidad, cantidad_base: previous.cantidad_base });
-          values = { ...previous, ...applyLabelSuggestion(known, prefill),
-            cantidadPorcion: previous.cantidadPorcion || (previous.unidad === prefill.unidad ? prefill.cantidadPorcion : undefined) };
+          values = { ...previous, ...applyLabelSuggestion(known, printed ? null : prefill),
+            cantidadPorcion: previous.cantidadPorcion || (!printed && previous.unidad === prefill.unidad ? prefill.cantidadPorcion : undefined) };
         }
         return { ...values, nombre: previous.nombre || prefill.nombre, marca: previous.marca || prefill.marca,
           grupo: previous.grupo === 'Mis Alimentos' ? prefill.grupo : previous.grupo };
@@ -306,12 +315,12 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   }
 
   function applyValues(values: NutritionLabelColumn['values'], serving?: string) {
-    const completed = applyLabelSuggestion(values, catalogDraft);
+    const completed = applyLabelSuggestion(values, catalogDefaults);
     setDraft(previous => ({ ...previous,
       grupo: previous.grupo === 'Mis Alimentos' && values.unidad === 'ml' ? 'Bebidas y Varios' : previous.grupo,
-      cantidad_base: '', unidad: values.unidad ?? catalogDraft?.unidad ?? '',
+      cantidad_base: '', unidad: values.unidad ?? catalogDefaults?.unidad ?? '',
       calorias: '', proteina: '', carbohidratos: '', grasa: '', cucharasPorcion: undefined,
-      cantidadPorcion: serving ?? (values.unidad && values.unidad === catalogDraft?.unidad ? catalogDraft.cantidadPorcion : undefined),
+      cantidadPorcion: serving ?? (values.unidad && values.unidad === catalogDefaults?.unidad ? catalogDefaults.cantidadPorcion : undefined),
       ...completed }));
     setReviewed(false);
     setError('');
@@ -325,7 +334,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     const serving = portion?.values.unidad === unit ? portion?.values.cantidad_base : undefined;
     const values = { ...column.values, ...(unit && { unidad: unit }) };
     applyValues(values, serving);
-    const completed = applyLabelSuggestion(values, catalogDraft);
+    const completed = applyLabelSuggestion(values, catalogDefaults);
     const missing = LABEL_NUTRIENTS.filter(([key]) => completed[key] === undefined)
       .map(([, name]) => name.split(' (')[0].toLowerCase());
     if (missing.length) {
@@ -396,6 +405,30 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const reviewedGrams = Number(draft.cantidad_base.replace(',', '.'));
   const servingSuggestion = selectedColumn === null ? undefined : columns[selectedColumn];
   const suggestedAmount = servingSuggestion?.suggestedAmount;
+  const matchedColumns = step.name === 'label' && selectedColumn !== null ? completeMatchingLabelColumns(columns, printedCatalog) : undefined;
+  const matched = selectedColumn === null ? undefined : matchedColumns?.[selectedColumn]?.values;
+  const matchedServing = matchedColumns?.find(column => column.label.startsWith('Por porción'))?.values.cantidad_base;
+  const matchingFields: [VerifiedDraftField, string | undefined][] = matched ? [
+    ['cantidad_base', matched.cantidad_base], ['cantidadPorcion', matchedServing],
+    ...LABEL_NUTRIENTS.map(([key]): [VerifiedDraftField, string | undefined] => [key, matched[key]]),
+  ] : [];
+  const canCompleteFromLabel = Boolean(matched && (!draft.unidad || draft.unidad === matched.unidad) &&
+    matchingFields.some(([key, value]) => value !== undefined && !draft[key]) &&
+    matchingFields.every(([key, value]) => value === undefined || !draft[key] || Number(String(draft[key]).replace(',', '.')) === Number(value)));
+
+  function completeFromPrintedLabel() {
+    if (!matched || !canCompleteFromLabel) return;
+    setDraft(previous => {
+      const completed: LabelDraft = { ...previous, unidad: previous.unidad || matched.unidad || '' };
+      for (const [key, value] of matchingFields) {
+        if (value === undefined || previous[key]) continue;
+        completed[key] = value;
+      }
+      return completed;
+    });
+    setReviewed(false);
+    setPhotoStatus('Completamos los campos con la etiqueta verificada de este código de barras. Revísalos antes de guardar.');
+  }
   function confirmServing(amount: number) {
     setColumns(previous => previous.map((column, index) => index === selectedColumn
       ? { label: `Por porción (${amount} ml)`, values: { ...column.values, unidad: 'ml', cantidad_base: String(amount) } }
@@ -484,7 +517,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
           <label>Tamaño de porción<input value={draft.cantidadPorcion ?? ''} inputMode="decimal" required aria-describedby="shared-food-serving-help"
             onChange={event => changeDraft('cantidadPorcion', event.target.value)} /></label>
           <p id="shared-food-serving-help">Indica la porción del envase en la unidad seleccionada. Las calorías y los macros corresponden a la cantidad de referencia.</p>
-          {suggestedAmount && !draft.cantidad_base && draft.unidad === 'ml' && (
+          {canCompleteFromLabel && <button type="button" className="btn btn-ghost" onClick={completeFromPrintedLabel}>Completar con la etiqueta verificada</button>}
+          {!canCompleteFromLabel && suggestedAmount && !draft.cantidad_base && draft.unidad === 'ml' && (
             <div className="shared-food-actions">
               {servingSuggestion?.servingDetail && <img className="shared-food-serving-detail" src={servingSuggestion.servingDetail} alt="Detalle de la porción impresa" />}
               <p>Porción estimada por las cifras de ambas columnas. Compárala con la medida impresa antes de confirmarla.</p>

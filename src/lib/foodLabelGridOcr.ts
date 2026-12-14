@@ -1,6 +1,7 @@
 import { PSM, type Block, type Worker } from 'tesseract.js';
-import type { findFoodLabelGrid, LabelBox, LabelCell } from './foodLabelGridGeometry';
+import { luminance, type findFoodLabelGrid, type LabelBox, type LabelCell } from './foodLabelGridGeometry';
 import { cellImage, cropLabel, deskewNumber, inkBands, isolateRowName, widen } from './foodLabelCellImage';
+import { emphasizeLabelInk } from './foodLabelLighting';
 import { readFoodLabelNumbers } from './foodLabelNumberOcr';
 import { columnBasis, LABEL_NUTRIENTS, labelNutrient, readNutritionLabel, type NutritionLabelReading } from './nutritionLabel';
 
@@ -54,6 +55,46 @@ function servingCrop(source: HTMLCanvasElement, box: LabelBox, scale: number, bo
     top: (box.top + h * top) / scale, bottom: (box.top + h * bottom) / scale }, zoomX, zoomY);
 }
 
+function mainInkRows(image: ImageData, left: number, right: number, top: number, bottom: number, threshold: number) {
+  if (right <= left || bottom <= top) return null;
+  const rows = new Uint16Array(bottom - top);
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) if (luminance(image.data, (y * image.width + x) * 4) < threshold) rows[y - top]++;
+  }
+  const minInk = Math.max(2, Math.floor(Math.max(...rows) * .18));
+  let start = 0;
+  let longest: [number, number] | null = null;
+  for (let y = 0; y <= rows.length; y++) {
+    if (rows[y] >= minInk) continue;
+    if (y > start && (!longest || y - start > longest[1] - longest[0])) longest = [start, y];
+    start = y + 1;
+  }
+  return longest;
+}
+
+function hasCompactGram(token: string, amount: string, blocks: Block[] | null, canvas: HTMLCanvasElement) {
+  const word = blocks?.flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines.flatMap(line => line.words)))
+    .find(word => word.text === token);
+  if (!word || word.symbols.length !== token.length) return false;
+  const start = Number(token.startsWith('('));
+  const digits = word.symbols.slice(start, start + amount.length);
+  const left = digits.at(-1)?.bbox.x1;
+  const right = word.symbols.at(-1)?.bbox.x0;
+  if (left === undefined || right === undefined || right <= left) return false;
+  const image = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+  // Inspect continuous strokes separately from specks and text on the next
+  // line. OCR sometimes gives the unit the bounding box of the entire word.
+  return [147, 155].every(threshold => {
+    const bounds = (x0: number, x1: number) => mainInkRows(image, x0, x1, word.bbox.y0, word.bbox.y1, threshold);
+    const spans = digits.map(symbol => bounds(symbol.bbox.x0, symbol.bbox.x1));
+    const unit = bounds(left, right);
+    if (!unit || !spans.every(span => span !== null)) return false;
+    const top = Math.min(...spans.map(span => span[0])), bottom = Math.max(...spans.map(span => span[1]));
+    const height = bottom - top;
+    return height >= 10 && unit[0] - top > height * .18 && unit[1] - bottom > height * .16;
+  });
+}
+
 async function readServingWeight(source: HTMLCanvasElement, box: LabelBox, scale: number, worker: Worker, signal: AbortSignal, compact: boolean) {
   // Isolate the weight at the far end of the serving-size line. Keeping the
   // original contrast separates the descender from the nearby table rule.
@@ -69,7 +110,25 @@ async function readServingWeight(source: HTMLCanvasElement, box: LabelBox, scale
   const printed = token.match(/^\(?\s*(\d{1,4})\s*g\s*\)$/i);
   if (printed) return printed[1];
   const ambiguous = token.match(/^\(?(\d{1,4})\s*9\)$/);
-  return ambiguous && hasPrintedGram(token, ambiguous[1], data.blocks, image) ? ambiguous[1] : undefined;
+  return ambiguous && (hasPrintedGram(token, ambiguous[1], data.blocks, image) ||
+    (compact && hasCompactGram(token, ambiguous[1], data.blocks, image))) ? ambiguous[1] : undefined;
+}
+
+async function readServingThroughGlare(source: HTMLCanvasElement, box: LabelBox, scale: number, worker: Worker, signal: AbortSignal) {
+  const digits = servingCrop(source, box, scale, [.751, .465, .862, .718], 5, 4.5);
+  const suffix = servingCrop(source, box, scale, [.75, .465, .951, .749], 5, 4.5);
+  const read = async (image: HTMLCanvasElement, mode: PSM) => {
+    signal.throwIfAborted();
+    await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: '0123456789ml()' });
+    const { data } = await worker.recognize(image);
+    return data.confidence >= 45 ? data.text.trim() : '';
+  };
+  const first = await read(emphasizeLabelInk(digits, 1, 10), PSM.RAW_LINE);
+  if (!/^\d{1,4}$/.test(first)) return undefined;
+  const second = await read(emphasizeLabelInk(digits, 2, 13, 9), PSM.SINGLE_LINE);
+  if (first !== second) return undefined;
+  const unit = await read(emphasizeLabelInk(suffix, 'redInk', 10), PSM.SINGLE_LINE);
+  return /^ml\)?$/i.test(unit) ? Number(first) : undefined;
 }
 
 function columnHeading(text: string) {
@@ -201,7 +260,16 @@ export async function readRuledFoodLabel(source: HTMLCanvasElement, grid: NonNul
     const corroborates = LABEL_NUTRIENTS.slice(1).some(([key]) => Number(base[key]) > 0 &&
       Math.abs(Number(serving[key]) - Number(base[key]) * estimated / 100) <= .01);
     if (corroborates && Math.abs(estimated - Math.round(estimated)) <= .001) {
-      columns[1].suggestedAmount = Math.round(estimated);
+      const rounded = Math.round(estimated);
+      const printed = grid.servingBox ? await readServingThroughGlare(source, grid.servingBox, scale, worker, signal) : undefined;
+      // A ratio can confirm an independently read amount. It never provides
+      // digits or units for an automatic field.
+      if (printed === rounded) {
+        columns[1].label = `Por porción (${printed} ml)`;
+        Object.assign(columns[1].values, { cantidad_base: String(printed), unidad: 'ml' });
+        return reading;
+      }
+      columns[1].suggestedAmount = rounded;
       if (grid.servingBox) {
         // Keep the source pixels with the estimate so the user can verify the
         // measurement without switching between the form and the full photo.

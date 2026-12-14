@@ -99,3 +99,9 @@ Se mantuvo el mismo criterio de evaluación y se repitió la prueba en una compi
 | Café, foto original | 10/10 | — |
 
 La etiqueta del café imprime 12 g para dos cucharadas. En Natri, la porción impresa equivale a cuatro tostadas (28 g). El lector deja estos 28 g para revisión y conserva las dos columnas con sus cifras impresas. Las sugerencias que requieren confirmación quedan fuera de los campos acertados.
+
+### Lectura de porciones con reflejos o letra pequeña
+
+La prueba local en Chrome con perfil de Android leyó los **64 campos impresos en las seis fotos originales**. Los ocho campos sin cifra declarada siguieron vacíos. Vive 100 cargó **240 ml** después de reconocer los mismos dígitos con dos contrastes y leer la unidad en la foto. Las cifras de ambas columnas confirmaron esa lectura. Natri cargó **28 g** por porción y **8,8 g de proteína por 100 g** tras revisar por separado los trazos de la unidad y el punto decimal.
+
+Si el entrenador escanea primero uno de estos envases, puede completar un campo dudoso desde la etiqueta verificada del código exacto. La opción se habilita cuando ambas columnas de la foto concuerdan con la ficha. El catálogo conserva las cifras impresas de cada columna por separado. El formulario usa la columna que selecciona el entrenador.
