@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BASE_FOOD_CATALOG } from '../../data/foodCatalog';
+import { BASE_FOOD_CATALOG, PENDING_FOOD_CATALOG } from '../../data/foodCatalog';
 import { PACKAGED_FOOD_LABELS } from '../../data/packagedFoodLabels';
 import { normalizeFoodBarcode } from '../foodBarcode';
 import { findFoodByBarcode, hasBarcodeNutrition, searchPackagedFoods } from '../sharedFoodCatalog';
@@ -72,6 +72,18 @@ describe('Catálogo de etiquetas verificadas', () => {
     expect(tuna).toMatchObject({ cantidadBase: 60, cantidadPorcion: 60, caloriasBase: 102,
       proteinaBase: 17, carbohidratosBase: 0.7, grasaBase: 3.5 });
     expect(PACKAGED_FOOD_LABELS.some(food => food.codigoBarras === '7702129014250')).toBe(false);
+  });
+
+  it('resuelve los envases auditados de Bimbo y Doria sin sustituir los datos de las fichas antiguas', async () => {
+    const { food: bread } = await findFoodByBarcode('7705326073365', [], false);
+    const { food: spaghetti } = await findFoodByBarcode('7702085013021', [], false);
+    expect(bread).toMatchObject({ unidad: 'gr', cantidadBase: 28, cantidadPorcion: 28, unidadesPorcion: 1,
+      caloriasBase: 72, proteinaBase: 3.4, carbohidratosBase: 14, grasaBase: 0.8 });
+    expect(spaghetti).toMatchObject({ unidad: 'gr', cantidadBase: 80, cantidadPorcion: 80,
+      caloriasBase: 280, proteinaBase: 11, carbohidratosBase: 59, grasaBase: 0 });
+    expect(PENDING_FOOD_CATALOG.find(item => item.id === 'evo_custom_0016')).toMatchObject({ caloriasBase: 69 });
+    expect(PENDING_FOOD_CATALOG.find(item => item.id === 'evo_custom_0022')).toMatchObject({ caloriasBase: 280 });
+    expect(BASE_FOOD_CATALOG.some(item => item.id === 'evo_custom_0016' || item.id === 'evo_custom_0022')).toBe(false);
   });
 
   it('conserva los macros al reabrir y convertir una cantidad guardada en unidades', async () => {

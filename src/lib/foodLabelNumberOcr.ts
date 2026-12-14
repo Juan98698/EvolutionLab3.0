@@ -74,14 +74,17 @@ async function readDigits(worker: Worker, signal: AbortSignal, image: HTMLCanvas
   return { value: Number(digits.join('.')), reliable };
 }
 
-function choosePrintedPair(candidates: Candidate[][], ratio?: number): (number | undefined)[] {
+function choosePrintedPair(candidates: Candidate[][], ratio: number | undefined, standardMass: boolean): (number | undefined)[] {
+  const conflicting = ratio !== undefined && candidates.every(side => side.length > 0);
   if (ratio !== undefined) {
-    const matches = candidates[0].flatMap(a => candidates[1].filter(b => Math.abs(b.value - a.value * ratio) <= .081)
+    // Integer grams may be independently rounded on each printed column.
+    const tolerance = standardMass ? .5 * (1 + ratio) : .081;
+    const matches = candidates[0].flatMap(a => candidates[1].filter(b => Math.abs(b.value - a.value * ratio) <= tolerance)
       .map(b => [a.value, b.value]));
     if (matches.length) return [0, 1].map(i => matches.every(pair => pair[i] === matches[0][i]) ? matches[0][i] : undefined);
   }
-  const conflicting = ratio !== undefined && candidates.every(side => side.length > 0);
-  return candidates.map(side => {
+  return candidates.map((side, i) => {
+    if (standardMass && conflicting && i === 1) return undefined;
     // When the scale disagrees, require a second observation of the actual cell.
     // Printed labels may round each column separately, so a ratio alone never supplies a value.
     const strong = new Set(side.filter(c => c.reliable && (!conflicting || side.some(other => other !== c && other.value === c.value))).map(c => c.value));
@@ -105,13 +108,13 @@ function hasVisibleInk(image: HTMLCanvasElement) {
 }
 
 export async function readFoodLabelNumbers(source: HTMLCanvasElement, cells: [LabelCell, LabelCell], scale: number, grams: boolean,
-  worker: Worker, signal: AbortSignal, ratio?: number): Promise<(number | undefined)[]> {
+  worker: Worker, signal: AbortSignal, ratio?: number, standardMass = false): Promise<(number | undefined)[]> {
   const candidates: Candidate[][] = [[], []];
   for (const [i, cell] of cells.entries()) {
     const first = await readDigits(worker, signal, cellImage(source, cell, scale, 95, 276), grams);
     if (first) candidates[i].push(first);
   }
-  const initial = choosePrintedPair(candidates, ratio);
+  const initial = choosePrintedPair(candidates, ratio, standardMass);
   if (initial.every(value => value !== undefined)) return initial;
 
   for (const [i, cell] of cells.entries()) {
@@ -131,5 +134,5 @@ export async function readFoodLabelNumbers(source: HTMLCanvasElement, cells: [La
       candidates[i].push({ value: Number(printed[1].replace(',', '.')), reliable: true });
     }
   }
-  return choosePrintedPair(candidates, ratio);
+  return choosePrintedPair(candidates, ratio, standardMass);
 }

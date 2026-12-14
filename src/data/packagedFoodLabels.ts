@@ -20,6 +20,22 @@ const colantaPowder = {
 // Keep each GTIN attached to the printed values for its own presentation, including any verified piece count.
 export const PACKAGED_FOOD_LABELS: readonly PackagedFoodLabel[] = [
   {
+    codigoBarras: '7705326073365', nombre: 'Pan 100% integral Bimbo (650 g)', marca: 'Bimbo',
+    grupo: 'Cereales y Tubérculos', unidad: 'gr', cantidadBase: 28, cantidadPorcion: 28, unidadesPorcion: 1,
+    caloriasBase: 72, proteinaBase: 3.4, carbohidratosBase: 14, grasaBase: 0.8,
+    fuente: 'Etiqueta del fabricante · 1 rebanada (28 g)',
+    labelSource: 'https://resuelveconbimbo-com-v2-assets.s3.amazonaws.com/s3fs-public/2024-03/RCB-PAN-100-INTEGRAL-650G.webp',
+    barcodeSource: 'https://www.jumbocolombia.com/pan-integral-bimbo-x-650g/p',
+  },
+  {
+    codigoBarras: '7702085013021', nombre: 'Spaghetti clásico Doria (500 g)', marca: 'Doria',
+    grupo: 'Cereales y Tubérculos', unidad: 'gr', cantidadBase: 80, cantidadPorcion: 80,
+    caloriasBase: 280, proteinaBase: 11, carbohidratosBase: 59, grasaBase: 0,
+    fuente: 'Etiqueta del envase · Open Food Facts',
+    labelSource: 'https://images.openfoodfacts.org/images/products/770/208/501/3021/nutrition_es.13.full.jpg',
+    barcodeSource: 'https://world.openfoodfacts.org/product/7702085013021',
+  },
+  {
     codigoBarras: '7702129005227', nombre: 'Leche en polvo entera Colanta (sobre de 25 g)', ...colantaPowder,
     carbohidratosBase: 9.9, grasaBase: 7,
     labelSource: 'https://colanta.com/wp-content/uploads/Leche-en-polvo-entera-25-g-tabla-1.png',

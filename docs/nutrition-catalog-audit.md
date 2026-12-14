@@ -36,13 +36,17 @@ La ficha anterior registraba 160 kcal, 4 g de proteína, 33,8 g de carbohidratos
 | Quesito Colanta al vacío, 200 g | 7702129014205 | 1 tajada (30 g) | 83 | 5,3 | 0 | 6,9 |
 | Tostadas integrales Horneaditos, 150 g | 7700304243495 | 2 unidades (32 g) | 120 | 4,2 | 21 | 2,4 |
 | Lomitos de atún en aceite vegetal Carlo Forte, 170 g | 7700304664917 | ¼ de taza (60 g) | 102 | 17 | 0,7 | 3,5 |
+| Pan 100% integral Bimbo, 650 g | 7705326073365 | 1 rebanada (28 g) | 72 | 3,4 | 14 | 0,8 |
+| Espagueti clásico Doria, 500 g | 7702085013021 | 80 g de pasta seca | 280 | 11 | 59 | 0 |
 
 El código 7702129014250 identifica otra presentación de quesito. Las fichas antiguas de tostadas y atún quedaron por verificar y sus presentaciones comprobadas se incorporaron al catálogo por código de barras. [Colanta, códigos de las presentaciones](https://colanta.com/wp-content/uploads/Adenda-3-vasos-futboleros.pdf#page=4) · [Colanta, etiqueta](https://colanta.com/productos/quesito-colanta/) · [D1, etiqueta de las tostadas](https://d1tiendas.vtexassets.com/arquivos/ids/198867) · [D1, etiqueta del atún](https://d1tiendas.vtexassets.com/arquivos/ids/206360) · [D1, código del atún](https://d1tiendas.vtexassets.com/arquivos/ids/206361)
+
+Las fichas anteriores de Bimbo y Doria carecían de código de barras. Quedaron por verificar para nuevas selecciones y las dietas guardadas conservan sus valores. Para Bimbo, la base de la ficha reproduce la rebanada impresa de 28 g. La columna impresa de 100 g indica 256 kcal, 12 g de proteína, 50 g de carbohidratos totales y 2,7 g de grasa. La app escala la rebanada, así que la cifra por 100 g puede diferir por el redondeo de cada columna. [Bimbo Colombia, etiqueta de 650 g](https://resuelveconbimbo-com-v2-assets.s3.amazonaws.com/s3fs-public/2024-03/RCB-PAN-100-INTEGRAL-650G.webp) · [Jumbo, código del pan](https://www.jumbocolombia.com/pan-integral-bimbo-x-650g/p) · [Open Food Facts, envase Doria de 500 g](https://world.openfoodfacts.org/product/7702085013021) · [Foto de la tabla Doria](https://images.openfoodfacts.org/images/products/770/208/501/3021/nutrition_es.13.full.jpg)
 
 ## Fichas pendientes de confirmar
 
 - Huevos AA y AAA. Falta confirmar el peso comestible de la unidad de referencia.
-- Pan integral Bimbo y espagueti Doria. Falta identificar el envase colombiano correspondiente a cada ficha.
+- Espagueti Doria de 1 kg. La cifra de calorías en la foto tiene un reflejo y no se pudo corroborar la transcripción de Open Food Facts. [Foto del envase de 1 kg](https://images.openfoodfacts.org/images/products/770/208/501/9023/nutrition_es.10.full.jpg)
 - Hígado de cerdo cocido o asado y maní salado. Falta una referencia que coincida con la preparación de la ficha.
 - Salsa de tomate frito Receta y PASE quedaron por verificar. Tampoco se puede agregar la ficha que indica cinco cucharas de creatina sin equivalencia en gramos. Las fichas de agua, sal y creatina pura por gramos conservan sus ceros.
 
@@ -51,3 +55,32 @@ El código 7702129014250 identifica otra presentación de quesito. Las fichas an
 La consulta del 13 de diciembre de 2026 encontró dos dietas activas con siete fichas del catálogo base. La **arepa de maíz mediana** aparecía en ambas y fue la primera ficha revisada entre las pendientes.
 
 La pechuga de pollo, el arroz blanco, la papa sabanera, el plátano hartón y el aguacate Hass también aparecen en ambas dietas y tienen una referencia por 100 g en esta auditoría. El churrasco figura en una dieta y cuenta con su referencia por 100 g. El recuento se hizo una vez por ficha y plan activo.
+
+El 14 de diciembre, una consulta de solo lectura en producción encontró 16 fichas en dos dietas activas. Las dos incluían el pan Bimbo y el espagueti Doria. No había reportes de catálogo ni registros con cantidad consumida positiva en los últimos 30 días. La prioridad proviene del uso en planes activos.
+
+## Lectura de etiquetas fotografiadas
+
+El 14 de diciembre se comparó el mismo lector de la app antes y después del cambio, en Chromium con perfil móvil y seis imágenes aportadas por el usuario. Se evaluaron 12 columnas. Cada una se contrastó con el envase en seis campos: cantidad de referencia, unidad, calorías, proteína, carbohidratos totales y grasa total. Se contaron por separado los ocho campos sin cifra declarada. Dos imágenes corresponden al mismo suplemento.
+
+| Imagen | Campos impresos correctos antes | Campos impresos correctos después |
+| --- | ---: | ---: |
+| Suplemento, escaneo de documentos | 12/12 | 12/12 |
+| Suplemento, foto del envase | 12/12 | 12/12 |
+| Etiqueta verde deteriorada | 5/8 | 8/8 |
+| Vive 100, botella completa | 8/10 | 8/10 |
+| Tostadas multicereal Natri, captura del envase | 0/12 | 0/12 |
+| Café, foto original | 8/10 | 8/10 |
+| **Total** | **45/64** | **48/64** |
+
+Las lecturas completas de los campos impresos pasaron de **2 a 3 de 6**. Los campos impresos en blanco bajaron de 18 a 16 y las cifras incorrectas cargadas bajaron de una a cero. Los ocho campos sin cifra declarada quedaron vacíos en ambas pruebas. Esta muestra describe las fotos probadas.
+
+| Campo | Correctos antes | Correctos después |
+| --- | ---: | ---: |
+| Cantidad de referencia | 7/12 | 8/12 |
+| Unidad | 7/12 | 8/12 |
+| Calorías | 10/12 | 10/12 |
+| Proteína | 4/6 | 4/6 |
+| Carbohidratos totales | 9/12 | 10/12 |
+| Grasa total | 8/10 | 8/10 |
+
+La etiqueta deteriorada ahora carga 40 g y 36 g de carbohidratos por porción. Vive 100 mantiene una sugerencia de 240 ml que requiere confirmar en el envase. El café todavía requiere ingresar la porción de 12 g y ya no sugiere 200 ml a partir de las calorías. El lector no separó las columnas de Natri, incluso al recortar la tabla de esa captura. Estos tres casos requieren revisión manual.

@@ -13,6 +13,8 @@ export function getFoodCatalogReviewReason(food: FoodItem): string | undefined {
   if (id === 'evo_food_1549') return 'Falta confirmar a cuántos gramos equivale la medida.';
   if (id === 'evo_food_1376') return 'Falta identificar el producto y confirmar su composición.';
   if (id === 'evo_custom_0002') return 'La etiqueta indica otra porción. Busca las tostadas integrales Horneaditos de 150 g.';
+  if (id === 'evo_custom_0016') return 'Falta identificar el envase de esta ficha. Busca el pan 100% integral Bimbo de 650 g por su código de barras.';
+  if (id === 'evo_custom_0022') return 'Falta identificar el envase de esta ficha. Busca el espagueti clásico Doria de 500 g por su código de barras.';
   if (id === 'evo_custom_0029') return 'Falta identificar la presentación exacta. Busca el atún Carlo Forte por el código de la lata.';
   if (/^evo_(food|custom)_/.test(id) && !confirmedZeroIds.has(id)
     && [food.caloriasBase, food.proteinaBase, food.carbohidratosBase, food.grasaBase].every(value => value === 0)) {

@@ -5,10 +5,17 @@ import { readFoodLabelNumbers } from './foodLabelNumberOcr';
 import { columnBasis, LABEL_NUTRIENTS, labelNutrient, readNutritionLabel, type NutritionLabelReading } from './nutritionLabel';
 
 function hasPrintedGram(token: string, amount: string, blocks: Block[] | null, canvas: HTMLCanvasElement): boolean {
-  const words = blocks?.flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines.flatMap(line => line.words)));
-  const word = words?.find(candidate => candidate.text === token);
-  if (!word) return false;
-  const { x0, x1, y0, y1 } = word.bbox;
+  const lines = blocks?.flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines)) ?? [];
+  const parts = token.trim().split(/\s+/);
+  const words = lines.flatMap(line => line.words.flatMap((_, i) => {
+    const span = line.words.slice(i, i + parts.length);
+    return span.map(word => word.text).join(' ') === parts.join(' ') ? [span] : [];
+  }))[0];
+  if (!words) return false;
+  const x0 = Math.min(...words.map(word => word.bbox.x0));
+  const x1 = Math.max(...words.map(word => word.bbox.x1));
+  const y0 = Math.min(...words.map(word => word.bbox.y0));
+  const y1 = Math.max(...words.map(word => word.bbox.y1));
   const { width, height } = canvas;
   const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height);
   const box = { left: x0, right: x1, top: Math.max(0, y0 - 3), bottom: Math.min(height, y1 + 3) };
@@ -28,8 +35,8 @@ function hasPrintedGram(token: string, amount: string, blocks: Block[] | null, c
   });
 }
 
-function recoverScoopGrams(text: string, blocks: Block[] | null, canvas: HTMLCanvasElement): string {
-  const measure = /\b\d+\s+cucharas?\s+medidoras?\s*(\((\d{1,4})9\))(?=\s|[.,;]|$)/i;
+function recoverServingGrams(text: string, blocks: Block[] | null, canvas: HTMLCanvasElement): string {
+  const measure = /\b\d+[ \t]+(?:cucharas?[ \t]+medidoras?|cucharadas?|unidad(?:es)?|tajadas?|rebanadas?|piezas?)[ \t]*(\((\d{1,4})[ \t]*9\))(?=\s|[.,;]|$)/i;
   const match = text.match(measure);
   if (!match) return text;
   const [, token, amount] = match;
@@ -73,25 +80,29 @@ export async function readRuledFoodLabel(source: HTMLCanvasElement, grid: NonNul
   const sizeLine = { left: caption.left + 4, right: grid.header[1].right, top: caption.top - .58 * caption.height,
     bottom: caption.top - .22 * caption.height };
   const includesServing = (text: string) => readNutritionLabel(`${text}\n${bases.join(' | ')}`).columns?.find((_, i) => bases[i].startsWith('Por porción'))?.values.cantidad_base;
-  let portion = '';
-  if (grid.servingBox) {
+  async function readServing(image: HTMLCanvasElement) {
     signal.throwIfAborted();
+    const { data } = await worker.recognize(image, {}, { text: true, blocks: true });
+    return recoverServingGrams(data.text, data.blocks, image);
+  }
+  let portion = '';
+  let hasLiquidServingMeasure = false;
+  function considerServing(text: string) {
+    // An unreadable portion on a powder label cannot be deduced from the volume of the prepared drink.
+    hasLiquidServingMeasure ||= /porci[oó]n[^\n]*\bvas[ou]s?\b/i.test(text);
+    if (includesServing(text)) portion = text;
+  }
+  if (grid.servingBox) {
     const servingImage = cellImage(source, grid.servingBox, scale, 190, 1250);
-    const { data } = await worker.recognize(servingImage, {}, { text: true, blocks: true });
-    portion = recoverScoopGrams(data.text, data.blocks, servingImage);
-    if (!includesServing(portion)) {
-      const wider = widen(servingImage, 2);
-      const retry = await worker.recognize(wider, {}, { text: true, blocks: true });
-      const candidate = recoverScoopGrams(retry.data.text, retry.data.blocks, wider);
-      if (includesServing(candidate)) portion = candidate;
-    }
+    considerServing(await readServing(servingImage));
+    if (!portion) considerServing(await readServing(widen(servingImage, 2)));
   }
   await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE });
-  if (sizeLine.top > 0 && !includesServing(portion)) portion = (await read(cellImage(source, sizeLine, scale, 95, 1000))).text;
-  if (sizeLine.top > 0 && !includesServing(portion)) {
+  if (sizeLine.top > 0 && !portion) considerServing(await readServing(cellImage(source, sizeLine, scale, 95, 1000)));
+  if (sizeLine.top > 0 && !portion) {
     const tighter = { ...sizeLine, left: caption.left + .08 * caption.width, top: caption.top - .51 * caption.height,
       right: sizeLine.right - .09 * (sizeLine.right - sizeLine.left) };
-    portion = (await read(cellImage(source, tighter, scale, 105, 1080))).text;
+    considerServing(await readServing(cellImage(source, tighter, scale, 105, 1080)));
   }
   const captionBox = { left: caption.left, top: caption.top, right: caption.right, bottom: grid.header[0].bottom };
   let captionText = (await read(cellImage(source, captionBox, scale, 95, 660))).text.trim();
@@ -113,25 +124,29 @@ export async function readRuledFoodLabel(source: HTMLCanvasElement, grid: NonNul
   }
   const prepared = bases.some(base => /preparad/.test(base));
   const volume = !prepared && bases[0] === 'Por 100 ml' && bases[1] === 'Por porción';
-  const missingVolume = volume && !columns[1].values.cantidad_base;
+  const missingVolume = volume && hasLiquidServingMeasure && !columns[1].values.cantidad_base;
+  const standardMass = bases[0] === 'Por 100 g' && bases[1] === 'Por porción' && columns[1].values.unidad !== 'ml';
   const validRatio = (first?: number, second?: number) => {
     const ratio = first && second ? second / first : 0;
-    return (prepared || missingVolume) && ratio >= .25 && ratio <= 8 ? ratio : undefined;
+    if (ratio < .25 || ratio > 8) return undefined;
+    const serving = Number(columns[1].values.cantidad_base);
+    if (standardMass && (!serving || Math.abs(ratio * 100 - serving) <= 2)) return ratio;
+    return prepared || missingVolume ? ratio : undefined;
   };
-  let preparedRatio = aligned ? validRatio(Number(prior[0].values.calorias), Number(prior[1].values.calorias)) : undefined;
+  let ratio = aligned ? validRatio(Number(prior[0].values.calorias), Number(prior[1].values.calorias)) : undefined;
   for (const row of recognized) {
     const grams = row.key !== 'calorias';
-    const values = await readFoodLabelNumbers(source, row.values, scale, grams, worker, signal, grams ? preparedRatio : undefined);
-    if (!grams) preparedRatio = validRatio(values[0], values[1]);
+    const values = await readFoodLabelNumbers(source, row.values, scale, grams, worker, signal, grams ? ratio : undefined, standardMass);
+    if (!grams) ratio = validRatio(values[0], values[1]);
     values.forEach((value, i) => {
       if (value !== undefined) columns[i].values[row.key] = String(value);
     });
   }
-  if (missingVolume && preparedRatio) {
+  if (missingVolume && ratio) {
     const [base, serving] = columns.map(column => column.values);
+    const estimated = ratio * 100;
     const corroborates = LABEL_NUTRIENTS.slice(1).some(([key]) => Number(base[key]) > 0 &&
-      Math.abs(Number(serving[key]) - Number(base[key]) * preparedRatio!) <= .01);
-    const estimated = preparedRatio * 100;
+      Math.abs(Number(serving[key]) - Number(base[key]) * estimated / 100) <= .01);
     if (corroborates && Math.abs(estimated - Math.round(estimated)) <= .001) columns[1].suggestedAmount = Math.round(estimated);
   }
   return reading;
