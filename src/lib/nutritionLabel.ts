@@ -240,8 +240,102 @@ function readNutrientRows(lines: string[], count: number): NutritionValues[] {
   return columns;
 }
 
+function normalizeLabelText(text: string) {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+const LABEL_PANEL = /\b(?:informacion\s+nutricional|datos\s+nutricionales|valores?\s+nutricionales?)\s*\(?\s*(?:por\s+(?:cada\s+)?)?(?:(100)\s*(ml|gr|g)\b|(porcion|racion)\b)\s*\)?/g;
+const INLINE_SERVING = /\b(?:tamano\s+de\s+(?:la\s+)?(?:porcion|racion)|(?:porcion|racion)(?=\s*:))\s*:?[\s|]*([^%]*?)(?=\b(?:(?:numero\s+de\s+)?porciones\b|cantidad\s+por\s+(?:porcion|racion)\b|calorias\b|energia\b|grasa\b|carbohidratos?\b|proteinas?\b|informacion\s+nutricional\b)|$)/g;
+const DECIMAL = String.raw`(\d+(?:[.,]\d+)?)`;
+const GRAM_UNIT = String.raw`(?:gr?\b|\s[qy9](?=\s*[,;]))`;
+const INLINE_NUTRIENTS: Record<LabelNutrient, RegExp> = {
+  calorias: new RegExp(String.raw`\b(?:calorias(?!\s+(?:de|provenientes)\b)(?:\s*\(\s*kcal\s*\))?|(?:valor\s+)?energetico|energia)\s*[:|]?\s*${DECIMAL}\s*(kcal\b|kj\b)?(?!\d|[.,]\d|\s*%|\s*(?:g|gr|mg)\b)`, 'g'),
+  proteina: new RegExp(String.raw`\bproteinas?\s*[:|]?\s*${DECIMAL}\s*${GRAM_UNIT}`, 'g'),
+  carbohidratos: new RegExp(String.raw`\b(?:carbohidratos?(?:\s+total(?:es)?)?|hidratos\s+de\s+carbono|car[bd]\.\s*total(?:es)?)\s*[:|]?\s*${DECIMAL}\s*${GRAM_UNIT}`, 'g'),
+  grasa: new RegExp(String.raw`\b(?:grasas?(?:\s+total(?:es)?)?|lipidos?(?:\s+total(?:es)?)?)\s*[:|]?\s*${DECIMAL}\s*${GRAM_UNIT}`, 'g'),
+};
+
+function readInlineNutrients(text: string): NutritionValues {
+  const panel = text.split(/\b(?:ingredientes|no\s+es\s+(?:una\s+)?fuente\s+significativa)\b/)[0];
+  const values: NutritionValues = {};
+  for (const [key] of LABEL_NUTRIENTS) {
+    const readings = new Set([...panel.matchAll(INLINE_NUTRIENTS[key])].flatMap(([, value, unit]) => {
+      const amount = readDecimal(value);
+      return amount === null ? [] : [String(unit === 'kj' ? Math.round(amount / 4.184 * 100) / 100 : amount)];
+    }));
+    if (readings.size === 1) values[key] = readings.values().next().value;
+  }
+  return values;
+}
+
+function readInlineServing(text: string): Reference | undefined {
+  const measures = [...text.matchAll(INLINE_SERVING)].flatMap(([, detail]) => {
+    const measure = detail.trim().replace(/\((\d+(?:[.,]\d+)?)\s+[qy9]\s*\)/g, '($1 g)');
+    const serving = readPrintedServing([`porcion ${measure}`]).values;
+    return serving && readLabelQuantity(serving.cantidad_base) ? [serving] : [];
+  });
+  const first = measures[0];
+  if (first && measures.every(measure => first.unidad === measure.unidad && Number(first.cantidad_base) === Number(measure.cantidad_base))) return first;
+  return undefined;
+}
+
+function discardImpossibleAmounts(values: NutritionValues) {
+  const quantity = Number(values.cantidad_base);
+  if (!quantity) return;
+  for (const [key] of LABEL_NUTRIENTS) {
+    const maximum = quantity * (key === 'calorias' ? 10 : values.unidad === 'gr' ? 1.05 : 1.6);
+    if (Number(values[key]) > maximum) delete values[key];
+  }
+}
+
+/** Reads independently headed panels or a label with one serving shared by all panels. */
+export function readTextNutritionLabel(text: string): NutritionLabelReading | undefined {
+  const flat = normalizeLabelText(text).replace(/\s+/g, ' ').replace(/\bcalor\s+ias\b/g, 'calorias')
+    // The OCR model regularly reads a printed g as 9 in the standard reference heading.
+    .replace(/(\bnutricional\s*\(\s*100)\s*[9qy](\s*\)\s*:)/g, '$1 g$2');
+  const serving = readInlineServing(flat);
+  const panels = [...flat.matchAll(LABEL_PANEL)];
+  const standard = panels.filter(panel => panel[1]);
+  const portions = panels.filter(panel => panel[3]);
+  if (standard.length === 1 && portions.length === 1) {
+    const base = reference(standard[0][1], standard[0][2]);
+    const columns = panels.map((panel, index) => {
+      const basis = panel[1] ? base : serving;
+      const unit = basis?.unidad === 'ml' ? 'ml' : 'g';
+      const label = panel[1] ? `Por 100 ${unit}` : basis ? `Por porción (${basis.cantidad_base} ${unit})` : 'Por porción';
+      const nutrients = readInlineNutrients(flat.slice(panel.index + panel[0].length, panels[index + 1]?.index));
+      const values = { ...basis, ...nutrients };
+      discardImpossibleAmounts(values);
+      return { label, values };
+    });
+    if (base.unidad === serving?.unidad) {
+      const ratio = Number(serving.cantidad_base) / Number(base.cantidad_base);
+      const [standardValues, servingValues] = columns[0].label.startsWith('Por 100 ')
+        ? columns.map(column => column.values) : [...columns].reverse().map(column => column.values);
+      for (const [key] of LABEL_NUTRIENTS) {
+        const first = Number(standardValues[key]), second = Number(servingValues[key]);
+        // Compare two printed values only to reject conflicts. Never calculate a suggestion from the other panel.
+        if (Math.abs(first * ratio - second) > Math.max(1 + ratio, .1 * Math.max(first * ratio, second))) {
+          delete standardValues[key];
+          delete servingValues[key];
+        }
+      }
+    }
+    return { values: {}, multipleColumns: true, columns };
+  }
+
+  // Side-by-side panels may all use the same serving. A second printed basis makes that unsafe.
+  if (!serving || panels.length || /\b(?:por\s+)?100\s*(?:g|gr|ml)\b/.test(flat)) return undefined;
+  const heading = /\b(?:informacion\s+nutricional|cantidad\s+por\s+(?:porcion|racion))\b/.exec(flat);
+  if (!heading) return undefined;
+  const values = { ...serving, ...readInlineNutrients(flat.slice(heading.index)) };
+  discardImpossibleAmounts(values);
+  if (LABEL_NUTRIENTS.some(([key]) => values[key] !== undefined)) return { values, serving, multipleColumns: false };
+  return undefined;
+}
+
 export function readNutritionLabel(text: string): NutritionLabelReading {
-  const lines = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\r?\n/)
+  const lines = normalizeLabelText(text).split(/\r?\n/)
     .map(line => line.replace(/^[|│_—\s-]+/, '').trim()).filter(Boolean);
   const serving = readPrintedServing(lines);
   const columns = readColumnDefinitions(lines, serving);
@@ -249,6 +343,8 @@ export function readNutritionLabel(text: string): NutritionLabelReading {
     const values = readNutrientRows(lines, columns.length);
     return { values: {}, multipleColumns: true, columns: columns.map((column, index) => ({ ...column, values: { ...column.values, ...values[index] } })) };
   }
+  const textReading = readTextNutritionLabel(text);
+  if (textReading) return textReading;
   const bases = new Map<string, { cantidad_base: string; unidad: LabelUnit }>();
   for (const line of lines) {
     if (!/\b(?:porcion|por cada|por\s+\d+|serving)\b|^100\s*(?:g|ml)\b/.test(line) || /\b(?:porciones|raciones)\s+por\s+envase\b/.test(line)) continue;

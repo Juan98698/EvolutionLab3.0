@@ -132,6 +132,39 @@ Proteína 13 g 26 g`;
     ]);
   });
 
+  it('lee dos bloques de texto corrido con sus propios encabezados, aunque un nutriente quede partido entre líneas', () => {
+    const text = `Información Nutricional (100 9): Calorías 183, Grasa total 11 g, Grasa saturada 3,8 g, Carbohidratos totales 8.5 y, Proteína 13 g, Sodio 640 mg.
+    Información Nutricional (porción): Tamaño de porción: 2 tajadas (36 9)
+    Número de porciones por envase: Aprox. 12 Calorías 66, Grasa
+    total 4.0 g, Carbohidratos totales
+    3,1 g, Proteína 4.6 g.`;
+    expect(readNutritionLabel(text).columns?.map(column => column.values)).toEqual([
+      { cantidad_base: '100', unidad: 'gr', calorias: '183', grasa: '11', carbohidratos: '8.5', proteina: '13' },
+      { cantidad_base: '36', unidad: 'gr', calorias: '66', grasa: '4', carbohidratos: '3.1', proteina: '4.6' },
+    ]);
+  });
+
+  it('lee bloques horizontales que comparten una porción y omite calorías de grasa y valores diarios', () => {
+    const text = `Información nutricional | Cantidad por porción %VD | Cantidad por porción %VD
+    Tamaño de la porción 1/6 de paquete (80 g) | Grasa total 0 g 0% | Carbohidrato total 59 g 20%
+    Porciones por envase aprox. 6 | Grasa saturada 0 g | Fibra 4 g
+    Calorías 280 | Grasa trans 0 g | Azúcares 2 g
+    Calorías de grasa 0 | Colesterol 0 mg | Proteína 11 g 22%`;
+    expect(readNutritionLabel(text)).toEqual({ multipleColumns: false, serving: { cantidad_base: '80', unidad: 'gr' }, values: {
+      cantidad_base: '80', unidad: 'gr', calorias: '280', grasa: '0', carbohidratos: '59', proteina: '11',
+    } });
+  });
+
+  it('deja pendientes los números dudosos en bloques en vez de calcularlos a partir del otro bloque', () => {
+    const text = `Información nutricional (100 ml): Calorías 98, Grasa 32 g, Carbohidratos 14 g, Proteína < 1 g.
+    Información nutricional (porción): Tamaño de la porción 1 vaso (150 ml), Calorías 146, Grasa 4.8 g, Carbohidratos 21 g.
+    No es fuente significativa de proteína.`;
+    expect(readNutritionLabel(text).columns?.map(column => column.values)).toEqual([
+      { cantidad_base: '100', unidad: 'ml', calorias: '98', carbohidratos: '14' },
+      { cantidad_base: '150', unidad: 'ml', calorias: '146', carbohidratos: '21' },
+    ]);
+  });
+
   it('requiere los cuatro números y la misma cantidad de referencia antes de compartir', () => {
     const draft = { ...EMPTY_LABEL, nombre: 'Butifarra', unidad: 'gr' as const, cantidad_base: '50', calorias: '80', grasa: '5', proteina: '3,5', carbohidratos: '0' };
     expect(validateSharedLabel('7701101361344', draft)).toMatchObject({ codigo_barras: '07701101361344', cantidad_base: 50, proteina: 3.5, carbohidratos: 0 });
