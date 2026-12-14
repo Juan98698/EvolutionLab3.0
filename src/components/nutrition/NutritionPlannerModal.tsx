@@ -1,43 +1,30 @@
-import React, { useState, useMemo, useRef, useId } from 'react';
-import {
-  NutritionDay,
-  MealFoodItem,
-  DayOfWeek,
-  Meal,
-  NutritionTemplate,
-  MealTemplate,
-} from '../../types/nutrition.types';
+import React, { useState, useMemo, useId } from 'react';
+import type { DayOfWeek, FoodEquivalentOption } from '../../types/nutrition.types';
 import { Profile, ValoracionAntropometrica } from '../../types/database.types';
 import { calculateWaterRequirement } from '../../lib/anthropometryEngine';
 import {
   copyNutritionDay,
   calculateDayTotals,
-  calculateMealTotals,
   calculateCompliance,
   DAYS_OF_WEEK,
   round1,
-  sortMealsChronologically,
   normalizeFoodSearchText,
   getUniquePrescribedFoods,
-  recalculateFoodItemMacros,
-  changeMealFoodMeasure,
-  healPlanFoodItems,
 } from '../../lib/nutritionEngine';
-import { getMealFoodGramsPerUnit, type FoodMeasurement } from '../../lib/foodUnitPortion';
 import { supabase } from '../../lib/supabaseClient';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import FoodSelectorModal from './FoodSelectorModal';
 import './NutritionEditing.css';
 import CopyDayModal from './CopyDayModal';
-import NutritionReportPDF from './NutritionReportPDF';
-import { SaveNutritionTemplateModal } from './SaveNutritionTemplateModal';
-import { LoadNutritionTemplateModal } from './LoadNutritionTemplateModal';
-import { SaveMealTemplateModal, LoadMealTemplateModal } from './MealTemplateModals';
 import { useFoodEquivalents } from './useFoodEquivalents';
 import { FoodEquivalentsConfigModal } from './FoodEquivalentsConfigModal';
-import { FoodEquivalentOption } from '../../types/nutrition.types';
 import { useNutritionPlanEditor } from './useNutritionPlanEditor';
 import { NutritionSyncReview } from './NutritionSyncReview';
+import { NutritionPlannerMeals } from './NutritionPlannerMeals';
+import NutritionPlannerPdfPreview from './NutritionPlannerPdfPreview';
+import NutritionPlannerTemplateDialogs, { type NutritionTemplateAction } from './NutritionPlannerTemplateDialogs';
+import { useNutritionMealEditor } from './useNutritionMealEditor';
+import { useNutritionPlannerExport } from './useNutritionPlannerExport';
 
 interface NutritionPlannerModalProps {
   isOpen: boolean;
@@ -68,8 +55,6 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
     error: 'Guardado en este dispositivo · Pendiente de sincronizar',
     'storage-error': 'No se pudo guardar en este dispositivo. Reintenta antes de cerrar.',
   }[syncState];
-  const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
-  const [sharingWhatsapp, setSharingWhatsapp] = useState<boolean>(false);
   const [syncedValuationDate, setSyncedValuationDate] = useState<string | null>(
     initialValuation?.fecha || null
   );
@@ -79,63 +64,11 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
   const [activeMealIndex, setActiveMealIndex] = useState<number>(0);
   const [copyModalOpen, setCopyModalOpen] = useState<boolean>(false);
   const [showPdfView, setShowPdfView] = useState<boolean>(false);
-  const [pdfScope, setPdfScope] = useState<'all' | 'current'>('all');
-  const [saveDietModalOpen, setSaveDietModalOpen] = useState<boolean>(false);
-  const [loadDietModalOpen, setLoadDietModalOpen] = useState<boolean>(false);
-  const [mealToSaveAsTemplate, setMealToSaveAsTemplate] = useState<Meal | null>(null);
-  const [mealIdxToLoadRecipe, setMealIdxToLoadRecipe] = useState<number | null>(null);
+  const [templateAction, setTemplateAction] = useState<NutritionTemplateAction | null>(null);
   const [openPanel, setOpenPanel] = useState<'macros' | 'tools' | null>(null);
   const controlsId = useId();
   const showMacrosSummary = openPanel === 'macros';
   const showPlannerTools = openPanel === 'tools';
-
-  // Zoom y gestos táctiles para la vista previa de PDF en móvil y escritorio
-  const [pdfZoom, setPdfZoom] = useState<number>(() => {
-    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-      return Math.min(1, Math.max(0.4, (window.innerWidth - 32) / 794));
-    }
-    return 1;
-  });
-  const touchStartDistRef = useRef<number | null>(null);
-  const touchStartZoomRef = useRef<number>(1);
-
-  const handleZoomIn = () => setPdfZoom((prev) => Math.min(1.6, Math.round((prev + 0.1) * 10) / 10));
-  const handleZoomOut = () => setPdfZoom((prev) => Math.max(0.35, Math.round((prev - 0.1) * 10) / 10));
-  const handleZoomReset = () => setPdfZoom(1);
-  const handleZoomFit = () => {
-    if (typeof window !== 'undefined') {
-      const containerWidth = window.innerWidth <= 768 ? window.innerWidth - 32 : 794;
-      const fitZoom = Math.min(1.2, Math.max(0.35, containerWidth / 794));
-      setPdfZoom(Math.round(fitZoom * 100) / 100);
-    }
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 2) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      touchStartDistRef.current = dist;
-      touchStartZoomRef.current = pdfZoom;
-    }
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (e.touches.length === 2 && touchStartDistRef.current !== null) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      const factor = dist / touchStartDistRef.current;
-      const newZoom = Math.min(1.6, Math.max(0.35, touchStartZoomRef.current * factor));
-      setPdfZoom(Math.round(newZoom * 100) / 100);
-    }
-  };
-
-  const handleTouchEnd = () => {
-    touchStartDistRef.current = null;
-  };
 
   // Hook desacoplado de alimentos equivalentes
   const equivalentsHook = useFoodEquivalents();
@@ -156,8 +89,8 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
 
   // Alimentos únicos prescritos en el plan para la gestión de equivalentes
   const uniquePlanFoods = useMemo(() => {
-    return getUniquePrescribedFoods(plan);
-  }, [plan]);
+    return equivalentsHook.isModalOpen ? getUniquePrescribedFoods(plan) : [];
+  }, [plan, equivalentsHook.isModalOpen]);
 
   const configuredEquivalentsCount = useMemo(() => {
     const equivs = plan.datos_plan?.equivalencias || {};
@@ -166,14 +99,17 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
     ).length;
   }, [plan.datos_plan?.equivalencias]);
 
-  const currentDay: NutritionDay = useMemo(() => {
-    return plan.datos_plan.days[activeDayKey] || Object.values(plan.datos_plan.days)[0];
-  }, [plan, activeDayKey]);
-
-  // Totales y cumplimiento del día actual
-  const currentDayTotals = useMemo(() => {
-    return calculateDayTotals(currentDay);
-  }, [currentDay]);
+  const days = plan.datos_plan.days;
+  const currentDay = days[activeDayKey] || Object.values(days)[0];
+  const dayLabel = currentDay?.nombre || activeDayKey;
+  const dayTotals = useMemo(() => Object.fromEntries(DAYS_OF_WEEK.map(({ key }) => [key, calculateDayTotals(days[key])])), [days]);
+  const currentDayTotals = days[activeDayKey] ? dayTotals[activeDayKey] : calculateDayTotals(currentDay);
+  const mealEditor = useNutritionMealEditor(plan, setPlan, activeDayKey, showToast);
+  const { pdfScope, setPdfScope, pdfZoom, setPdfZoom, reportProps, exportPlan, operation, exportReport } =
+    useNutritionPlannerExport({ plan, activeDayKey, dayLabel, athleteName: atleta.nombre, trainerProfile,
+      valuation: resolvedValuation, showToast });
+  const downloadingPdf = operation === 'pdf';
+  const sharingWhatsapp = operation === 'whatsapp';
 
   const compliance = useMemo(() => {
     return calculateCompliance(currentDayTotals, {
@@ -236,245 +172,9 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
     }
   };
 
-  // Modificar horario de una comida
-  const handleUpdateMealTime = (mealIndex: number, newTime: string) => {
-    setPlan((prev) => {
-      const day = prev.datos_plan.days[activeDayKey];
-      if (!day) return prev;
-      const newMeals = [...day.meals];
-      if (!newMeals[mealIndex]) return prev;
-      newMeals[mealIndex] = { ...newMeals[mealIndex], horario: newTime };
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: { ...day, meals: newMeals },
-          },
-        },
-      };
-    });
-  };
-
-  // Modificar nombre de una comida
-  const handleUpdateMealName = (mealIndex: number, newName: string) => {
-    setPlan((prev) => {
-      const day = prev.datos_plan.days[activeDayKey];
-      if (!day) return prev;
-      const newMeals = [...day.meals];
-      if (!newMeals[mealIndex]) return prev;
-      newMeals[mealIndex] = { ...newMeals[mealIndex], nombre: newName };
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: { ...day, meals: newMeals },
-          },
-        },
-      };
-    });
-  };
-
-  // Eliminar comida del día
-  const handleDeleteMeal = (mealIndex: number) => {
-    const day = plan.datos_plan.days[activeDayKey];
-    if (!day || !day.meals[mealIndex]) return;
-    const mealToDelete = day.meals[mealIndex];
-
-    if (mealToDelete.foods.length > 0) {
-      const confirmDelete = window.confirm(
-        `¿Eliminar «${mealToDelete.nombre}»? Se eliminarán ${mealToDelete.foods.length} alimento(s) de esta comida.`
-      );
-      if (!confirmDelete) return;
-    }
-
-    setPlan((prev) => {
-      const d = prev.datos_plan.days[activeDayKey];
-      if (!d) return prev;
-      const newMeals = d.meals.filter((_, idx) => idx !== mealIndex);
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: { ...d, meals: newMeals },
-          },
-        },
-      };
-    });
-    showToast?.(`Comida «${mealToDelete.nombre}» eliminada`, 'info');
-  };
-
-  // Añadir nueva comida al día activo con ordenación cronológica automática
-  const handleAddMeal = (presetName: string = 'Merienda', defaultTime?: string) => {
-    setPlan((prev) => {
-      const day = prev.datos_plan.days[activeDayKey];
-      if (!day) return prev;
-
-      let suggestedTime = defaultTime;
-      if (!suggestedTime) {
-        const lower = normalizeFoodSearchText(presetName);
-        if (lower.includes('desayuno')) suggestedTime = '08:00';
-        else if (lower.includes('media manana') || lower.includes('almuerzo 1') || lower.includes('snack matutino')) suggestedTime = '10:30';
-        else if (lower.includes('almuerzo') || lower.includes('comida')) suggestedTime = '13:30';
-        else if (lower.includes('pre')) suggestedTime = '16:00';
-        else if (lower.includes('merienda') || lower.includes('media tarde')) suggestedTime = '17:00';
-        else if (lower.includes('post')) suggestedTime = '18:30';
-        else if (lower.includes('cena')) suggestedTime = '20:30';
-        else if (lower.includes('nocturno') || lower.includes('recena')) suggestedTime = '22:30';
-        else if (lower.includes('colacion') || lower.includes('snack')) suggestedTime = '11:00';
-        else suggestedTime = '12:00';
-      }
-
-      const newMeal: Meal = {
-        id: 'm_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6),
-        nombre: presetName,
-        horario: suggestedTime,
-        orden: day.meals.length + 1,
-        foods: [],
-      };
-
-      const sortedMeals = sortMealsChronologically([...day.meals, newMeal]);
-
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: {
-              ...day,
-              meals: sortedMeals,
-            },
-          },
-        },
-      };
-    });
-    showToast?.(`Comida «${presetName}» agregada`, 'success');
-  };
-
-  // Ordenar comidas del día por horario
-  const handleSortMealsByTime = () => {
-    setPlan((prev) => {
-      const day = prev.datos_plan.days[activeDayKey];
-      if (!day || day.meals.length < 2) return prev;
-      const sorted = sortMealsChronologically(day.meals);
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: { ...day, meals: sorted },
-          },
-        },
-      };
-    });
-    showToast?.('Comidas ordenadas cronológicamente', 'info');
-  };
-
-  // Manejo de alimentos
   const handleOpenFoodModal = (mealIndex: number) => {
     setActiveMealIndex(mealIndex);
     setFoodModalOpen(true);
-  };
-
-  const handleAddFoodToMeal = (foodItem: MealFoodItem) => {
-    setPlan((prev) => {
-      const day = prev.datos_plan.days[activeDayKey];
-      if (!day) return prev;
-
-      const newMeals = [...day.meals];
-      const targetMeal = newMeals[activeMealIndex];
-      if (!targetMeal) return prev;
-
-      newMeals[activeMealIndex] = {
-        ...targetMeal,
-        foods: [...targetMeal.foods, foodItem],
-      };
-
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: {
-              ...day,
-              meals: newMeals,
-            },
-          },
-        },
-      };
-    });
-  };
-
-  const handleRemoveFoodFromMeal = (mealIndex: number, foodIndex: number) => {
-    setPlan((prev) => {
-      const day = prev.datos_plan.days[activeDayKey];
-      if (!day) return prev;
-
-      const newMeals = [...day.meals];
-      const targetMeal = newMeals[mealIndex];
-      if (!targetMeal) return prev;
-
-      const newFoods = targetMeal.foods.filter((_, idx) => idx !== foodIndex);
-      newMeals[mealIndex] = { ...targetMeal, foods: newFoods };
-
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: {
-              ...day,
-              meals: newMeals,
-            },
-          },
-        },
-      };
-    });
-  };
-
-  const handleUpdateFoodQuantity = (mealIndex: number, foodIndex: number, change: number | FoodMeasurement) => {
-    setPlan((prev) => {
-      const day = prev.datos_plan.days[activeDayKey];
-      if (!day) return prev;
-
-      const newMeals = [...day.meals];
-      const targetMeal = newMeals[mealIndex];
-      if (!targetMeal) return prev;
-
-      const food = targetMeal.foods[foodIndex];
-      if (!food) return prev;
-
-      const updatedFood = typeof change === 'number'
-        ? recalculateFoodItemMacros(food, change)
-        : changeMealFoodMeasure(food, change);
-
-      const newFoods = [...targetMeal.foods];
-      newFoods[foodIndex] = updatedFood;
-      newMeals[mealIndex] = { ...targetMeal, foods: newFoods };
-
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: {
-              ...day,
-              meals: newMeals,
-            },
-          },
-        },
-      };
-    });
   };
 
   // Copiar comidas de un día a otros días
@@ -488,138 +188,6 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
       .join(', ');
     const sourceLabel = DAYS_OF_WEEK.find((x) => x.key === activeDayKey)?.label || activeDayKey;
     showToast?.(`✅ Menú de ${sourceLabel} copiado a ${formattedTargets}`, 'success');
-  };
-
-  // Generar y descargar PDF
-  const handleDownloadPDF = async () => {
-    setDownloadingPdf(true);
-    try {
-      const scopeSuffix = pdfScope === 'all' ? 'Semana_Completa' : (currentDay?.nombre || activeDayKey);
-      const filename = `Plan_Nutricional_${atleta.nombre.replace(/\s+/g, '_')}_${scopeSuffix}.pdf`;
-      const { generateNutritionPDF } = await import('../../lib/nutritionPdf');
-      await generateNutritionPDF('nutrition-pdf-content', filename);
-      showToast?.('📄 PDF descargado correctamente.', 'success');
-    } catch (err: any) {
-      showToast?.('Error al generar PDF: ' + err.message, 'error');
-    } finally {
-      setDownloadingPdf(false);
-    }
-  };
-
-  // Cargar una plantilla de dieta completa en el plan activo (100% editable)
-  const handleLoadDietTemplate = (template: NutritionTemplate) => {
-    const clonedDays = JSON.parse(JSON.stringify(template.datos_plan.days));
-
-    // Generar IDs únicos para las comidas y alimentos importados
-    Object.keys(clonedDays).forEach((dayKey) => {
-      const d = clonedDays[dayKey as DayOfWeek];
-      if (d && Array.isArray(d.meals)) {
-        d.meals = d.meals.map((meal: Meal, mIdx: number) => ({
-          ...meal,
-          id: `m_${Date.now()}_${mIdx}_${Math.random().toString(36).substring(2, 6)}`,
-          foods: (meal.foods || []).map((f: MealFoodItem, fIdx: number) => ({
-            ...f,
-            id: `food_${Date.now()}_${mIdx}_${fIdx}_${Math.random().toString(36).substring(2, 6)}`,
-          })),
-        }));
-      }
-    });
-
-    setPlan((prev) =>
-      healPlanFoodItems({
-        ...prev,
-        target_calorias: prev.target_calorias > 0 ? prev.target_calorias : (template.target_calorias ?? 0),
-        target_proteina_g: prev.target_proteina_g > 0 ? prev.target_proteina_g : (template.target_proteina_g ?? 0),
-        target_carbohidratos_g: prev.target_carbohidratos_g > 0 ? prev.target_carbohidratos_g : (template.target_carbohidratos_g ?? 0),
-        target_grasa_g: prev.target_grasa_g > 0 ? prev.target_grasa_g : (template.target_grasa_g ?? 0),
-        objetivo: template.objetivo || prev.objetivo,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: clonedDays,
-        },
-      })
-    );
-
-    setLoadDietModalOpen(false);
-    showToast?.(`✅ Plantilla «${template.nombre}» cargada. Es 100% editable para este atleta.`, 'success');
-  };
-
-  // Insertar receta / comida guardada en la comida activa
-  const handleApplyMealTemplate = (mealTemplate: MealTemplate, mode: 'replace' | 'append') => {
-    if (mealIdxToLoadRecipe === null) return;
-    const targetIdx = mealIdxToLoadRecipe;
-
-    const clonedFoods: MealFoodItem[] = mealTemplate.foods.map((food, fIdx) => {
-      const resolved = recalculateFoodItemMacros(food, food.cantidad);
-      return {
-        ...resolved,
-        id: `food_${Date.now()}_${targetIdx}_${fIdx}_${Math.random().toString(36).substring(2, 6)}`,
-      };
-    });
-
-    setPlan((prev) => {
-      const day = prev.datos_plan.days[activeDayKey];
-      if (!day) return prev;
-      const newMeals = [...day.meals];
-      const targetMeal = newMeals[targetIdx];
-      if (!targetMeal) return prev;
-
-      const updatedFoods = mode === 'replace' ? clonedFoods : [...targetMeal.foods, ...clonedFoods];
-      newMeals[targetIdx] = {
-        ...targetMeal,
-        nombre: mode === 'replace' && mealTemplate.nombre ? mealTemplate.nombre : targetMeal.nombre,
-        foods: updatedFoods,
-      };
-
-      return {
-        ...prev,
-        datos_plan: {
-          ...prev.datos_plan,
-          days: {
-            ...prev.datos_plan.days,
-            [activeDayKey]: {
-              ...day,
-              meals: newMeals,
-            },
-          },
-        },
-      };
-    });
-
-    setMealIdxToLoadRecipe(null);
-    showToast?.(`✅ Receta «${mealTemplate.nombre}» agregada a la comida.`, 'success');
-  };
-
-  // Compartir día actual con archivo PDF vía WhatsApp (Web Share nativo en móvil / fallback en desktop)
-  const handleShareWhatsapp = async () => {
-    setSharingWhatsapp(true);
-    try {
-      const scopeSuffix = pdfScope === 'all' ? 'Semanal' : (currentDay?.nombre || activeDayKey);
-      const filename = `Plan_Nutricional_${atleta.nombre.replace(/\s+/g, '_')}_${scopeSuffix}.pdf`;
-      const { sharePlanWithPdfViaWhatsapp } = await import('../../lib/nutritionWhatsapp');
-      const result = await sharePlanWithPdfViaWhatsapp({
-        plan,
-        dayKey: activeDayKey,
-        atletaNombre: atleta.nombre,
-        trainerNombre: trainerProfile?.nombre,
-        pdfElementId: 'nutrition-pdf-content',
-        fileName: filename,
-      });
-
-      if (result.cancelled) {
-        return;
-      }
-
-      if (result.sharedNative) {
-        showToast?.('📲 Menú de compartir abierto con el archivo PDF adjunto.', 'success');
-      } else {
-        showToast?.('📄 PDF descargado y abriendo WhatsApp con el resumen...', 'info');
-      }
-    } catch (err: any) {
-      showToast?.('Error al compartir plan: ' + (err?.message || err), 'error');
-    } finally {
-      setSharingWhatsapp(false);
-    }
   };
 
   if (!isOpen) return null;
@@ -814,7 +382,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setSaveDietModalOpen(true)}
+                onClick={() => setTemplateAction({ kind: 'save-diet' })}
                 title="Guardar esta dieta completa como plantilla reusable"
                 className="nutrition-header-action-btn nutrition-header-btn-template"
               >
@@ -823,7 +391,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setLoadDietModalOpen(true)}
+                onClick={() => setTemplateAction({ kind: 'load-diet' })}
                 title="Cargar una plantilla de dieta para este atleta"
                 className="nutrition-header-action-btn nutrition-header-btn-template"
               >
@@ -833,7 +401,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const initialFood = uniquePlanFoods[0] || null;
+                  const initialFood = getUniquePrescribedFoods(plan)[0];
                   if (initialFood) {
                     equivalentsHook.openEquivalentsModal(initialFood, plan.datos_plan?.equivalencias);
                   } else {
@@ -914,7 +482,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
           <div className="nutrition-days-scroll" style={{ display: 'flex', gap: '6px', overflowX: 'auto' }}>
             {DAYS_OF_WEEK.map((d) => {
               const isActive = activeDayKey === d.key;
-              const dTotals = calculateDayTotals(plan.datos_plan.days[d.key]);
+              const dTotals = dayTotals[d.key];
               return (
                 <button
                   key={d.key}
@@ -978,648 +546,34 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
           {review && <NutritionSyncReview id={controlsId + '-sync'} key={review.remote.updated_at || review.remote.id} conflicts={review.conflicts}
             onResolve={choices => void sync(choices, review.remote)} />}
           {showPdfView ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
-              {/* SELECTOR DE ALCANCE DEL PDF: SEMANA COMPLETA VS DÍA ACTUAL */}
-              <div className="nutrition-pdf-toolbar">
-                <div className="nutrition-pdf-scope-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '12px', color: 'rgba(255, 255, 255, 0.7)', fontWeight: 600 }}>
-                    Alcance:
-                  </span>
-                  <div style={{ display: 'inline-flex', gap: '4px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setPdfScope('all')}
-                      style={{
-                        padding: '5px 12px',
-                        borderRadius: '6px',
-                        border: 'none',
-                        background: pdfScope === 'all' ? 'var(--theme-primary, #91b6a1)' : 'rgba(255, 255, 255, 0.05)',
-                        color: pdfScope === 'all' ? '#000000' : 'rgba(255, 255, 255, 0.8)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        fontFamily: "'Inter', sans-serif",
-                      }}
-                    >
-                      📅 Plan Completo (Semana)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPdfScope('current')}
-                      style={{
-                        padding: '5px 12px',
-                        borderRadius: '6px',
-                        border: 'none',
-                        background: pdfScope === 'current' ? 'var(--theme-primary, #91b6a1)' : 'rgba(255, 255, 255, 0.05)',
-                        color: pdfScope === 'current' ? '#000000' : 'rgba(255, 255, 255, 0.8)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        fontFamily: "'Inter', sans-serif",
-                      }}
-                    >
-                      🔍 Solo {currentDay?.nombre || activeDayKey}
-                    </button>
-                  </div>
-
-                  {/* TOGGLE TABLA DE EQUIVALENCIAS EN PDF */}
-                  <label
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      fontSize: '12px',
-                      color: 'rgba(255, 255, 255, 0.85)',
-                      cursor: 'pointer',
-                      userSelect: 'none',
-                      background: 'rgba(145, 182, 161, 0.08)',
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid rgba(145, 182, 161, 0.2)',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={plan.datos_plan.incluirEquivalenciasPdf !== false}
-                      onChange={(e) =>
-                        setPlan((prev) => ({
-                          ...prev,
-                          datos_plan: {
-                            ...prev.datos_plan,
-                            incluirEquivalenciasPdf: e.target.checked,
-                          },
-                        }))
-                      }
-                      style={{ cursor: 'pointer' }}
-                    />
-                    <span>🔄 Guía de Equivalencias</span>
-                  </label>
-                </div>
-
-                {/* CONTROLES DE ZOOM PARA MÓVIL Y ESCRITORIO */}
-                <div className="nutrition-pdf-zoom-group">
-                  <span style={{ fontSize: '12px', color: '#a4b0a8', marginRight: '2px' }}>
-                    Zoom:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleZoomOut}
-                    className="nutrition-pdf-zoom-btn"
-                    title="Alejar vista previa"
-                    aria-label="Alejar vista previa"
-                  >
-                    🔍➖
-                  </button>
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      color: '#91b6a1',
-                      minWidth: '38px',
-                      textAlign: 'center',
-                      fontFamily: "'Inter', monospace",
-                    }}
-                  >
-                    {Math.round(pdfZoom * 100)}%
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleZoomIn}
-                    className="nutrition-pdf-zoom-btn"
-                    title="Acercar vista previa"
-                    aria-label="Acercar vista previa"
-                  >
-                    🔍➕
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleZoomFit}
-                    className="nutrition-pdf-zoom-btn"
-                    title="Ajustar al ancho disponible"
-                  >
-                    📐 Ajustar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleZoomReset}
-                    className="nutrition-pdf-zoom-btn"
-                    title="Restablecer tamaño original (100%)"
-                  >
-                    100%
-                  </button>
-                </div>
-              </div>
-
-              <div
-                onTouchStart={handleTouchStart}
-                onTouchMove={handleTouchMove}
-                onTouchEnd={handleTouchEnd}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'center',
-                  width: '100%',
-                  overflowX: 'auto',
-                  overflowY: 'hidden',
-                  WebkitOverflowScrolling: 'touch',
-                  paddingBottom: '24px',
-                  touchAction: 'pan-x pan-y pinch-zoom',
-                }}
-              >
-                <div
-                  style={{
-                    width: `${794 * pdfZoom}px`,
-                    display: 'flex',
-                    justifyContent: 'center',
-                    transformOrigin: 'top center',
-                    transition: 'width 0.15s ease-out',
-                  }}
-                >
-                  <div
-                    style={{
-                      transform: `scale(${pdfZoom})`,
-                      transformOrigin: 'top center',
-                      width: '794px',
-                      boxShadow: 'none',
-                      borderRadius: '4px',
-                    }}
-                  >
-                    <NutritionReportPDF
-                      id="nutrition-pdf-preview"
-                      plan={plan}
-                      atletaNombre={atleta.nombre}
-                      trainerProfile={trainerProfile}
-                      activeDayKey={pdfScope === 'all' ? 'todos' : activeDayKey}
-                      aguaRecomendada={
-                        plan.datos_plan?.aguaRecomendada ||
-                        resolvedValuation?.agua_recomendada_l ||
-                        (resolvedValuation?.peso
-                          ? calculateWaterRequirement(
-                              resolvedValuation.peso,
-                              resolvedValuation.frecuencia_entreno || '3-4'
-                            ).rangoStr
-                          : undefined)
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
+            <NutritionPlannerPdfPreview
+              pdfScope={pdfScope} setPdfScope={setPdfScope}
+              pdfZoom={pdfZoom} setPdfZoom={setPdfZoom}
+              dayLabel={dayLabel} reportProps={reportProps}
+              onChangeEquivalences={include => setPlan(previous => ({
+                ...previous, datos_plan: { ...previous.datos_plan, incluirEquivalenciasPdf: include },
+              }))}
+            />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {currentDay?.meals.map((meal, mIdx) => {
-                const mealTotals = calculateMealTotals(meal.foods);
-                const mealKcalPct =
-                  currentDayTotals.calorias > 0
-                    ? Math.round((mealTotals.calorias / currentDayTotals.calorias) * 100)
-                    : 0;
-
-                return (
-                  <div
-                    key={meal.id}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.02)',
-                      border: '1px solid rgba(255, 255, 255, 0.08)',
-                      borderRadius: '12px',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {/* CABECERA DE LA COMIDA */}
-                    <div className="nutrition-meal-header">
-                      <div className="nutrition-meal-header-row1">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          {/* Nombre de comida editable */}
-                          <input
-                            type="text"
-                            value={meal.nombre}
-                            onChange={(e) => handleUpdateMealName(mIdx, e.target.value)}
-                            style={{
-                              background: 'rgba(255, 255, 255, 0.05)',
-                              border: '1px solid rgba(255, 255, 255, 0.12)',
-                              borderRadius: '6px',
-                              color: '#ffffff',
-                              fontSize: '14px',
-                              fontWeight: 800,
-                              padding: '4px 8px',
-                              minWidth: '110px',
-                              maxWidth: '160px',
-                              outline: 'none',
-                            }}
-                            title="Haz clic para cambiar el nombre de la comida"
-                          />
-
-                          {/* Modificador interactivo de horario */}
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              background: 'rgba(255, 255, 255, 0.06)',
-                              border: '1px solid rgba(255, 255, 255, 0.12)',
-                              borderRadius: '6px',
-                              padding: '2px 8px',
-                            }}
-                            title="Modificar horario de la comida"
-                          >
-                            <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)' }}>🕒</span>
-                            <input
-                              type="time"
-                              value={meal.horario || '08:00'}
-                              onChange={(e) => handleUpdateMealTime(mIdx, e.target.value)}
-                              onBlur={handleSortMealsByTime}
-                              style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: '#91b6a1',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                outline: 'none',
-                                cursor: 'pointer',
-                                padding: 0,
-                              }}
-                            />
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMeal(mIdx)}
-                          style={{
-                            background: 'rgba(239, 68, 68, 0.1)',
-                            border: '1px solid rgba(239, 68, 68, 0.3)',
-                            color: '#f87171',
-                            borderRadius: '6px',
-                            padding: '6px 10px',
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                          title={`Eliminar comida «${meal.nombre}»`}
-                        >
-                          🗑️
-                        </button>
-                      </div>
-
-                      <div className="nutrition-meal-header-row2">
-                        <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.8)' }}>
-                          <strong>{mealTotals.calorias} kcal</strong> ({mealKcalPct}% del día) •{' '}
-                          <span style={{ color: '#3b82f6' }}>P: {mealTotals.proteina}g</span> |{' '}
-                          <span style={{ color: '#10b981' }}>C: {mealTotals.carbohidratos}g</span> |{' '}
-                          <span style={{ color: '#f59e0b' }}>G: {mealTotals.grasa}g</span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            onClick={() => setMealToSaveAsTemplate(meal)}
-                            className="nutrition-meal-btn-recipe"
-                            title="Guardar esta comida como receta reutilizable (ej: Desayuno Anabólico)"
-                            disabled={meal.foods.length === 0}
-                          >
-                            💾 Guardar Receta
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setMealIdxToLoadRecipe(mIdx)}
-                            className="nutrition-meal-btn-recipe"
-                            title="Insertar una receta guardada en esta comida"
-                          >
-                            📖 Recetas
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenFoodModal(mIdx)}
-                            style={{
-                              background: 'rgba(145, 182, 161, 0.12)',
-                              border: '1px solid rgba(145, 182, 161, 0.4)',
-                              color: '#91b6a1',
-                              borderRadius: '6px',
-                              padding: '6px 14px',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            + Agregar Alimento
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* LISTADO DE ALIMENTOS EN LA COMIDA */}
-                    <div style={{ padding: '8px 12px' }}>
-                      {meal.foods.length === 0 ? (
-                        <div
-                          style={{
-                            padding: '18px',
-                            textAlign: 'center',
-                            fontSize: '12px',
-                            color: '#a4b0a8',
-                            fontStyle: 'italic',
-                          }}
-                        >
-                          No hay alimentos agregados a esta comida aún. Haz clic en "+ Agregar Alimento" para buscar en el catálogo.
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          {meal.foods.map((food, fIdx) => (
-                            <div key={food.id || fIdx} className="nutrition-food-item-row">
-                              <div className="nutrition-food-row-top">
-                                <div style={{ flex: 1 }}>
-                                  <div style={{ fontSize: '13px', fontWeight: 600, color: '#ffffff' }}>
-                                    {food.nombre}
-                                  </div>
-                                  <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '2px' }}>
-                                    {food.grupo}
-                                  </div>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  {(() => {
-                                    const fKey = normalizeFoodSearchText(food.nombre);
-                                    const configured = plan.datos_plan?.equivalencias?.[fKey];
-                                    const activeCount = Array.isArray(configured)
-                                      ? configured.filter((c) => c.activo !== false).length
-                                      : 0;
-                                    const isConfigured = activeCount > 0;
-                                    return (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          equivalentsHook.openEquivalentsModal(
-                                            food,
-                                            plan.datos_plan.equivalencias
-                                          )
-                                        }
-                                        style={{
-                                          background: isConfigured
-                                            ? 'rgba(16, 185, 129, 0.15)'
-                                            : 'rgba(145, 182, 161, 0.1)',
-                                          border: isConfigured
-                                            ? '1px solid rgba(16, 185, 129, 0.4)'
-                                            : '1px solid rgba(145, 182, 161, 0.3)',
-                                          color: isConfigured ? '#34d399' : '#91b6a1',
-                                          borderRadius: '6px',
-                                          padding: '3px 8px',
-                                          fontSize: '12px',
-                                          fontWeight: 600,
-                                          cursor: 'pointer',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: '4px',
-                                        }}
-                                        title={
-                                          isConfigured
-                                            ? `Tiene ${activeCount} opciones de reemplazo activas en el PDF`
-                                            : 'Configurar y revisar sustituciones equivalentes'
-                                        }
-                                      >
-                                        <span>{isConfigured ? '✓' : '🔄'}</span>
-                                        <span>
-                                          {isConfigured ? `Reemplazos (${activeCount})` : 'Equivalentes'}
-                                        </span>
-                                      </button>
-                                    );
-                                  })()}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveFoodFromMeal(mIdx, fIdx)}
-                                    style={{
-                                      background: 'transparent',
-                                      border: 'none',
-                                      color: 'rgba(239, 68, 68, 0.7)',
-                                      fontSize: '16px',
-                                      cursor: 'pointer',
-                                      padding: '4px',
-                                    }}
-                                    title="Eliminar alimento"
-                                  >
-                                    🗑️
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="nutrition-food-row-bottom">
-                                {/* Modificador de cantidad inline */}
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <input
-                                    type="number"
-                                    aria-label={`Cantidad de ${food.nombre}`}
-                                    min="0"
-                                    step="any"
-                                    value={food.cantidad === 0 ? '' : food.cantidad}
-                                    placeholder="0"
-                                    onChange={(e) => {
-                                      const rawVal = e.target.value;
-                                      if (rawVal === '') {
-                                        handleUpdateFoodQuantity(mIdx, fIdx, 0);
-                                      } else {
-                                        const parsed = Number(rawVal);
-                                        if (!isNaN(parsed)) {
-                                          handleUpdateFoodQuantity(mIdx, fIdx, parsed);
-                                        }
-                                      }
-                                    }}
-                                    style={{
-                                      width: '64px',
-                                      background: 'rgba(255, 255, 255, 0.08)',
-                                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                                      borderRadius: '4px',
-                                      color: '#ffffff',
-                                      padding: '4px 6px',
-                                      fontSize: '12px',
-                                      textAlign: 'center',
-                                      fontWeight: 700,
-                                    }}
-                                  />
-                                  {getMealFoodGramsPerUnit(food) ? (
-                                    <select className="nutrition-portion-measure" aria-label={`Medida de ${food.nombre}`}
-                                      value={food.unidad}
-                                      onChange={(event) => handleUpdateFoodQuantity(mIdx, fIdx, event.target.value as FoodMeasurement)}>
-                                      <option value="u">Unidades</option>
-                                      <option value="gr">Gramos (g)</option>
-                                    </select>
-                                  ) : <span style={{ fontSize: '12px', color: '#a4b0a8' }}>{food.unidad}</span>}
-                                </div>
-
-                                {/* Macros del alimento */}
-                                <div style={{ fontSize: '12px', textAlign: 'right' }}>
-                                  <strong style={{ color: '#fff' }}>{food.calorias} kcal</strong>
-                                  <div style={{ fontSize: '12px', color: '#a4b0a8' }}>
-                                    <span style={{ color: '#3b82f6' }}>P: {food.proteina}g</span> |{' '}
-                                    <span style={{ color: '#10b981' }}>C: {food.carbohidratos}g</span> |{' '}
-                                    <span style={{ color: '#f59e0b' }}>G: {food.grasa}g</span>
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* BOTONES DE GESTIÓN ÁGIL DE COMIDAS: AÑADIR COMIDA Y ORDENAR */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '10px',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '12px 16px',
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px dashed rgba(255, 255, 255, 0.15)',
-                  borderRadius: '12px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      color: 'rgba(255,255,255,0.7)',
-                      textTransform: 'none',
-                      letterSpacing: '0',
-                    }}
-                  >
-                    + Añadir Comida rápida:
-                  </span>
-                  {['Media Mañana', 'Pre-Entreno', 'Post-Entreno', 'Merienda', 'Colación', 'Snack Nocturno'].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => handleAddMeal(preset)}
-                      style={{
-                        background: 'rgba(255, 255, 255, 0.05)',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        borderRadius: '6px',
-                        color: '#fff',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        padding: '4px 10px',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.borderColor = '#91b6a1')}
-                      onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.12)')}
-                    >
-                      + {preset}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const name = window.prompt('Nombre de la nueva comida:', 'Comida Personalizada');
-                      if (name && name.trim()) {
-                        handleAddMeal(name.trim());
-                      }
-                    }}
-                    style={{
-                      background: 'rgba(145, 182, 161, 0.15)',
-                      border: '1px solid #91b6a1',
-                      borderRadius: '6px',
-                      color: '#91b6a1',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      padding: '4px 10px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    + Personalizada...
-                  </button>
-                </div>
-
-                {currentDay?.meals && currentDay.meals.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={handleSortMealsByTime}
-                    style={{
-                      background: 'transparent',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      borderRadius: '6px',
-                      color: 'rgba(255, 255, 255, 0.7)',
-                      fontSize: '12px',
-                      padding: '4px 10px',
-                      cursor: 'pointer',
-                    }}
-                    title="Reordenar las comidas del día de menor a mayor horario"
-                  >
-                    ⏱️ Ordenar por Horario
-                  </button>
-                )}
-              </div>
-
-              {/* RECOMENDACIONES GENERALES */}
-              <div
-                style={{
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                  borderRadius: '12px',
-                  padding: '16px',
-                }}
-              >
-                <label style={{ fontSize: '12px', color: '#91b6a1', fontWeight: 700, letterSpacing: '0' }}>
-                  📋 RECOMENDACIONES Y PAUTAS PARA EL ATLETA
-                </label>
-                <textarea
-                  rows={4}
-                  value={plan.recomendaciones || ''}
-                  onChange={(e) => setPlan((prev) => ({ ...prev, recomendaciones: e.target.value }))}
-                  placeholder="Escribe pautas de hidratación, preparación de alimentos, suplementación..."
-                  style={{
-                    width: '100%',
-                    background: 'rgba(0, 0, 0, 0.4)',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    borderRadius: '8px',
-                    color: '#ffffff',
-                    padding: '10px 14px',
-                    fontSize: '12px',
-                    lineHeight: 1.5,
-                    marginTop: '8px',
-                    outline: 'none',
-                  }}
-                />
-              </div>
-            </div>
+            <NutritionPlannerMeals currentDay={currentDay} dayCalories={currentDayTotals.calorias}
+              recommendations={plan.recomendaciones || ''} equivalences={plan.datos_plan.equivalencias}
+              actions={mealEditor} onOpenFood={handleOpenFoodModal}
+              onSaveRecipe={meal => setTemplateAction({ kind: 'save-meal', meal })}
+              onLoadRecipe={mealIndex => setTemplateAction({ kind: 'load-meal', mealIndex })}
+              onConfigureEquivalents={food => equivalentsHook.openEquivalentsModal(food, plan.datos_plan.equivalencias)}
+              onUpdateRecommendations={recomendaciones => setPlan(previous => ({ ...previous, recomendaciones }))}
+            />
           )}
         </div>
         </div>
 
-        {/* Plantilla PDF montada en segundo plano para garantizar que la descarga de PDF funcione siempre con id="nutrition-pdf-content" */}
-        <div
-          style={{
-            position: 'fixed',
-            left: 0,
-            top: 0,
-            width: '794px',
-            minWidth: '794px',
-            maxWidth: '794px',
-            opacity: 0,
-            pointerEvents: 'none',
-            zIndex: -9999,
-          }}
-          aria-hidden="true"
-        >
-          <NutritionReportPDF
-            id="nutrition-pdf-content"
-            plan={plan}
-            atletaNombre={atleta.nombre}
-            trainerProfile={trainerProfile}
-            activeDayKey={pdfScope === 'all' ? 'todos' : activeDayKey}
-            aguaRecomendada={
-              plan.datos_plan?.aguaRecomendada ||
-              resolvedValuation?.agua_recomendada_l ||
-              (resolvedValuation?.peso
-                ? calculateWaterRequirement(
-                    resolvedValuation.peso,
-                    resolvedValuation.frecuencia_entreno || '3-4'
-                  ).rangoStr
-                : undefined)
-            }
-          />
-        </div>
+        {exportReport && (
+          <div aria-hidden="true" style={{
+            position: 'fixed', left: 0, top: 0, width: '794px', opacity: 0, pointerEvents: 'none', zIndex: -9999,
+          }}>
+            {exportReport}
+          </div>
+        )}
 
         {/* FOOTER DE ACCIONES */}
         <div className="nutrition-footer-bar">
@@ -1640,8 +594,8 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
           <div className="nutrition-footer-actions">
             <button
               type="button"
-              onClick={handleShareWhatsapp}
-              disabled={sharingWhatsapp}
+              onClick={() => void exportPlan('whatsapp')}
+              disabled={operation !== null}
               className="nutrition-footer-btn-whatsapp"
               title="Compartir día actual con el archivo PDF por WhatsApp"
               style={{
@@ -1653,8 +607,8 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleDownloadPDF}
-              disabled={downloadingPdf}
+              onClick={() => void exportPlan('pdf')}
+              disabled={operation !== null}
               className="nutrition-footer-btn-pdf"
               title={pdfScope === 'all' ? 'Descargar PDF de la semana completa' : `Descargar PDF de ${currentDay?.nombre || activeDayKey}`}
               style={{
@@ -1685,7 +639,7 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
         sharedCatalog={trainerProfile?.rol === 'entrenador' || trainerProfile?.rol === 'admin'}
         personalOwnerId={trainerProfile?.id}
         mealName={currentDay?.meals[activeMealIndex]?.nombre || 'Comida'}
-        onAddFood={handleAddFoodToMeal}
+        onAddFood={food => mealEditor.handleAddFoodToMeal(activeMealIndex, food)}
       />
 
       {/* MODAL COPIAR DÍA */}
@@ -1697,50 +651,10 @@ export const NutritionPlannerModal: React.FC<NutritionPlannerModalProps> = ({
         onConfirmCopy={handleConfirmCopyDays}
       />
 
-      {/* MODAL GUARDAR PLANTILLA DE DIETA COMPLETA */}
-      <SaveNutritionTemplateModal
-        isOpen={saveDietModalOpen}
-        onClose={() => setSaveDietModalOpen(false)}
-        trainerId={trainerProfile?.id || 'default'}
-        currentPlan={plan}
-        onSaveSuccess={(tmpl) => {
-          setSaveDietModalOpen(false);
-          showToast?.(`Plantilla «${tmpl.nombre}» guardada exitosamente.`, 'success');
-        }}
-        showToast={showToast}
-      />
-
-      {/* MODAL CARGAR PLANTILLA DE DIETA COMPLETA */}
-      <LoadNutritionTemplateModal
-        isOpen={loadDietModalOpen}
-        onClose={() => setLoadDietModalOpen(false)}
-        trainerId={trainerProfile?.id || 'default'}
-        onSelectTemplate={handleLoadDietTemplate}
-        showToast={showToast}
-      />
-
-      {/* MODAL GUARDAR RECETA / COMIDA */}
-      {mealToSaveAsTemplate && (
-        <SaveMealTemplateModal
-          isOpen={!!mealToSaveAsTemplate}
-          onClose={() => setMealToSaveAsTemplate(null)}
-          trainerId={trainerProfile?.id || 'default'}
-          meal={mealToSaveAsTemplate}
-          onSaveSuccess={() => {
-            setMealToSaveAsTemplate(null);
-          }}
-          showToast={showToast}
-        />
-      )}
-
-      {/* MODAL CARGAR RECETA / COMIDA */}
-      {mealIdxToLoadRecipe !== null && (
-        <LoadMealTemplateModal
-          isOpen={mealIdxToLoadRecipe !== null}
-          onClose={() => setMealIdxToLoadRecipe(null)}
-          trainerId={trainerProfile?.id || 'default'}
-          onSelectTemplate={handleApplyMealTemplate}
-          showToast={showToast}
+      {templateAction && (
+        <NutritionPlannerTemplateDialogs action={templateAction} plan={plan} setPlan={setPlan}
+          activeDayKey={activeDayKey} trainerId={trainerProfile?.id || 'default'}
+          onClose={() => setTemplateAction(null)} showToast={showToast}
         />
       )}
 

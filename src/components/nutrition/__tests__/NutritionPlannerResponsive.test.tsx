@@ -414,9 +414,7 @@ describe('Nutrition Planner & Food Selector Mobile Responsiveness Test Suite', (
         />
       );
 
-      // Verify off-screen nutrition-pdf-content is present in DOM even in editor mode
-      const pdfElement = document.getElementById('nutrition-pdf-content');
-      expect(pdfElement).toBeInTheDocument();
+      expect(document.getElementById('nutrition-pdf-content')).not.toBeInTheDocument();
 
       // Click "📄 PDF" button in footer
       const pdfBtn = container.querySelector('.nutrition-footer-btn-pdf') as HTMLButtonElement;
@@ -429,6 +427,7 @@ describe('Nutrition Planner & Food Selector Mobile Responsiveness Test Suite', (
           'success'
         );
       });
+      expect(document.getElementById('nutrition-pdf-content')).not.toBeInTheDocument();
     });
   });
 

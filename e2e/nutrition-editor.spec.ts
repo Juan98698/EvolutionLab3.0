@@ -1,5 +1,66 @@
 import { expect, test } from '@playwright/test';
 
+test('El editor abre las plantillas y la vista previa a petición y restaura las porciones guardadas', async ({ page }) => {
+  test.setTimeout(75_000);
+  const loaded = new Set<string>();
+  page.on('request', request => loaded.add(new URL(request.url()).pathname));
+  await page.addInitScript(() => localStorage.setItem('e2e:nutrition-plan-persistence', '1'));
+  await page.route('**/rest/v1/planes_nutricionales*', route => route.fulfill({ json: [{
+    id: 'plan-tools', cliente_id: 'athlete-valeria', entrenador_id: 'test-trainer-id', activo: true,
+    nombre: 'Plan de prueba', modo: 'semanal', target_calorias: 2000, target_proteina_g: 140,
+    target_carbohidratos_g: 200, target_grasa_g: 60,
+    datos_plan: { modo: 'semanal', days: {
+      lunes: { id: 'monday', diaSemana: 'lunes', nombre: 'Lunes', meals: [{
+        id: 'breakfast', nombre: 'Desayuno de prueba', orden: 1, horario: '08:00', foods: [{
+          id: 'toast', foodId: 'toast', nombre: 'Tostadas de prueba', grupo: 'Cereales y Tubérculos',
+          cantidad: 2, cantidadBase: 2, unidad: 'u', calorias: 80, proteina: 2, carbohidratos: 16, grasa: 1,
+          caloriasBase: 80, proteinaBase: 2, carbohidratosBase: 16, grasaBase: 1,
+        }],
+      }] },
+    } },
+  }] }));
+
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  const quantity = planner.getByRole('spinbutton', { name: 'Cantidad de Tostadas de prueba', exact: true });
+  await expect(quantity).toHaveValue('2', { timeout: 20_000 });
+  expect([...loaded].some(path => /nutritionPdf|nutritionWhatsapp/.test(path))).toBe(false);
+  await expect(page.locator('#nutrition-pdf-content, #nutrition-pdf-preview')).toHaveCount(0);
+
+  await planner.getByRole('button', { name: 'Herramientas' }).click();
+  await planner.getByTitle('Guardar esta dieta completa como plantilla reusable').click();
+  await page.getByPlaceholder('Ej. Definición 2.000 kcal - 4 Comidas').fill('Dieta de prueba guardada');
+  await page.getByRole('button', { name: '💾 GUARDAR PLANTILLA', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /guardar como plantilla de dieta/i })).toHaveCount(0);
+  await expect(page.locator('#nutrition-pdf-content, #nutrition-pdf-preview')).toHaveCount(0);
+
+  await quantity.fill('3');
+  await planner.getByTitle('Cargar una plantilla de dieta para este atleta').click();
+  const dietCard = page.getByRole('button', { name: /^Dieta de prueba guardada/ });
+  await dietCard.getByText('CARGAR PLAN ➔', { exact: true }).click();
+  await expect(quantity).toHaveValue('2');
+
+  await planner.getByRole('button', { name: /guardar receta/i }).click();
+  await page.getByPlaceholder('Ej. Desayuno Anabólico Avena + Whey').fill('Receta de prueba guardada');
+  await page.getByRole('button', { name: '💾 GUARDAR RECETA', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /guardar comida como receta/i })).toHaveCount(0);
+  await quantity.fill('3');
+  await planner.getByRole('button', { name: '📖 Recetas', exact: true }).click();
+  const recipe = page.getByText('Receta de prueba guardada', { exact: true });
+  const recipeCard = recipe.locator('xpath=ancestor::div[.//button[@title="Reemplaza los alimentos de la comida por los de esta receta"]][1]');
+  await recipeCard.getByRole('button', { name: 'Reemplazar', exact: true }).click();
+  await expect(quantity).toHaveValue('2');
+
+  await planner.getByRole('button', { name: /Vista Previa PDF|👁️ PDF/i }).click();
+  await expect(page.locator('#nutrition-pdf-preview')).toBeVisible();
+  await expect(page.locator('#nutrition-pdf-preview')).toContainText('Tostadas de prueba');
+  await expect(page.locator('#nutrition-pdf-content')).toHaveCount(0);
+  expect([...loaded].some(path => /nutritionPdf|nutritionWhatsapp/.test(path))).toBe(false);
+});
+
 test('El entrenador puede reportar una ficha dudosa desde una pantalla estrecha', async ({ page }) => {
   const viewport = page.viewportSize();
   if (viewport && viewport.width < 768) await page.setViewportSize({ width: 320, height: 640 });

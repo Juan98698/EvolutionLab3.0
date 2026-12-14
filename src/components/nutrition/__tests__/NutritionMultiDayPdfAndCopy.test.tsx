@@ -305,7 +305,7 @@ describe('NutritionPlannerModal — Copy Day Navigation & PDF Scope Toggle', () 
     fireEvent.click(previewToggleBtn);
 
     // Scope selector buttons should be visible
-    const weekScopeBtn = screen.getByRole('button', { name: /Plan Completo \(Semana\)/i });
+    const weekScopeBtn = await screen.findByRole('button', { name: /Plan Completo \(Semana\)/i });
     const singleScopeBtn = screen.getByRole('button', { name: /Solo Lunes/i });
     expect(weekScopeBtn).toBeInTheDocument();
     expect(singleScopeBtn).toBeInTheDocument();

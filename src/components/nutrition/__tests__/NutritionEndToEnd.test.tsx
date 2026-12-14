@@ -190,6 +190,7 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
     expect(screen.getByText(/NUTRICIÓN & DIETAS/i)).toBeInTheDocument();
 
     // Should display target calories & protein inherited from valuation
+    fireEvent.click(screen.getByRole('button', { name: /^Metas/ }));
     expect(screen.getAllByText(/2400/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/140/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/280/i).length).toBeGreaterThan(0);
@@ -209,6 +210,7 @@ describe('Nutrition & Diet Planning End-to-End Suite', () => {
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /^Metas/ }));
     await waitFor(() => {
       expect(screen.getAllByText(/2400/i).length).toBeGreaterThan(0);
       expect(screen.getAllByText(/140/i).length).toBeGreaterThan(0);

@@ -354,7 +354,7 @@ test('Una dieta pendiente reabre sin red y conserva los cambios de dos dispositi
   };
   const diet = (device: typeof page) => device.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
   const meal = (device: typeof page, index: number) => diet(device).getByTitle('Haz clic para cambiar el nombre de la comida').nth(index);
-  const save = (device: typeof page) => diet(device).getByRole('button', { name: /guardar plan/i }).click();
+  const save = (device: typeof page) => diet(device).getByRole('button', { name: /guardar plan$/i }).click();
   const open = async (device: typeof page) => {
     await device.goto(origin + '/trainer?preview=trainer');
     await expect.poll(() => device.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(origin + '/sw.js');
@@ -391,6 +391,15 @@ test('Una dieta pendiente reabre sin red y conserva los cambios de dos dispositi
     expect(await reopened.evaluate(() => navigator.onLine)).toBe(false);
     await reopened.getByRole('button', { name: 'Abrir dieta de Valeria R.' }).click();
     await expect(diet(reopened).getByText(/Guardado en este dispositivo · Pendiente/)).toBeVisible();
+    await expect(meal(reopened, 0)).toHaveValue('Desayuno del celular');
+    const planner = diet(reopened);
+    await planner.getByRole('button', { name: 'Herramientas' }).click();
+    await planner.getByTitle('Guardar esta dieta completa como plantilla reusable').click();
+    await expect(reopened.getByPlaceholder('Ej. Definición 2.000 kcal - 4 Comidas')).toBeVisible();
+    await reopened.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await planner.getByRole('button', { name: /Vista Previa PDF|👁️ PDF/i }).click();
+    await expect(planner.locator('#nutrition-pdf-preview')).toBeVisible();
+    await planner.getByRole('button', { name: /Modo Editor|✏️ Editor/i }).click();
     await expect(meal(reopened, 0)).toHaveValue('Desayuno del celular');
     await context.setOffline(false);
     await expect(diet(reopened).getByText('Sincronizado con la nube', { exact: true })).toBeVisible();
