@@ -124,8 +124,8 @@ export function calculatePortionMacros(
  * Garantiza:
  * 1. Resiliencia contra borrado temporal: Si el usuario borra la cantidad (0 o campo vacío),
  *    los macros se muestran en 0 pero los valores nutricionales base (*Base) se conservan intactos.
- * 2. Si el alimento no tenía los campos *Base (planes o plantillas previas), los resuelve
- *    del catálogo oficial BASE_FOOD_CATALOG (por foodId o nombre) o los infiere de forma segura.
+ * 2. Si faltan los campos *Base, recupera la proporción guardada o busca una referencia
+ *    compatible con la unidad del plan en el catálogo.
  * 3. Al reingresar una cantidad (ej: cambiar de 100g a 90g), escala proporcionalmente
  *    contra la porción base sin pérdida de precisión ni congelamiento irreversible en cero.
  */
@@ -141,38 +141,38 @@ export function recalculateFoodItemMacros(
   let carbohidratosBase = food.carbohidratosBase;
   let grasaBase = food.grasaBase;
 
-  // Si no cuenta con valores base explícitos, buscarlos en el catálogo oficial
   if (
     caloriasBase === undefined ||
     proteinaBase === undefined ||
     carbohidratosBase === undefined ||
     grasaBase === undefined
   ) {
-    const foodNorm = normalizeFoodSearchText(food.nombre);
-    const catMatch = BASE_FOOD_CATALOG.find(
-      (c) =>
-        (food.foodId && String(c.id) === String(food.foodId)) ||
-        normalizeFoodSearchText(c.nombre) === foodNorm
-    );
-
-    // An older plan may count pieces of a food whose catalog base is now in grams.
-    // Use the plan's recorded conversion, or infer the base from its saved portion.
-    const referenceDivisor = catMatch?.unidad === 'gr' && food.unidad === 'u' ? getMealFoodGramsPerUnit(food) : 1;
-    if (catMatch && referenceDivisor) {
-      cantidadBase = (catMatch.cantidadBase > 0 ? catMatch.cantidadBase : 100) / referenceDivisor;
-      caloriasBase = Number(catMatch.caloriasBase) || 0;
-      proteinaBase = Number(catMatch.proteinaBase) || 0;
-      carbohidratosBase = Number(catMatch.carbohidratosBase) || 0;
-      grasaBase = Number(catMatch.grasaBase) || 0;
-    } else if (
+    if (
       food.cantidad > 0 &&
       (food.calorias > 0 || food.proteina > 0 || food.carbohidratos > 0 || food.grasa > 0)
     ) {
       const ratio = cantidadBase / food.cantidad;
-      caloriasBase = Math.round(food.calorias * ratio);
-      proteinaBase = round1(food.proteina * ratio);
-      carbohidratosBase = round1(food.carbohidratos * ratio);
-      grasaBase = round1(food.grasa * ratio);
+      caloriasBase ??= food.calorias * ratio;
+      proteinaBase ??= food.proteina * ratio;
+      carbohidratosBase ??= food.carbohidratos * ratio;
+      grasaBase ??= food.grasa * ratio;
+    } else {
+      const foodNorm = normalizeFoodSearchText(food.nombre);
+      const catMatch = BASE_FOOD_CATALOG.find(c => food.foodId != null && String(c.id) === String(food.foodId))
+        ?? BASE_FOOD_CATALOG.find(c => normalizeFoodSearchText(c.nombre) === foodNorm);
+
+      if (catMatch) {
+        const planUnit = food.unidad === 'g' ? 'gr' : food.unidad;
+        const referenceDivisor = catMatch.unidad === planUnit ? 1
+          : catMatch.unidad === 'gr' && planUnit === 'u' ? getMealFoodGramsPerUnit(food) : undefined;
+        if (referenceDivisor) {
+          cantidadBase = catMatch.cantidadBase / referenceDivisor;
+          caloriasBase = catMatch.caloriasBase;
+          proteinaBase = catMatch.proteinaBase;
+          carbohidratosBase = catMatch.carbohidratosBase;
+          grasaBase = catMatch.grasaBase;
+        }
+      }
     }
   }
 

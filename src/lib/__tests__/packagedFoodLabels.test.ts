@@ -7,6 +7,35 @@ import { validateSharedLabel } from '../nutritionLabel';
 import { getFoodGramsPerUnit } from '../foodUnitPortion';
 import { calculateEquivalentPortion, calculatePortionMacros, changeMealFoodMeasure, recalculateFoodItemMacros } from '../nutritionEngine';
 import type { MealFoodItem } from '../../types/nutrition.types';
+import { getFoodCatalogReviewReason } from '../foodCatalogQuality';
+
+describe('Integridad del catálogo nutricional', () => {
+  it('publica referencias con unidad, cantidad y macros explícitos', () => {
+    for (const food of BASE_FOOD_CATALOG) {
+      expect(getFoodCatalogReviewReason(food), food.nombre).toBeUndefined();
+    }
+  });
+
+  it('ofrece todos los aceites genéricos por volumen, incluidas las fichas antes mal clasificadas', () => {
+    const oils = BASE_FOOD_CATALOG.filter(food => !food.codigoBarras && /^Aceite\b/i.test(food.nombre));
+    expect(oils).toHaveLength(26);
+    for (const oil of oils) {
+      expect(oil).toMatchObject({ subgrupo: 'Aceites', unidad: 'ml', cantidadBase: 100, carbohidratosBase: 0 });
+      expect(oil.grasaBase).toBeGreaterThan(89);
+      expect(oil.grasaBase).toBeLessThan(94);
+      expect(oil.caloriasBase).toBeGreaterThan(790);
+      expect(oil.caloriasBase).toBeLessThan(840);
+      expect(oil.cantidadPorcion).toBeGreaterThan(0);
+    }
+  });
+
+  it('marca un campo ausente como pendiente aunque otros campos sean cero válidos', () => {
+    const sesame = BASE_FOOD_CATALOG.find(food => food.id === 'evo_food_0550')!;
+    expect(getFoodCatalogReviewReason({ ...sesame, grasaBase: Number.NaN })).toBeDefined();
+    expect(getFoodCatalogReviewReason(sesame)).toBeUndefined();
+    expect(PENDING_FOOD_CATALOG.some(food => food.id === 'evo_food_0464')).toBe(true);
+  });
+});
 
 describe('Catálogo de etiquetas verificadas', () => {
   it('tiene un GTIN único y una porción con valores válidos para cada presentación', () => {

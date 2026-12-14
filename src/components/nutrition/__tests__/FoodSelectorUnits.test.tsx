@@ -5,7 +5,10 @@ import { FoodSelectorModal } from '../FoodSelectorModal';
 
 vi.mock('../../../data/foodCatalog', async () => {
   const { default: catalog } = await import('../../../data/masterFoodCatalog.json');
-  return { BASE_FOOD_CATALOG: catalog.filter(food => food.id === 'evo_food_1383'), PENDING_FOOD_CATALOG: [] };
+  return {
+    BASE_FOOD_CATALOG: catalog.filter(food => ['evo_food_0550', 'evo_food_1383'].includes(food.id)),
+    PENDING_FOOD_CATALOG: [],
+  };
 });
 
 // Mock nutritionEngine
@@ -197,6 +200,25 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     expect(onAddFoodMock).toHaveBeenLastCalledWith(expect.objectContaining({
       foodId: 'evo_food_1383', unidad: 'gr', cantidad: 100, gramosPorUnidad: 52,
       calorias: 162, proteina: 4.1, carbohidratos: 36.3, grasa: 0,
+    }));
+  });
+
+  it('agrega aceite en ml con una cantidad editable y escala sus macros', async () => {
+    render(<FoodSelectorModal isOpen onClose={onCloseMock} mealName="Desayuno" onAddFood={onAddFoodMock} />);
+    const oil = await screen.findByRole('button', { name: /^Aceite de ajonjolí o sésamo/ });
+    expect(oil).toHaveTextContent('Base: 100 ml');
+    expect(oil).toHaveTextContent('826 kcal');
+    fireEvent.click(oil);
+
+    const amount = screen.getByLabelText('Cantidad a agregar');
+    expect(amount).toHaveValue(5);
+    fireEvent.change(amount, { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: '5 ml de referencia' }));
+    expect(amount).toHaveValue(5);
+    fireEvent.click(screen.getByRole('button', { name: /agregar a.*desayuno/i }));
+    expect(onAddFoodMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      foodId: 'evo_food_0550', unidad: 'ml', cantidad: 5, cantidadBase: 100,
+      calorias: 41, proteina: 0, carbohidratos: 0, grasa: 4.6, caloriasBase: 826, grasaBase: 91.8,
     }));
   });
 });

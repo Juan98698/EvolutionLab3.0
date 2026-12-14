@@ -7690,12 +7690,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 826,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.8,
+    "fuente": "ICBF TCAC 2018 · D001 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0551",
@@ -7703,12 +7704,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 828,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92,
+    "fuente": "ICBF TCAC 2018 · D002 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0552",
@@ -7716,12 +7718,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 824,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.5,
+    "fuente": "ICBF TCAC 2018 · D003 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0553",
@@ -7729,12 +7732,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 878,
+    "unidad": "ml",
+    "caloriasBase": 823,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 99.4,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.4,
+    "fuente": "ICBF TCAC 2018 · D007 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0554",
@@ -7742,12 +7746,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 884,
+    "unidad": "ml",
+    "caloriasBase": 814,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 90.5,
+    "fuente": "USDA FoodData Central · 171412 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0555",
@@ -7755,12 +7760,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 879,
+    "unidad": "ml",
+    "caloriasBase": 817,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 99.5,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92.5,
+    "fuente": "Nutricia · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0556",
@@ -7768,12 +7774,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 827,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.9,
+    "fuente": "ICBF TCAC 2018 · D004 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0557",
@@ -7781,12 +7788,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 901,
+    "unidad": "ml",
+    "caloriasBase": 833,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 99.9,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92.3,
+    "fuente": "Nutricia · conversión por densidad de referencia",
+    "cantidadPorcion": 1
   },
   {
     "id": "evo_food_0558",
@@ -7794,12 +7802,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 834,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92.7,
+    "fuente": "ICBF TCAC 2018 · D005 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0559",
@@ -7807,12 +7816,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 832,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92.4,
+    "fuente": "ICBF TCAC 2018 · D006 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0560",
@@ -7820,12 +7830,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 823,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.4,
+    "fuente": "ICBF TCAC 2018 · D007 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0561",
@@ -7833,25 +7844,27 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 879,
+    "unidad": "ml",
+    "caloriasBase": 810,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 99.5,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.6,
+    "fuente": "Nutricia · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0562",
-    "nombre": "Aceite de oliva (1 cucharada de 10 cc)",
+    "nombre": "Aceite de oliva (medida de 10 ml)",
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
-    "cantidadBase": 1,
-    "unidad": "cucharada",
-    "caloriasBase": 81,
+    "cantidadBase": 100,
+    "unidad": "ml",
+    "caloriasBase": 824,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 9,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.5,
+    "fuente": "ICBF TCAC 2018 · D008 · conversión por densidad de referencia",
+    "cantidadPorcion": 10
   },
   {
     "id": "evo_food_0563",
@@ -7859,12 +7872,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 824,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.5,
+    "fuente": "ICBF TCAC 2018 · D008 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0564",
@@ -7872,12 +7886,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 884,
+    "unidad": "ml",
+    "caloriasBase": 804,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 89.3,
+    "fuente": "ICBF TCAC 2018 · D009 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0565",
@@ -7885,12 +7900,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 804,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 89.3,
+    "fuente": "ICBF TCAC 2018 · D010 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0566",
@@ -7898,12 +7914,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 884,
+    "unidad": "ml",
+    "caloriasBase": 800,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 90.5,
+    "fuente": "Nutricia · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0567",
@@ -7911,12 +7928,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 827,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.9,
+    "fuente": "ICBF TCAC 2018 · D011 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0568",
@@ -7924,12 +7942,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 828,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92,
+    "fuente": "ICBF TCAC 2018 · D012 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0569",
@@ -7937,12 +7956,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 871,
+    "unidad": "ml",
+    "caloriasBase": 828,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 98.6,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92,
+    "fuente": "ICBF TCAC 2018 · D012 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0570",
@@ -7950,12 +7970,13 @@
     "grupo": "Grasas y Frutos Secos",
     "subgrupo": "Aceites",
     "cantidadBase": 100,
-    "unidad": "gr",
-    "caloriasBase": 900,
+    "unidad": "ml",
+    "caloriasBase": 828,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92,
+    "fuente": "ICBF TCAC 2018 · D013 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_0571",
@@ -12821,16 +12842,16 @@
   },
   {
     "id": "evo_food_0945",
-    "nombre": "Trufa",
+    "nombre": "Trufa negra, cruda",
     "grupo": "Verduras",
-    "subgrupo": "Hortalizas Bulbosas",
+    "subgrupo": "Verduras de Hoja y Setas",
     "cantidadBase": 100,
     "unidad": "gr",
-    "caloriasBase": 25,
-    "proteinaBase": 5.5,
-    "carbohidratosBase": 13,
+    "caloriasBase": 48,
+    "proteinaBase": 6,
+    "carbohidratosBase": 9.1,
     "grasaBase": 0.5,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "fuente": "CREA · código 006200"
   },
   {
     "id": "evo_food_0946",
@@ -19923,40 +19944,43 @@
     "id": "evo_food_1491",
     "nombre": "Aceite de oliva extra virgen",
     "grupo": "Grasas y Frutos Secos",
-    "subgrupo": "Base ICBF / USDA",
-    "cantidadBase": 10,
-    "unidad": "cucharada",
-    "caloriasBase": 88,
+    "subgrupo": "Aceites",
+    "cantidadBase": 100,
+    "unidad": "ml",
+    "caloriasBase": 824,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 10,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.5,
+    "fuente": "ICBF TCAC 2018 · referencia genérica de oliva D008 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_1492",
     "nombre": "Aceite de aguacate",
     "grupo": "Grasas y Frutos Secos",
-    "subgrupo": "Base ICBF / USDA",
-    "cantidadBase": 10,
-    "unidad": "cucharada",
-    "caloriasBase": 88,
+    "subgrupo": "Aceites",
+    "cantidadBase": 100,
+    "unidad": "ml",
+    "caloriasBase": 806,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 10,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.2,
+    "fuente": "USDA SR28 · 04581 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_1493",
     "nombre": "Aceite de coco virgen",
     "grupo": "Grasas y Frutos Secos",
-    "subgrupo": "Base ICBF / USDA",
-    "cantidadBase": 10,
-    "unidad": "cucharada",
-    "caloriasBase": 86,
+    "subgrupo": "Aceites",
+    "cantidadBase": 100,
+    "unidad": "ml",
+    "caloriasBase": 814,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 9.8,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 90.5,
+    "fuente": "USDA FoodData Central · referencia genérica de coco 171412 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_1494",
@@ -21977,27 +22001,29 @@
     "id": "evo_food_1649",
     "nombre": "Aceite de lino primera prensada",
     "grupo": "Grasas y Frutos Secos",
-    "subgrupo": "Base ICBF / USDA",
+    "subgrupo": "Aceites",
     "cantidadBase": 100,
     "unidad": "ml",
-    "caloriasBase": 884,
-    "proteinaBase": 0,
+    "caloriasBase": 819,
+    "proteinaBase": 0.1,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 92.7,
+    "fuente": "USDA FoodData Central · 167702 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_1650",
     "nombre": "Aceite de sésamo tostado",
     "grupo": "Grasas y Frutos Secos",
-    "subgrupo": "Base ICBF / USDA",
+    "subgrupo": "Aceites",
     "cantidadBase": 100,
     "unidad": "ml",
-    "caloriasBase": 884,
+    "caloriasBase": 812,
     "proteinaBase": 0,
     "carbohidratosBase": 0,
-    "grasaBase": 100,
-    "fuente": "Tabla de Composición de Alimentos (ICBF / USDA)"
+    "grasaBase": 91.8,
+    "fuente": "USDA FoodData Central · referencia genérica de sésamo 171016 · conversión por densidad de referencia",
+    "cantidadPorcion": 5
   },
   {
     "id": "evo_food_1651",

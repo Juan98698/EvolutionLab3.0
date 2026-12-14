@@ -796,6 +796,24 @@ describe('Nutrition Engine — Cálculos, Integridad y Flujo de Principio a Fin'
   });
 
   describe('8. Resiliencia de Modificación de Cantidad y Auto-curación de Alimentos (Aguacate Hass fix)', () => {
+    it.each([
+      ['evo_food_0550', 'Aceite de ajonjolí o sésamo', 'gr', 10, 90, 10],
+      ['evo_food_0562', 'Aceite de oliva (1 cucharada de 10 cc)', 'cucharada', 1, 81, 9],
+      ['evo_food_1650', 'Aceite de sésamo tostado', 'ml', 10, 88, 10],
+    ] as const)('respeta las cantidades y valores guardados de %s al recuperar su base',
+      (foodId, nombre, unidad, cantidad, calorias, grasa) => {
+        const plan = createPlanFromValuation('client-1', null);
+        plan.datos_plan.days.lunes.meals[0].foods.push({
+          id: 'historical-oil', foodId, nombre, unidad, grupo: 'Grasas y Frutos Secos',
+          cantidad, cantidadBase: cantidad, calorias, grasa, proteina: 0, carbohidratos: 0,
+        });
+        const restored = healPlanFoodItems(plan).datos_plan.days.lunes.meals[0].foods[0];
+        expect(restored).toMatchObject({ unidad, cantidad, calorias, grasa });
+        expect(recalculateFoodItemMacros(restored, cantidad * 2)).toMatchObject({
+          unidad, calorias: calorias * 2, grasa: grasa * 2,
+        });
+      });
+
     it('preserva una porción histórica por unidad cuando la base actual del catálogo está en gramos', () => {
       const legacyArepa: MealFoodItem = {
         id: 'legacy-arepa', foodId: 'evo_food_1383', nombre: 'Arepa de maiz mediana',

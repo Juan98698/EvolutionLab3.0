@@ -50,6 +50,50 @@ Las fichas anteriores de Bimbo y Doria carecían de código de barras. Quedaron 
 - Hígado de cerdo cocido o asado y maní salado. Falta una referencia que coincida con la preparación de la ficha.
 - Salsa de tomate frito Receta y PASE quedaron por verificar. Tampoco se puede agregar la ficha que indica cinco cucharas de creatina sin equivalencia en gramos. Las fichas de agua, sal y creatina pura por gramos conservan sus ceros.
 
+## Aceites por volumen
+
+La TCAC publica **900 kcal, 0 g de proteína, 0 g de carbohidratos y 100 g de grasa por 100 g** en sus filas D001 a D013. Para registrar en volumen, se multiplicó cada valor por 100 g por la densidad en g/ml. Se usaron densidades de referencia en estado líquido. Para densidades relativas se tomó el punto medio del intervalo y se aplicó la densidad del agua a la temperatura de referencia. Son estimaciones para alimentos genéricos y pueden variar con la formulación y la temperatura. [ICBF, TCAC 2018, filas D001 a D013](https://www.icbf.gov.co/system/files/tcac_web.pdf#page=63) · [NIST, densidad del agua](https://www.nist.gov/system/files/documents/2017/05/09/NISTIR_7383_2013-04-24_2015-01-14.pdf#page=14)
+
+Las 21 fichas de «Aceites» y cinco aceites antes clasificados fuera de la categoría usan una base de 100 ml. El selector abre con 5 ml editables para los aceites culinarios, 10 ml para la ficha de oliva que ya identificaba esa medida y 1 ml para la ficha de aceite de hígado de bacalao como unidad de registro. Los carbohidratos son 0 g. La proteína es 0 g, salvo 0,1 g por 100 ml en el aceite de lino prensado según su referencia USDA.
+
+| Aceite | Densidad de referencia (g/ml) | kcal por 100 ml | Grasa por 100 ml (g) | Composición por peso |
+| --- | ---: | ---: | ---: | --- |
+| Ajonjolí o sésamo | 0,918 | 826 | 91,8 | TCAC D001 |
+| Algodón | 0,920 | 828 | 92,0 | TCAC D002 |
+| Canola o colza | 0,915 | 824 | 91,5 | TCAC D003 |
+| Cacahuate y maní | 0,914 | 823 | 91,4 | TCAC D007 |
+| Coco y coco virgen | 0,913 | 814 | 90,5 | USDA 171412, referencia genérica |
+| Germen de trigo | 0,930 | 817 | 92,5 | Nutricia |
+| Girasol | 0,919 | 827 | 91,9 | TCAC D004 |
+| Hígado de bacalao | 0,924 | 833 | 92,3 | Nutricia |
+| Linaza o lino | 0,927 | 834 | 92,7 | TCAC D005 |
+| Maíz | 0,924 | 832 | 92,4 | TCAC D006 |
+| Nueces | 0,921 | 810 | 91,6 | Nutricia |
+| Oliva, incluida la medida de 10 ml y extra virgen | 0,915 | 824 | 91,5 | TCAC D008, referencia genérica |
+| Palma y palma africana | 0,893 | 804 | 89,3 | TCAC D009/D010 |
+| Semilla de palma | 0,905 | 800 | 90,5 | Nutricia |
+| Sacha inchi | 0,919 | 827 | 91,9 | TCAC D011 |
+| Soya o soja | 0,920 | 828 | 92,0 | TCAC D012 |
+| Mezcla vegetal | 0,920 | 828 | 92,0 | TCAC D013, densidad genérica de aceite vegetal |
+| Aguacate | 0,912 | 806 | 91,2 | USDA SR28 04581 |
+| Lino de primera prensada | 0,927 | 819 | 92,7 | USDA 167702 |
+| Sésamo tostado | 0,918 | 812 | 91,8 | USDA 171016, referencia genérica |
+
+Para coco y semilla de palma se usó la densidad a 40 °C y para palma a 50 °C, las temperaturas de referencia del Codex para estos aceites líquidos. Para maíz, oliva y la mezcla se usaron las referencias de FAO/INFOODS. El aceite de aguacate, lino y nueces se contrastó con las tablas del comité del Codex. [Codex, densidades de aceites vegetales](https://www.fao.org/4/y2774e/y2774e04.htm) · [FAO/INFOODS, aceites](https://www.fao.org/4/ap815e/ap815e.pdf#page=14) · [Codex, aguacate, lino y nuez](https://www.fao.org/fao-who-codexalimentarius/sh-proxy/en/?lnk=1&url=https%253A%252F%252Fworkspace.fao.org%252Fsites%252Fcodex%252FMeetings%252FCX-709-25%252FWD%252Ffo25_11e.pdf#page=8) · [Health Canada, densidades de bacalao y germen de trigo](https://webprod.hc-sc.gc.ca/nhpid-bdipsn/dbImages/Fixed_oil_Products_EN.pdf#page=46) · [Sacha inchi colombiano, densidad a 25 °C](https://agris.fao.org/search/es/records/685161a2aab9439e79fc83ff)
+
+[Nutricia, tabla de grasas y aceites](https://www.acalvo.es/arxius/alimentacio/Composicion_de_los_alimentos-Nutricia.pdf#page=12) · [USDA, coco](https://fdc.nal.usda.gov/food-details/171412/nutrients) · [USDA, aguacate](https://www.ars.usda.gov/ARSUserFiles/80400535/Data/SR/SR28/reports/sr28fg04.pdf#page=179) · [USDA, lino prensado](https://fdc.nal.usda.gov/food-details/167702/nutrients) · [USDA, sésamo](https://fdc.nal.usda.gov/food-details/171016/nutrients)
+
+### Revisión de coherencia del catálogo incluido en la app
+
+Se revisaron 1.740 fichas del catálogo maestro y 238 fichas por código de barras incluidas en la app. Las 1.978 tenían cantidad base, unidad y cuatro cifras nutricionales numéricas. Ninguna ficha por gramos excedía su masa de referencia en más de un 5 % al sumar los tres macros. El contraste de energía con 4-4-9 se usó para localizar diferencias de más de 18 kcal y 40 % del mayor valor, excluyendo vinos y destilados. Es una revisión de coherencia. La verificación documental se hizo para los hallazgos de esta revisión, y no incluye todas las etiquetas ni las bibliotecas personales.
+
+- El atún escurrido en aceite de soya quedó por verificar. La tabla original presenta 290 kcal, 23,8 g de proteína y 8,2 g de grasa por 100 g. Las cifras difieren en 121 kcal de la energía estimada por esos macros. La ficha invita a elegir atún enlatado en aceite o consultar el envase. [Tabla original de atún](https://www.acalvo.es/arxius/alimentacio/Composicion_de_los_alimentos-Nutricia.pdf#page=10)
+- La trufa quedó identificada como **trufa negra, cruda**. Se usaron 48 kcal, 6 g de proteína, 0,5 g de grasa y 9,1 g de carbohidratos totales por 100 g. Los carbohidratos totales reúnen 0,7 g disponibles y 8,4 g de fibra. [CREA, trufa negra](https://alimentinutrizione.it/tabelle-nutrizionali/006200)
+- El guarapo de caña se mantuvo en 33 kcal por 100 g según la TCAC H009. El alcohol aporta energía adicional. [ICBF, bebidas](https://www.icbf.gov.co/system/files/tcac_web.pdf)
+- Los ceros declarados del té Natri mangostino y los endulzantes Natri con sucralosa y stevia se confirmaron en sus etiquetas. Los dos endulzantes declaran carbohidratos que incluyen polialcoholes. [Té](https://d1tiendas.vtexassets.com/arquivos/ids/203097) · [Sucralosa](https://d1tiendas.vtexassets.com/arquivos/ids/203709) · [Stevia](https://d1tiendas.vtexassets.com/arquivos/ids/203705)
+- El aceite de coco virgen Natri de 210 ml conserva las cifras de su etiqueta. Declara **90 kcal, 10 g de grasa y 0 g de proteína y carbohidratos por 10 ml**. [Etiqueta del envase](https://images.openfoodfacts.org/images/products/770/030/492/7098/nutrition_fr.5.full.jpg)
+- Una consulta de solo lectura en producción encontró cero fichas en el catálogo compartido y una corrección del administrador con la base y los cuatro valores nutricionales completos.
+
 ## Prioridad según el uso en dietas activas
 
 La consulta del 13 de diciembre de 2026 encontró dos dietas activas con siete fichas del catálogo base. La **arepa de maíz mediana** aparecía en ambas y fue la primera ficha revisada entre las pendientes.

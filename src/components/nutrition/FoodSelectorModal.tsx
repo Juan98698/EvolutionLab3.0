@@ -144,8 +144,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     setSelectedFood(selected);
     setReportNotice('');
     setPortionMeasure(supportsUnits ? 'u' : 'gr');
-    setPortionAmount(supportsUnits ? 1 : ((selected.cucharasPorcion || selected.correccionCatalogoVersion) && selected.cantidadPorcion)
-      || selected.cantidadBase || 100);
+    const useSuggestedPortion = selected.cucharasPorcion || selected.correccionCatalogoVersion
+      || (selected.subgrupo === 'Aceites' && selected.unidad === 'ml');
+    setPortionAmount(supportsUnits ? 1 : (useSuggestedPortion && selected.cantidadPorcion) || selected.cantidadBase || 100);
   }, [correctFood]);
 
   useEffect(() => {
@@ -834,9 +835,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                                 {f.caloriasBase} kcal
                               </span>
                               <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '2px' }}>
-                                <span style={{ color: '#3b82f6' }}>P: {f.proteinaBase}g</span> •{' '}
-                                <span style={{ color: '#10b981' }}>C: {f.carbohidratosBase}g</span> •{' '}
-                                <span style={{ color: '#f59e0b' }}>G: {f.grasaBase}g</span>
+                                <span style={{ color: '#3b82f6', whiteSpace: 'nowrap' }}>P: {f.proteinaBase} g</span> •{' '}
+                                <span style={{ color: '#10b981', whiteSpace: 'nowrap' }}>C: {f.carbohidratosBase} g</span> •{' '}
+                                <span style={{ color: '#f59e0b', whiteSpace: 'nowrap' }}>G: {f.grasaBase} g</span>
                               </div>
                             </div>
                           </div>}
@@ -1321,7 +1322,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
               {!gramsPerUnit && suggestedPortion && (scoopLabel || suggestedPortion !== selectedFood.cantidadBase) && (
                 <button type="button" className="food-selector-portion-preset" aria-pressed={portionAmount === suggestedPortion}
                   onClick={() => setPortionAmount(suggestedPortion)}>
-                  {scoopLabel ?? `Porción del envase (${suggestedPortion} ${selectedFood.unidad === 'gr' ? 'g' : selectedFood.unidad})`}
+                  {scoopLabel ?? (selectedFood.subgrupo === 'Aceites' && selectedFood.unidad === 'ml'
+                    ? `${suggestedPortion} ml de referencia`
+                    : `Porción del envase (${suggestedPortion} ${selectedFood.unidad === 'gr' ? 'g' : selectedFood.unidad})`)}
                 </button>
               )}
             </div>
