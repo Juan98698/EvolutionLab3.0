@@ -835,9 +835,9 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                                 {f.caloriasBase} kcal
                               </span>
                               <div style={{ fontSize: '12px', color: '#a4b0a8', marginTop: '2px' }}>
-                                <span style={{ color: '#3b82f6', whiteSpace: 'nowrap' }}>P: {f.proteinaBase} g</span> •{' '}
-                                <span style={{ color: '#10b981', whiteSpace: 'nowrap' }}>C: {f.carbohidratosBase} g</span> •{' '}
-                                <span style={{ color: '#f59e0b', whiteSpace: 'nowrap' }}>G: {f.grasaBase} g</span>
+                                <span style={{ color: '#3b82f6', whiteSpace: 'nowrap' }}>P: {f.proteinaBase}g</span> •{' '}
+                                <span style={{ color: '#10b981', whiteSpace: 'nowrap' }}>C: {f.carbohidratosBase}g</span> •{' '}
+                                <span style={{ color: '#f59e0b', whiteSpace: 'nowrap' }}>G: {f.grasaBase}g</span>
                               </div>
                             </div>
                           </div>}
