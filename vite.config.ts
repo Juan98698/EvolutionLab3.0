@@ -9,7 +9,8 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
 import foodSearch from './api/food-search';
-import type { Manifest, Plugin } from 'vite';
+import foodLabel from './api/food-label.ts';
+import { loadEnv, type Manifest, type Plugin } from 'vite';
 import type { ManifestTransform } from 'workbox-build';
 import type { VercelResponse } from './api/_lib/types';
 import { FOOD_OCR_LANGUAGE_DIRECTORY } from './src/lib/foodOcrAssets';
@@ -31,11 +32,14 @@ function foodOcrModelPlugin(): Plugin {
   };
 }
 
-function foodSearchDevPlugin(): Plugin {
+function foodApiDevPlugin(): Plugin {
   return {
-    name: 'food-search-dev-plugin',
+    name: 'food-api-dev-plugin',
     configureServer(server) {
-      server.middlewares.use('/api/food-search', async (req, res) => {
+      const env = loadEnv(server.config.mode, server.config.envDir, ['GEMINI_', 'VITE_SUPABASE_']);
+      for (const [key, value] of Object.entries(env)) process.env[key] ??= value;
+      const handlers = { '/api/food-search': foodSearch, '/api/food-label': foodLabel };
+      for (const [path, handler] of Object.entries(handlers)) server.middlewares.use(path, async (req, res) => {
         const parameters = new URL(req.url ?? '/', 'http://localhost').searchParams;
         const query = Object.fromEntries([...new Set(parameters.keys())].map(key => {
           const values = parameters.getAll(key);
@@ -51,7 +55,27 @@ function foodSearchDevPlugin(): Plugin {
             return response;
           },
         };
-        await foodSearch({ method: req.method, headers: req.headers, query, body: undefined }, response);
+        let body: unknown;
+        if (path === '/api/food-label' && req.method === 'POST') {
+          const chunks: Buffer[] = [];
+          let size = 0;
+          try {
+            for await (const chunk of req) {
+              const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              size += bytes.length;
+              if (size > 3_600_000) {
+                response.status(413).json({ error: 'La foto supera el límite de tamaño.' });
+                return;
+              }
+              chunks.push(bytes);
+            }
+            body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          } catch {
+            response.status(400).json({ error: 'La solicitud no contiene un JSON válido.' });
+            return;
+          }
+        }
+        await handler({ method: req.method, headers: req.headers, query, body }, response);
       });
     },
   };
@@ -132,7 +156,7 @@ export default defineConfig({
         return [{ tag: 'meta', attrs: { name: 'evolution-deployment', content: deployment }, injectTo: 'head' }];
       },
     },
-    foodSearchDevPlugin(),
+    foodApiDevPlugin(),
     foodOcrModelPlugin(),
     precache.plugin,
     // Solo se activa con `ANALYZE=true npm run build` -- no corre en builds normales
@@ -195,7 +219,7 @@ export default defineConfig({
 
         runtimeCaching: [
           {
-            urlPattern: /\/assets\/(?:foodBarcodeCamera[^/]*\.js|foodLabelOcr[^/]*\.js|tesseract-core[^/]*\.js|worker\.min[^/]*\.js|ocr\/[^/]+\/spa\.traineddata\.gz)$/i,
+            urlPattern: /\/assets\/(?:foodBarcodeCamera[^/]*\.js|foodLabel(?:Ocr|Lighting|Canvas|GridGeometry|CellImage)[^/]*\.js|tesseract-core[^/]*\.js|worker\.min[^/]*\.js|ocr\/[^/]+\/spa\.traineddata\.gz)$/i,
             handler: 'CacheFirst',
             options: { cacheName: 'food-label-reader-cache', expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 30 } },
           },
