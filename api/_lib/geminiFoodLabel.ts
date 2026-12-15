@@ -1,5 +1,13 @@
 import type { NutritionLabelColumn, NutritionLabelReading } from '../../src/lib/nutritionLabel';
 
+export const DEFAULT_FOOD_LABEL_MODEL = 'gemini-4-hydrogen';
+const SECOND_FOOD_LABEL_MODEL = 'gemini-3.5-flash-lite';
+type FreeFoodLabelModel = typeof DEFAULT_FOOD_LABEL_MODEL | typeof SECOND_FOOD_LABEL_MODEL;
+
+export function isFreeFoodLabelModel(model: string): model is FreeFoodLabelModel {
+  return model === DEFAULT_FOOD_LABEL_MODEL || model === SECOND_FOOD_LABEL_MODEL;
+}
+
 const nutrients = ['calorias', 'proteina', 'carbohidratos', 'grasa'] as const;
 type Nutrient = (typeof nutrients)[number];
 type Reference = { cantidad_base: string; unidad: 'gr' | 'ml' };
@@ -144,14 +152,14 @@ async function askGemini(key: string, model: string, image: string, secondPass: 
   catch { return null; }
 }
 
-export async function readGeminiFoodLabel(key: string, model: string, image: string, secondView: string) {
+export async function readGeminiFoodLabel(key: string, model: FreeFoodLabelModel, image: string, secondView: string) {
   const first = await askGemini(key, model, image, false);
   if (first?.useLocal) return undefined;
   const firstReading = completeReading(first);
   if (hasCrossCheck(firstReading)) return firstReading;
 
-  const secondModel = model === 'gemini-4-hydrogen' ? 'gemini-4-neon' : 'gemini-4-hydrogen';
-  const second = await askGemini(key, secondModel, secondView, true).catch(() => null);
+  const secondModel = model === DEFAULT_FOOD_LABEL_MODEL ? SECOND_FOOD_LABEL_MODEL : DEFAULT_FOOD_LABEL_MODEL;
+  const second = await askGemini(key, secondModel, secondView, true);
   if (second?.useLocal) return undefined;
   const secondReading = completeReading(second);
   if (!second || !secondReading || !agrees(first, second)) return null;
