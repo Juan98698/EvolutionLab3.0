@@ -503,7 +503,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
         ? 'Cargamos los datos disponibles del catálogo. Compara las cifras con el envase.'
         : 'El catálogo identificó el producto. Fotografía la tabla para completar la porción y los nutrientes.'}</p>}
       <p>Encuadra la tabla completa, incluidos los encabezados y el tamaño de la porción. Usa buena luz y evita reflejos.</p>
-      {aiLabelEnabled && <p>Con conexión, la foto se envía a Google Gemini para leer la tabla.</p>}
+      {aiLabelEnabled && <p>Con conexión, Google Gemini procesa la foto. Incluye solo la etiqueta y evita mostrar datos personales.</p>}
       {step.lookupFailed && <p role="status">Una fuente del catálogo no respondió. Puedes continuar con la etiqueta del empaque.</p>}
       <div className="shared-food-actions">
         <button type="button" className="btn btn-primary" disabled={saving || checking} onClick={() => { closeCamera(); photoInput.current?.click(); }}>{photo ? 'Tomar otra foto' : 'Tomar foto'}</button>
