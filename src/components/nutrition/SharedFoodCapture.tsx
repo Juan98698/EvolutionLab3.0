@@ -29,6 +29,7 @@ type IncompleteStep = { name: 'incomplete'; identity: BarcodeFoodLookup; lookupF
 type ResultStep = ProductStep | IncompleteStep;
 type Step = { name: 'barcode' } | { name: 'label'; lookupFailed?: boolean; previousProduct?: ResultStep } | ResultStep;
 type VerifiedDraftField = 'cantidad_base' | 'cantidadPorcion' | (typeof LABEL_NUTRIENTS)[number][0];
+const aiLabelEnabled = import.meta.env.VITE_NUTRITION_LABEL_AI === 'true';
 
 function labelDraft(food?: FoodItem, identity?: BarcodeFoodLookup | null): LabelDraft {
   if (food && (food.unidad === 'ml' || food.unidad === 'gr')) {
@@ -56,6 +57,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const [photoUrl, setPhotoUrl] = useState('');
   const [reading, setReading] = useState(false);
   const [reviewed, setReviewed] = useState(false);
+  const [acceptedAiReading, setAcceptedAiReading] = useState<NutritionLabelReading | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [photoStatus, setPhotoStatus] = useState('');
@@ -129,6 +131,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     closeCamera();
     photoRef.current?.abort();
     setPhoto(null);
+    setAcceptedAiReading(null);
     setReading(false);
     setError('');
     setStep(step.previousProduct);
@@ -269,20 +272,44 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     photoRef.current = controller;
     setPhoto(file);
     setReviewed(false);
+    setAcceptedAiReading(null);
     setError('');
     setColumns([]);
     setSelectedColumn(null);
     setReading(true);
-    setPhotoStatus('Leyendo la tabla en este dispositivo…');
     let partial: NutritionLabelReading | undefined;
-    const timeout = window.setTimeout(() => {
-      if (controller.signal.aborted) return;
-      controller.abort();
-      setReading(false);
-      if (partial) presentReading(partial);
-      else setPhotoStatus('La lectura tardó demasiado. Puedes copiar los valores de la foto.');
-    }, 45_000);
+    let timeout: number | undefined;
     try {
+      if (aiLabelEnabled && navigator.onLine) {
+        setPhotoStatus('Leyendo la tabla con Gemini…');
+        const ai = await import('../../lib/foodLabelAi')
+          .then(({ readFoodLabelWithAi }) => readFoodLabelWithAi(file, controller.signal))
+          .catch(() => undefined);
+        if (controller.signal.aborted) return;
+        if (ai) {
+          if (!ai.reading) {
+            applyValues({});
+            setPhotoStatus('No pude confirmar las cifras o el tamaño de porción. Encuadra la tabla completa y toma otra foto, o escribe los datos impresos.');
+            return;
+          }
+          if (ai.reading.multipleColumns && ai.reading.columns) {
+            setColumns(ai.reading.columns);
+            setSelectedColumn(0);
+          }
+          applyValues(ai.reading.values, ai.reading.serving?.cantidad_base);
+          setAcceptedAiReading(ai.autoAccept ? ai.reading : null);
+          setPhotoStatus(ai.autoAccept ? 'Tabla leída y validada automáticamente.' : 'Revisa las cifras y la porción antes de guardar.');
+          return;
+        }
+      }
+      setPhotoStatus('Leyendo la tabla en este dispositivo…');
+      timeout = window.setTimeout(() => {
+        if (controller.signal.aborted) return;
+        controller.abort();
+        setReading(false);
+        if (partial) presentReading(partial);
+        else setPhotoStatus('La lectura tardó demasiado. Puedes copiar los valores de la foto.');
+      }, 45_000);
       const { recognizeFoodLabel } = await import('../../lib/foodLabelOcr');
       if (controller.signal.aborted) return;
       const result = await recognizeFoodLabel(file, controller.signal, result => { partial = result; });
@@ -341,7 +368,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       const fields = [missing.slice(0, -1).join(', '), missing.at(-1)].filter(Boolean).join(' y ');
       setPhotoStatus(`Revisa ${fields} en esta columna. Esos campos necesitan una cifra legible en la etiqueta.`);
     } else {
-      setPhotoStatus('Compara las cifras y la cantidad de referencia con la columna elegida antes de guardar.');
+      setPhotoStatus(acceptedAiReading ? 'Tabla leída y validada automáticamente.' : 'Compara las cifras y la cantidad de referencia con la columna elegida antes de guardar.');
     }
   }
 
@@ -377,7 +404,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     setError('');
     try {
       const food = toSharedFood(validateSharedLabel(code, draft));
-      await onSave({ ...food, fuente: 'Etiqueta revisada' }, true);
+      await onSave({ ...food, fuente: automaticallyAccepted ? 'Etiqueta validada automáticamente' : 'Etiqueta revisada' }, true);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'No se pudo guardar el alimento.');
     }
@@ -436,7 +463,12 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     changeDraft('cantidad_base', String(amount));
   }
   const missing = missingLabelFields(draft);
-  const canSave = reviewed && !reading && !checking && missing.length === 0 && Boolean(normalizeFoodBarcode(code)) && draft.nombre.trim().length >= 2;
+  const acceptedValues = selectedColumn === null ? acceptedAiReading?.values : acceptedAiReading?.columns?.[selectedColumn]?.values;
+  const automaticallyAccepted = Boolean(acceptedValues && draft.cucharasPorcion === undefined && draft.unidad === acceptedValues.unidad &&
+    draft.cantidadPorcion === acceptedAiReading?.serving?.cantidad_base && draft.cantidad_base === acceptedValues.cantidad_base &&
+    LABEL_NUTRIENTS.every(([key]) => draft[key] === acceptedValues[key]));
+  const canSave = (reviewed || automaticallyAccepted) && !reading && !checking && missing.length === 0 &&
+    Boolean(normalizeFoodBarcode(code)) && draft.nombre.trim().length >= 2;
   const cameraButton = cameraOpen ? <button type="button" className="btn btn-ghost" onClick={closeCamera}>Cerrar cámara</button>
     : <button type="button" className="btn btn-ghost" disabled={checking || saving} onClick={() => void openCamera()}>
       {step.name === 'label' ? 'Escanear código de barras' : 'Activar cámara'}
@@ -471,6 +503,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
         ? 'Cargamos los datos disponibles del catálogo. Compara las cifras con el envase.'
         : 'El catálogo identificó el producto. Fotografía la tabla para completar la porción y los nutrientes.'}</p>}
       <p>Encuadra la tabla completa, incluidos los encabezados y el tamaño de la porción. Usa buena luz y evita reflejos.</p>
+      {aiLabelEnabled && <p>Con conexión, la foto se envía a Google Gemini para leer la tabla.</p>}
       {step.lookupFailed && <p role="status">Una fuente del catálogo no respondió. Puedes continuar con la etiqueta del empaque.</p>}
       <div className="shared-food-actions">
         <button type="button" className="btn btn-primary" disabled={saving || checking} onClick={() => { closeCamera(); photoInput.current?.click(); }}>{photo ? 'Tomar otra foto' : 'Tomar foto'}</button>
@@ -531,8 +564,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
             <p>{formatFoodScoopPortion(reviewedGrams, draft.cucharasPorcion)}</p>
           )}
           {missing.length > 0 && <p role="status">Por completar: {missing.join(', ')}.</p>}
-          <label className="shared-food-confirm"><input type="checkbox" required checked={reviewed} disabled={columns.length > 0 && selectedColumn === null}
-            onChange={event => setReviewed(event.target.checked)} />Revisé los valores y la porción de la etiqueta.</label>
+          {!automaticallyAccepted && <label className="shared-food-confirm"><input type="checkbox" required checked={reviewed} disabled={columns.length > 0 && selectedColumn === null}
+            onChange={event => setReviewed(event.target.checked)} />Revisé los valores y la porción de la etiqueta.</label>}
         </fieldset>
         <div className="shared-food-actions shared-food-result-actions">
           {sharedCatalog && <button type="submit" className="btn btn-primary" disabled={!photo || !canSave || saving || savingToLibrary}>
