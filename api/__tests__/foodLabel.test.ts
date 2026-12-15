@@ -54,7 +54,7 @@ it('transcribe las columnas por separado, conserva ceros y contrasta el redondeo
     columns: [expect.objectContaining({ label: 'Por 100 g' }), expect.objectContaining({ label: 'Por porción (30 g)' })],
   } });
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: 'gemini-4-neon', store: false });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: 'gemini-4-hydrogen', store: false });
 });
 
 it('confirma una sola columna con otro modelo y la imagen con contraste ajustado', async () => {
@@ -64,7 +64,7 @@ it('confirma una sola columna con otro modelo y la imagen con contraste ajustado
   const response = await post();
 
   expect(response.json).toHaveBeenCalledWith({ autoAccept: false, reading: expect.objectContaining({ multipleColumns: false }) });
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ model: 'gemini-4-hydrogen',
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ model: 'gemini-3.5-flash-lite',
     input: [expect.any(Object), { type: 'image', data: adjusted, mime_type: 'image/jpeg' }] });
 });
 
@@ -90,6 +90,23 @@ it('rechaza sesiones e imágenes inválidas antes de enviar una foto, y distingu
   expect((await post(true, { image: 'no es un JPEG', secondView: adjusted })).status).toHaveBeenCalledWith(400);
   expect(fetch).not.toHaveBeenCalled();
   expect((await post()).status).toHaveBeenCalledWith(503);
+});
+
+it('rechaza modelos fuera del nivel gratuito antes de llamar al proveedor', async () => {
+  vi.stubEnv('GEMINI_NUTRITION_MODEL', 'gemini-4-neon');
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+
+  expect((await post()).status).toHaveBeenCalledWith(503);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('devuelve indisponibilidad cuando se agota la cuota durante la segunda lectura', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(answer(perServing)).mockResolvedValueOnce(new Response(null, { status: 429 }));
+  vi.stubGlobal('fetch', fetch);
+
+  expect((await post()).status).toHaveBeenCalledWith(503);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it('deriva al lector local una etiqueta de producto preparado o de cuchara medidora', async () => {
