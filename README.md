@@ -40,6 +40,7 @@ npm run dev
 | `VITE_SUPABASE_ANON_KEY` | Clave anónima de Supabase |
 | `VITE_VAPID_PUBLIC_KEY` | Clave pública para notificaciones push |
 | `VITE_SENTRY_DSN` | Opcional: reporte de errores en Sentry (sin ella solo se registra en consola) |
+| `VITE_NUTRITION_LABEL_AI` | Usa Gemini al tomar una foto de la tabla nutricional si vale `true` |
 
 **Servidor** (`api/`, configurarlas en Vercel; nunca en el frontend):
 
@@ -53,6 +54,11 @@ npm run dev
 | `APP_PRODUCTION_ORIGIN` | Dominio de producción (p. ej. `https://evolutionlab.fit`). Es a donde MercadoPago devuelve al usuario |
 | `EXTRA_ALLOWED_ORIGINS` | Opcional: otros dominios permitidos, separados por coma |
 | `VAPID_PRIVATE_KEY` | Clave privada para enviar notificaciones push |
+| `GEMINI_API_KEY` | Clave de la API de Gemini para el lector de tablas nutricionales |
+| `GEMINI_NUTRITION_MODEL` | Modelo del nivel gratuito. Por defecto, `gemini-4-hydrogen`. Alternativa, `gemini-3.5-flash-lite` |
+| `GEMINI_NUTRITION_AUTO_ACCEPT` | Con `true`, una lectura validada permite guardar directamente |
+
+Para probar el lector de tablas, configura `VITE_NUTRITION_LABEL_AI=true` y la clave del servidor en `.env.local` o en un entorno de Vercel. Compara los resultados con lo impreso en las etiquetas de la auditoría y en fotos nuevas de celular. Registra cuántas fichas quedan completas y cuántas lecturas aceptadas tienen algún error. Luego habilita `GEMINI_NUTRITION_AUTO_ACCEPT` para el guardado directo. El lector local se usa si la API no está disponible.
 
 ## Estructura
 
