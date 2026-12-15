@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { setTimeout as wait } from 'node:timers/promises';
 import { readGeminiFoodLabel } from '../api/_lib/geminiFoodLabel.ts';
 
 if (process.env.VERCEL_ENV !== 'preview') throw new Error('Esta prueba usa exclusivamente la clave de Preview.');
@@ -19,15 +20,17 @@ const labels = [
 const publicFetch = globalThis.fetch.bind(globalThis);
 let providerCalls = 0;
 globalThis.fetch = async (url, options) => {
-  const response = await publicFetch(url, options);
-  if (new URL(url).hostname === 'generativelanguage.googleapis.com') {
-    const { model: usedModel } = JSON.parse(options.body);
+  if (new URL(url).hostname !== 'generativelanguage.googleapis.com') return publicFetch(url, options);
+  const { model: usedModel } = JSON.parse(options.body);
+  for (let attempt = 0; ; attempt++) {
+    if (providerCalls > 0) await wait(attempt === 0 ? 3000 : 8500);
+    const response = await publicFetch(url, { ...options, signal: AbortSignal.timeout(20_000) });
     providerCalls++;
     const problem = response.ok ? undefined : (await response.clone().json().catch(() => ({}))).error;
     const detail = typeof problem?.message === 'string' ? problem.message.replaceAll(key, '[oculto]').slice(0, 230) : undefined;
     console.log('GEMINI_QA_REQUEST', JSON.stringify({ model: usedModel, status: response.status, detail }));
+    if (response.status !== 503 || attempt === 1) return response;
   }
-  return response;
 };
 
 let correct = 0;
@@ -36,7 +39,7 @@ let unavailable = 0;
 let reviewed = 0;
 for (const [label, url, expected] of labels) {
   try {
-    const source = await publicFetch(url, { headers: { 'User-Agent': 'EvolutionLab/3.0 (soporte@evolutionlab.app)' }, signal: AbortSignal.timeout(12_000) });
+    const source = await publicFetch(url, { headers: { 'User-Agent': 'EvolutionLab/3.0 (soporte@evolutionlab.app)' }, signal: AbortSignal.timeout(18_000) });
     if (!source.ok) throw new Error(`Fuente pública: HTTP ${source.status}`);
     const image = sharp(Buffer.from(await source.arrayBuffer())).rotate().resize({ width: 2300, height: 2300, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' });
     const [first, second] = await Promise.all([
