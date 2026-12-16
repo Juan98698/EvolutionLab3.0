@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React, { Suspense } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { lazyWithRetry } from '../lazyWithRetry';
 import {
   ChunkLoadError,
@@ -85,6 +85,22 @@ describe('lazyWithRetry', () => {
     expect(reported).toBeInstanceOf(ChunkLoadError);
     expect(reported.name).toBe('ChunkLoadError');
     expect(reported.message).not.toContain("reading 'default'");
+  });
+
+  it('recarga al pulsar el botón de recuperación de un chunk fallido', async () => {
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+    const Lazy = lazyWithRetry(() => Promise.reject(new Error('Failed to fetch dynamically imported module')));
+
+    render(
+      <ErrorBoundary>
+        <Suspense fallback={<div>cargando</div>}>
+          <Lazy />
+        </Suspense>
+      </ErrorBoundary>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Recargar aplicación' }));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('varios chunks fallando a la vez disparan una sola recarga y ningún error', async () => {

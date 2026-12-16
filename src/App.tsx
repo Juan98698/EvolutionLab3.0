@@ -22,12 +22,17 @@ import { useOnline } from './hooks/useOnline';
 // usuarios descargaban chart.js aunque nunca abrieran el historial ni las métricas.
 // El acceso Estudio se carga bajo demanda al visitar una ruta de autenticación.
 const Login            = lazyWithRetry(() => import('./components/auth/Login'));
+let athleteDashboardRequest: Promise<typeof import('./components/dashboard/AthleteDashboard')> | undefined;
 const loadAthleteDashboard = () => {
   markStartup('athlete-module-request');
-  return import('./components/dashboard/AthleteDashboard').then(module => {
+  athleteDashboardRequest ??= import('./components/dashboard/AthleteDashboard').then(module => {
     markStartup('athlete-module');
     return module;
+  }).catch(error => {
+    athleteDashboardRequest = undefined;
+    throw error;
   });
+  return athleteDashboardRequest;
 };
 const AthleteDashboard = lazyWithRetry(loadAthleteDashboard);
 const Historial        = lazyWithRetry(() => import('./components/dashboard/Historial'));
@@ -159,14 +164,16 @@ export const App: React.FC = () => {
   const ownerId = user?.id;
 
   React.useEffect(() => {
-    const path = window.location.pathname;
+    const path = window.location.pathname.replace(/\/$/, '') || '/';
+    // El módulo es público. En la ruta explícita puede descargarse mientras se verifica la sesión.
+    if (path === '/dashboard') void loadAthleteDashboard().catch(() => {});
     if (!ownerId || !['/', '/dashboard', '/trainer'].includes(path)) return;
     try {
       const previous = JSON.parse(localStorage.getItem('pwa_user_profile') ?? 'null');
       if (previous?.id !== ownerId || previous.onboarding_completado === false) return;
       // The saved role is a preload hint. The existing route checks still control access.
       if (previous.rol === 'cliente' && path !== '/trainer') {
-        void loadAthleteDashboard().catch(() => {});
+        if (path === '/') void loadAthleteDashboard().catch(() => {});
         if (navigator.onLine) preloadAthletePlan(ownerId);
       } else if (previous.rol === 'entrenador' && path !== '/dashboard') {
         void loadTrainerDashboard().catch(() => {});

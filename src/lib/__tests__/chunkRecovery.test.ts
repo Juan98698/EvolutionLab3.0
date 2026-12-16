@@ -68,6 +68,14 @@ describe('chunkRecovery', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('evita recargar automáticamente si no hay conexión', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+
+    expect(reloadOnceForStaleChunk()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
+  });
+
   it('ChunkLoadError es identificable por nombre y conserva la causa original', () => {
     const cause = new Error('boom');
     const error = new ChunkLoadError(undefined, cause);

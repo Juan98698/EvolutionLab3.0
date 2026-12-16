@@ -49,6 +49,7 @@ let reloadInFlight = false;
  */
 export function reloadOnceForStaleChunk(now: number = Date.now()): boolean {
   if (reloadInFlight) return true;
+  if (!navigator.onLine) return false;
 
   try {
     const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY));
