@@ -226,8 +226,13 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     setError('');
     try {
       // Start the camera permission request alongside the decoder download.
+      const facingMode = { ideal: 'environment' };
       const preview = navigator.mediaDevices.getUserMedia({
-        audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false, video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+      }).catch((error: unknown) => {
+        if (signal.aborted || !(error instanceof Error) ||
+            !['UnknownError', 'OverconstrainedError'].includes(error.name)) throw error;
+        return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode } });
       }).then(async stream => {
         const stop = () => {
           stream.getTracks().forEach(track => track.stop());

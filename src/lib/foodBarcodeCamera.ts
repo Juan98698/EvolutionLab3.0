@@ -6,7 +6,14 @@ export async function scanFoodBarcode(video: HTMLVideoElement, signal: AbortSign
   const hints = new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.ITF]]]);
   const reader = new BrowserMultiFormatReader(hints);
   let controls: IScannerControls | undefined;
-  const stop = () => controls?.stop();
+  const stop = () => {
+    const scanner = controls;
+    controls = undefined;
+    if (scanner) {
+      // Algunos controles del navegador terminan de liberar la cámara de forma asíncrona.
+      void Promise.resolve().then(() => scanner.stop()).catch(() => {});
+    }
+  };
   if (signal.aborted) return;
   signal.addEventListener('abort', stop, { once: true });
   let found = false;

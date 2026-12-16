@@ -94,7 +94,21 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const fetchProfile = async (userId: string, _currentUser?: User | null): Promise<Profile | null> => {
     markStartup('profile-request');
-    let preloadRoster = false;
+    const path = window.location.pathname;
+    const canPreloadRoster = !confirmedInitialProfile.current && navigator.onLine &&
+      (path === '/' || path === '/trainer' || path === '/trainer/');
+    let rosterStarted = false;
+    let confirmedTrainer = false;
+    if (canPreloadRoster) {
+      try {
+        const cached: Profile | null = JSON.parse(localStorage.getItem('pwa_user_profile') ?? 'null');
+        if (cached?.id === userId && cached.rol === 'entrenador' && cached.onboarding_completado !== false) {
+          // La sesión ya pertenece a esta cuenta. RLS valida la consulta y la ruta todavía espera el perfil.
+          preloadTrainerRoster(userId);
+          rosterStarted = true;
+        }
+      } catch { /* El perfil confirmado puede iniciar la consulta después. */ }
+    }
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -107,10 +121,8 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (activeUserRef.current !== userId) return null;
       if (data) {
         const profileData = data as Profile;
-        const path = window.location.pathname;
-        preloadRoster = !confirmedInitialProfile.current && profileData.id === userId &&
-          profileData.rol === 'entrenador' && profileData.onboarding_completado !== false &&
-          navigator.onLine && (path === '/' || path === '/trainer' || path === '/trainer/');
+        confirmedTrainer = profileData.id === userId && profileData.rol === 'entrenador' &&
+          profileData.onboarding_completado !== false;
         confirmedInitialProfile.current = true;
         setProfile(profileData);
         localStorage.setItem('pwa_user_profile', JSON.stringify(data));
@@ -143,7 +155,10 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return null;
     } finally {
       markStartup('profile-settled');
-      if (preloadRoster) preloadTrainerRoster(userId);
+      if (activeUserRef.current === userId && canPreloadRoster) {
+        if (confirmedTrainer && !rosterStarted) preloadTrainerRoster(userId);
+        if (!confirmedTrainer && rosterStarted) clearTrainerRosterPreload();
+      }
     }
   };
 

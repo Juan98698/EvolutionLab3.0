@@ -1,5 +1,6 @@
 import React from 'react';
 import { captureException } from '../../lib/errorTracking';
+import { ChunkLoadError } from '../../lib/chunkRecovery';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -56,6 +57,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   reset = () => {
+    if (this.state.error instanceof ChunkLoadError) {
+      window.location.reload();
+      return;
+    }
     this.setState({ error: null });
   };
 
@@ -94,7 +99,7 @@ const DefaultFallback: React.FC<{ error: Error; onRetry: () => void; label?: str
       {label ? `Esta sección (${label}) tuvo un problema` : 'Algo salió mal en esta sección'}
     </div>
     <div style={{ fontSize: '12px', color: '#a4b0a8', marginBottom: '14px' }}>
-      El resto de la app sigue funcionando. Podés intentar de nuevo.
+      {error instanceof ChunkLoadError ? error.message : 'El resto de la app sigue funcionando. Podés intentar de nuevo.'}
     </div>
     {import.meta.env.DEV && (
       <pre
@@ -127,7 +132,7 @@ const DefaultFallback: React.FC<{ error: Error; onRetry: () => void; label?: str
         cursor: 'pointer',
       }}
     >
-      Reintentar
+      {error instanceof ChunkLoadError ? 'Recargar aplicación' : 'Reintentar'}
     </button>
   </div>
 );

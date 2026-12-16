@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { FOOD_CATEGORIES, type FoodItem, type FoodGroup, type MealFoodItem } from '../../types/nutrition.types';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
 import { findFoodByBarcode, hasBarcodeNutrition, mergeSupermarketFoods, searchPackagedFoods, searchSharedFoods } from '../../lib/sharedFoodCatalog';
@@ -31,7 +32,7 @@ interface FoodSelectorModalProps {
   personalOwnerId?: string;
 }
 
-const SharedFoodCapture = React.lazy(() => import('./SharedFoodCapture'));
+const SharedFoodCapture = lazyWithRetry(() => import('./SharedFoodCapture'));
 
 function isPersonalFood(food: FoodItem) {
   return food.esPersonalizado || food.grupo === 'Mis Alimentos' || food.subgrupo?.startsWith('Personalizados');

@@ -10,9 +10,12 @@ function barcodeBars(code: string) {
   return '101' + leading + '01010' + trailing + '101';
 }
 
-export async function mockBarcodeCamera(page: Page, code: string) {
-  await page.addInitScript(bars => {
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+export async function mockBarcodeCamera(page: Page, code: string, rejectPreferredResolution = false) {
+  await page.addInitScript(({ bars, rejectPreferredResolution }) => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async ({ video }: MediaStreamConstraints) => {
+      if (rejectPreferredResolution && typeof video === 'object' && video.width) {
+        throw new DOMException('setPhotoOptions failed', 'UnknownError');
+      }
       const canvas = document.createElement('canvas');
       canvas.width = 640;
       canvas.height = 360;
@@ -28,5 +31,5 @@ export async function mockBarcodeCamera(page: Page, code: string) {
       }, 100);
       return stream;
     } });
-  }, barcodeBars(code));
+  }, { bars: barcodeBars(code), rejectPreferredResolution });
 }

@@ -8,7 +8,6 @@ import NotificationsEmptyState from './NotificationsEmptyState';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { useOnline } from '../../hooks/useOnline';
 import { useLocation, useNavigate } from 'react-router-dom';
-import confetti from 'canvas-confetti';
 import { useSupabase } from '../../context/SupabaseContext';
 import { usePaymentReturn } from '../../hooks/usePaymentReturn';
 
@@ -35,7 +34,6 @@ import {
   getNotificationsEmptyState,
 } from '../../lib/notifications';
 import Toast from '../common/Toast';
-import GamificacionPanel from './GamificacionPanel';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { subscribirNotificacionesPush, verificarSuscripcionPushActiva } from '../../lib/pushNotifications';
 import { loadBrandFonts } from '../../lib/dynamicFonts';
@@ -50,6 +48,7 @@ const PreWorkoutPrompt = lazyWithRetry(() => import('./PreWorkoutPrompt'));
 const ShareableProgressCard = lazyWithRetry(() => import('./ShareableProgressCard'));
 const PeriodizationDialog = lazyWithRetry(() => import('./AthletePeriodizationDialog'));
 const RMCalculatorModal = lazyWithRetry(() => import('../common/RMCalculatorModal'));
+const GamificacionPanel = lazyWithRetry(() => import('./GamificacionPanel'));
 
 export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasWorkoutDraft = false }) => {
   const location = useLocation();
@@ -483,12 +482,14 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
         const style = getComputedStyle(document.documentElement);
         const pri = style.getPropertyValue('--theme-primary').trim() || '#91b6a1';
         const sec = style.getPropertyValue('--theme-secondary').trim() || '#769888';
-        confetti({
-          particleCount: 150,
-          spread: 80,
-          origin: { y: 0.6 },
-          colors: [pri, sec, '#ffffff'],
-        });
+        void import('canvas-confetti').then(({ default: confetti }) => {
+          return confetti({
+            particleCount: 150,
+            spread: 80,
+            origin: { y: 0.6 },
+            colors: [pri, sec, '#ffffff'],
+          });
+        }).catch(() => {});
         showToast('🎉 ¡Entrenamiento completado!', 'success');
         setHasCelebratedToday((prev) => ({ ...prev, [dayCelebKey]: true }));
       }
@@ -1881,7 +1882,9 @@ export const AthleteDashboard: React.FC<{ hasWorkoutDraft?: boolean }> = ({ hasW
                 </button>
               </div>
               <ErrorBoundary label="Panel de gamificación">
-                <GamificacionPanel sesiones={overloadSessions} customBadges={trainerProfile?.insignias_custom || []} />
+                <Suspense fallback={<p role="status">Cargando logros…</p>}>
+                  <GamificacionPanel sesiones={overloadSessions} customBadges={trainerProfile?.insignias_custom || []} />
+                </Suspense>
               </ErrorBoundary>
             </div>
           </div>

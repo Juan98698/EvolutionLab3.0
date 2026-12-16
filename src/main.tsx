@@ -21,11 +21,8 @@ import './styles/studio-session.css';
 // caso — antes esto dejaba al usuario con una pantalla rota hasta que
 // refrescara manualmente una segunda vez.
 //
-// OJO: al cancelar el evento con preventDefault(), Vite traga el error y el import()
-// resuelve `undefined`. Los lazy() de la app usan lazyWithRetry (src/lib/lazyWithRetry.ts)
-// para no terminar en un TypeError críptico cuando la recarga ya se intentó.
+// Deja que Vite rechace el import para que su consumidor conserve la causa del fallo.
 window.addEventListener('vite:preloadError', (event) => {
-  event.preventDefault();
   if (!navigator.onLine) return;
   const payload = (event as Event & { payload?: unknown }).payload;
   if (/sentrySdk-[^/\s]+\.js/.test(String(payload))) return;
@@ -83,7 +80,7 @@ if (import.meta.env.PROD) {
   else afterStartup(registerWorker);
 }
 
-const renderGlobalError = (error: Error, reset: () => void) => (
+const renderGlobalError = (error: Error) => (
   <div style={{
     display: 'flex',
     flexDirection: 'column',
@@ -110,7 +107,7 @@ const renderGlobalError = (error: Error, reset: () => void) => (
     )}
     <button
       type="button"
-      onClick={() => { reset(); window.location.reload(); }}
+      onClick={() => window.location.reload()}
       style={{
         background: 'rgba(0, 212, 255, 0.12)',
         border: '1px solid rgba(0, 212, 255, 0.4)',

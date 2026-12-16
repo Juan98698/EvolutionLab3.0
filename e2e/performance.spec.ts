@@ -214,6 +214,7 @@ test('Traza un arranque lento de Mi equipo mientras responde el perfil', async (
   const phases = trace.phases;
   expect(phases['trainer-module']).toBeLessThan(phases['waiting-for-screen']);
   expect(phases['waiting-for-screen']).toBeLessThan(phases['profile-settled']);
+  expect(phases['trainer-roster-request']).toBeLessThan(phases['profile-settled']);
   expect(phases['trainer-ready']).toBeGreaterThanOrEqual(phases['trainer-roster-settled']);
 });
 
@@ -256,7 +257,7 @@ test.describe('Flujos autenticados del entrenador', () => {
           page.goto('/', { waitUntil: 'commit' }),
         ]);
         const phases = await page.evaluate(() => performance.getEntriesByType('mark').map(mark => mark.name));
-        expect(phases).toContain('evolution:startup:profile-settled');
+        expect(phases).toContain('evolution:startup:trainer-roster-request');
         expect(phases).not.toContain('evolution:startup:trainer-module');
       } finally {
         releaseDashboard();
@@ -319,7 +320,7 @@ test.describe('Flujos autenticados del entrenador', () => {
   });
 
   authenticated('Mide cámara, lectura y ficha verificada utilizable por separado', async ({ page }, testInfo) => {
-    await mockBarcodeCamera(page, performanceSharedFood.barcode);
+    await mockBarcodeCamera(page, performanceSharedFood.barcode, true);
     const selector = await openSupermarket(page);
     await selector.getByRole('button', { name: 'Escanear código de barras', exact: true }).click();
     const camera = selector.getByRole('button', { name: 'Activar cámara', exact: true });

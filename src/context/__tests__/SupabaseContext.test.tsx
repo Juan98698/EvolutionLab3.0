@@ -182,7 +182,7 @@ describe('SupabaseContext Provider', () => {
     expect(preloadTrainerRoster).not.toHaveBeenCalled();
   });
 
-  it('precarga Mi equipo una vez, después de confirmar el perfil del entrenador', async () => {
+  it('precarga Mi equipo una sola vez en paralelo para la misma cuenta de entrenador', async () => {
     const coach = { id: 'coach', rol: 'entrenador', onboarding_completado: true };
     const session = { user: { id: coach.id } };
     localStorage.setItem('pwa_user_profile', JSON.stringify(coach));
@@ -192,10 +192,10 @@ describe('SupabaseContext Provider', () => {
     });
     render(<SupabaseProvider><TestConsumer /></SupabaseProvider>);
     await act(async () => { await authCallback('INITIAL_SESSION', session); });
-    expect(preloadTrainerRoster).not.toHaveBeenCalled();
+    expect(preloadTrainerRoster).toHaveBeenCalledExactlyOnceWith(coach.id);
 
     await act(async () => { confirmProfile(); });
-    expect(preloadTrainerRoster).toHaveBeenCalledExactlyOnceWith(coach.id);
+    expect(preloadTrainerRoster).toHaveBeenCalledTimes(1);
     await act(async () => { await authCallback('TOKEN_REFRESHED', session); });
     expect(preloadTrainerRoster).toHaveBeenCalledTimes(1);
     vi.mocked(clearTrainerRosterPreload).mockClear();
