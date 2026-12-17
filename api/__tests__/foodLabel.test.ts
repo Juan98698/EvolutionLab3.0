@@ -37,8 +37,8 @@ async function post(authorized = true, body: { image: string; secondView: string
   return response;
 }
 
-it('usa Gemini 4 Hydrogen una sola vez por foto en Crear, con las dos vistas y la identidad impresa', async () => {
-  vi.stubEnv('GEMINI_NUTRITION_MODEL', 'gemini-3.5-flash-lite');
+it('usa Flash-Lite una sola vez en Crear cuando obtiene todos los nutrientes', async () => {
+  vi.stubEnv('GEMINI_NUTRITION_MODEL', 'gemini-4-hydrogen');
   const fetch = vi.fn().mockResolvedValueOnce(geminiAnswer({
     porcion: serving, columnas: [perServing, per100], formato_especial: false, nombre: 'Yogur natural', marca: 'Marca de prueba',
   }));
@@ -52,16 +52,34 @@ it('usa Gemini 4 Hydrogen una sola vez por foto en Crear, con las dos vistas y l
     values: { cantidad_base: '100', unidad: 'gr', calorias: '42', proteina: '8.8', carbohidratos: '2', grasa: '0' },
   }) });
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: 'gemini-4-hydrogen', store: false, input: [
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: 'gemini-3.5-flash-lite', store: false, input: [
     expect.any(Object), { type: 'image', data: original }, { type: 'image', data: adjusted },
   ] });
 });
 
+it('pide a Hydrogen completar cifras de Crear sin cambiar las cifras legibles ni la identidad', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(geminiAnswer({ porcion: serving, columnas: [{ ...per100, grasa: null }], nombre: 'Yogur natural' }))
+    .mockResolvedValueOnce(answer(per100));
+  vi.stubGlobal('fetch', fetch);
+  const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
+
+  expect(fetch.mock.calls.map(([, request]) => JSON.parse(request.body).model)).toEqual(['gemini-3.5-flash-lite', 'gemini-4-hydrogen']);
+  expect(JSON.parse(fetch.mock.calls[1][1].body).input).toMatchObject([
+    expect.any(Object), { type: 'image', data: original }, { type: 'image', data: adjusted },
+  ]);
+  expect(response.json).toHaveBeenCalledWith({ autoAccept: false, reading: expect.objectContaining({
+    identity: expect.objectContaining({ name: 'Yogur natural' }),
+    values: expect.objectContaining({ proteina: '8.8', grasa: '0' }),
+  }) });
+});
+
 it('carga una tabla por 100 ml sin suponer un nombre, una porción o un nutriente ausente', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(geminiAnswer({
+  const incomplete = {
     porcion: { cantidad: null, unidad: null }, columnas: [{ ...per100, unidad: 'ml', grasa: null }],
     nombre: 'Información nutricional', marca: null,
-  })));
+  };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(geminiAnswer(incomplete)).mockResolvedValueOnce(geminiAnswer(incomplete)));
   const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
   const { reading } = vi.mocked(response.json).mock.calls[0][0];
   expect(reading.values).toEqual({ cantidad_base: '100', unidad: 'ml', calorias: '42', proteina: '8.8', carbohidratos: '2' });
@@ -70,11 +88,24 @@ it('carga una tabla por 100 ml sin suponer un nombre, una porción o un nutrient
 });
 
 it('omite una cifra que contradice la otra columna y conserva los otros nutrientes', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(answer(per100, { ...perServing, proteina: '26' })));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(answer(per100, { ...perServing, proteina: '26' }))
+    .mockResolvedValueOnce(answer(per100, perServing)));
   const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
   const { reading } = vi.mocked(response.json).mock.calls[0][0];
   expect(reading.values).toEqual({ cantidad_base: '100', unidad: 'gr', calorias: '42', carbohidratos: '2', grasa: '0' });
   expect(reading.columns[1].values).not.toHaveProperty('proteina');
+});
+
+it('conserva la lectura parcial de Crear para revisión si Hydrogen está indisponible', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(answer({ ...per100, grasa: null }))
+    .mockResolvedValueOnce(new Response(null, { status: 429 })));
+  const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
+
+  expect(response.status).toHaveBeenCalledWith(200);
+  const { reading, autoAccept } = vi.mocked(response.json).mock.calls[0][0];
+  expect(autoAccept).toBe(false);
+  expect(reading.values).toMatchObject({ proteina: '8.8' });
+  expect(reading.values).not.toHaveProperty('grasa');
 });
 
 it('conserva el peso y el número de cucharas impresos del producto como se vende', async () => {
@@ -128,18 +159,21 @@ it('transcribe las columnas por separado, conserva ceros y contrasta el redondeo
     columns: [expect.objectContaining({ label: 'Por 100 g' }), expect.objectContaining({ label: 'Por porción (30 g)' })],
   } });
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: 'gemini-4-hydrogen', store: false });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: 'gemini-3.5-flash-lite', store: false });
 });
 
-it('confirma una sola columna con otro modelo y la imagen con contraste ajustado', async () => {
+it('confirma una sola columna con Hydrogen después de leer la primera vista con Flash-Lite', async () => {
+  vi.stubEnv('GEMINI_NUTRITION_MODEL', 'gemini-4-hydrogen');
   const fetch = vi.fn().mockResolvedValueOnce(answer(perServing)).mockResolvedValueOnce(answer(perServing));
   vi.stubGlobal('fetch', fetch);
 
   const response = await post();
 
   expect(response.json).toHaveBeenCalledWith({ autoAccept: false, reading: expect.objectContaining({ multipleColumns: false }) });
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ model: 'gemini-3.5-flash-lite',
-    input: [expect.any(Object), { type: 'image', data: adjusted, mime_type: 'image/jpeg' }] });
+  expect(fetch.mock.calls.map(([, request]) => JSON.parse(request.body))).toMatchObject([
+    { model: 'gemini-3.5-flash-lite', input: [expect.any(Object), { type: 'image', data: original, mime_type: 'image/jpeg' }] },
+    { model: 'gemini-4-hydrogen', input: [expect.any(Object), { type: 'image', data: adjusted, mime_type: 'image/jpeg' }] },
+  ]);
 });
 
 it.each([
@@ -166,8 +200,8 @@ it('rechaza sesiones e imágenes inválidas antes de enviar una foto, y distingu
   expect((await post()).status).toHaveBeenCalledWith(503);
 });
 
-it('rechaza modelos fuera del nivel gratuito antes de llamar al proveedor', async () => {
-  vi.stubEnv('GEMINI_NUTRITION_MODEL', 'gemini-4-neon');
+it('devuelve indisponibilidad sin clave antes de llamar al proveedor', async () => {
+  vi.stubEnv('GEMINI_API_KEY', '');
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
 

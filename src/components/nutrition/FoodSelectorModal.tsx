@@ -93,7 +93,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [savingCustom, setSavingCustom] = useState(false);
   const [customSourceFood, setCustomSourceFood] = useState<CustomFoodSource | null>(null);
   const [customPrepared, setCustomPrepared] = useState(false);
-  const hasCapturedLabel = Boolean(customSourceFood?.codigoBarras || customSourceFood?.fuente === 'Gemini 4 Hydrogen');
+  const hasCapturedLabel = Boolean(customSourceFood?.codigoBarras ||
+    customSourceFood?.fuente === 'Gemini' || customSourceFood?.fuente === 'Gemini 4 Hydrogen');
   const [customCaptureNotice, setCustomCaptureNotice] = useState('');
   const [readingCustomLabel, setReadingCustomLabel] = useState(false);
   const customPhotoInput = useRef<HTMLInputElement>(null);
@@ -438,7 +439,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       }
       const servingAmount = serving?.unidad === values.unidad ? readLabelQuantity(serving?.cantidad_base ?? '') : undefined;
       setCustomSourceFood({ codigoBarras: prepared ? undefined : code, marca: brand, unidad: values.unidad ?? '', cantidadPorcion: servingAmount,
-        cucharasPorcion: servingAmount ? scoops : undefined, fuente: 'Gemini 4 Hydrogen' });
+        cucharasPorcion: servingAmount ? scoops : undefined, fuente: 'Gemini' });
       const missing = [
         ...(!name?.trim() ? ['nombre del alimento'] : []),
         ...(!base || !values.unidad ? ['cantidad base y unidad'] : []),
@@ -1202,7 +1203,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 </>}
               </div>
               {aiLabelEnabled && <p className="food-selector-form-hint">Incluye la tabla completa y, si aparece en el mismo lado, el nombre del producto.</p>}
-              {readingCustomLabel && <p role="status">Leyendo la tabla con Gemini 4 Hydrogen.</p>}
+              {readingCustomLabel && <p role="status">Leyendo la tabla con Gemini.</p>}
               {customCaptureNotice && <p role="status">{customCaptureNotice}</p>}
               {customPrepared && <p className="food-selector-form-hint">Los valores corresponden al producto preparado. Se guardará con «(preparado)» en el nombre.</p>}
               <p className="food-selector-form-hint">Ingresa los macros para la misma cantidad que indica la etiqueta o tu receta.</p>
