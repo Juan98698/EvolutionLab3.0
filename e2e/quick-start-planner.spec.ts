@@ -23,6 +23,8 @@ async function saveAndReopenPlan(page: Page) {
   await page.waitForURL('**/dashboard');
   await page.getByRole('button', { name: 'Editar plan', exact: true }).click();
   await expect(page).toHaveURL(/\/solo\/planner$/);
+  await expect(page.getByRole('heading', { name: 'QUICK START — MI PLAN PERSONAL' })).toBeVisible();
+  await page.reload();
 }
 
 test('abre y actualiza un plan anterior con el catálogo vacío', async ({ page }) => {
