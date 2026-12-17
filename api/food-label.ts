@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from './_lib/types';
 import { isAuthError, verifyAuth } from './_lib/verifyAuth.js';
-import { DEFAULT_FOOD_LABEL_MODEL, isFreeFoodLabelModel, readGeminiFoodLabel, readGeminiPersonalFoodLabel } from './_lib/geminiFoodLabel.js';
+import { readGeminiFoodLabel, readGeminiPersonalFoodLabel } from './_lib/geminiFoodLabel.js';
 
 const maxImageLength = 1_750_000;
 const photoRequests = new Map<string, number[]>();
@@ -26,8 +26,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Utiliza POST.' });
   }
   const key = process.env.GEMINI_API_KEY?.trim();
-  const model = process.env.GEMINI_NUTRITION_MODEL?.trim() || DEFAULT_FOOD_LABEL_MODEL;
-  if (!key || !isFreeFoodLabelModel(model)) return res.status(503).json({ error: 'La lectura en línea no está disponible.' });
+  if (!key) return res.status(503).json({ error: 'La lectura en línea no está disponible.' });
   try {
     const auth = await verifyAuth(req);
     if (isAuthError(auth)) return res.status(auth.status).json({ error: auth.error });
@@ -38,7 +37,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const reading = await readGeminiPersonalFoodLabel(key, image, secondView);
       return res.status(200).json({ reading, autoAccept: false });
     }
-    const reading = await readGeminiFoodLabel(key, model, image, secondView);
+    const reading = await readGeminiFoodLabel(key, image, secondView);
     if (reading === undefined) return res.status(422).json({ error: 'La etiqueta requiere el lector de producto preparado o cuchara medidora.' });
     return res.status(200).json({ reading, autoAccept: Boolean(reading) && process.env.GEMINI_NUTRITION_AUTO_ACCEPT === 'true' });
   } catch {

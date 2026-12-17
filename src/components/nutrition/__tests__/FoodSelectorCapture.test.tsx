@@ -74,7 +74,7 @@ it.each(['Foto', 'Imagen'])('carga y guarda los datos impresos desde %s sin una 
   fireEvent.submit(screen.getByRole('button', { name: /Guardar alimento en mi biblioteca/i }).closest('form')!);
   await waitFor(() => expect(saveCustomFood).toHaveBeenCalledWith(expect.objectContaining({
     nombre: 'Yogur natural', marca: 'Marca visible', cantidadBase: 100, unidad: 'ml', cantidadPorcion: 200,
-    caloriasBase: 58.2, proteinaBase: 3.25, carbohidratosBase: 11.3, grasaBase: 0, fuente: 'Gemini 4 Hydrogen',
+    caloriasBase: 58.2, proteinaBase: 3.25, carbohidratosBase: 11.3, grasaBase: 0, fuente: 'Gemini',
   })));
 });
 

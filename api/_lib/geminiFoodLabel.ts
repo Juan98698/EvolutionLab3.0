@@ -1,12 +1,7 @@
 import type { NutritionLabelColumn, NutritionLabelReading } from '../../src/lib/nutritionLabel';
 
-export const DEFAULT_FOOD_LABEL_MODEL = 'gemini-4-hydrogen';
-const SECOND_FOOD_LABEL_MODEL = 'gemini-3.5-flash-lite';
-type FreeFoodLabelModel = typeof DEFAULT_FOOD_LABEL_MODEL | typeof SECOND_FOOD_LABEL_MODEL;
-
-export function isFreeFoodLabelModel(model: string): model is FreeFoodLabelModel {
-  return model === DEFAULT_FOOD_LABEL_MODEL || model === SECOND_FOOD_LABEL_MODEL;
-}
+const PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const CONFIRMATION_MODEL = 'gemini-4-hydrogen';
 
 const nutrients = ['calorias', 'proteina', 'carbohidratos', 'grasa'] as const;
 type Nutrient = (typeof nutrients)[number];
@@ -160,7 +155,7 @@ function hasCrossCheck(reading: NutritionLabelReading | null) {
     nutrients.some(key => Number(reading.values[key]) > 0);
 }
 
-async function askGemini(key: string, model: string, image: string, secondPass: boolean, personalView?: string) {
+async function askGemini(key: string, model: typeof PRIMARY_MODEL | typeof CONFIRMATION_MODEL, image: string, secondPass: boolean, personalView?: string) {
   const personal = personalView !== undefined;
   const prompt = [instructions, personal ? personalInstructions : 'Excluye las columnas del producto preparado.'];
   if (secondPass) prompt.push('Comprueba con especial cuidado los decimales, la porción y los encabezados de columna.');
@@ -189,8 +184,7 @@ async function askGemini(key: string, model: string, image: string, secondPass: 
   catch { return null; }
 }
 
-export async function readGeminiPersonalFoodLabel(key: string, image: string, secondView: string): Promise<NutritionLabelReading | null> {
-  const extraction = await askGemini(key, DEFAULT_FOOD_LABEL_MODEL, image, false, secondView);
+function personalReading(extraction: Transcription | null): NutritionLabelReading | null {
   if (!extraction) return null;
   const { serving, identity, scoops } = extraction;
   const base = extraction.columns.find(column => column.basis === '100');
@@ -243,14 +237,29 @@ export async function readGeminiPersonalFoodLabel(key: string, image: string, se
   };
 }
 
-export async function readGeminiFoodLabel(key: string, model: FreeFoodLabelModel, image: string, secondView: string) {
-  const first = await askGemini(key, model, image, false);
+export async function readGeminiPersonalFoodLabel(key: string, image: string, secondView: string): Promise<NutritionLabelReading | null> {
+  const first = await askGemini(key, PRIMARY_MODEL, image, false, secondView);
+  const firstReading = personalReading(first);
+  if (firstReading && nutrients.every(key => firstReading.values[key] !== undefined)) return firstReading;
+
+  try {
+    const second = await askGemini(key, CONFIRMATION_MODEL, image, true, secondView);
+    if (!second || (first?.columns.length && (first.prepared !== second.prepared || !agrees(first, second)))) return firstReading;
+    return personalReading({ ...second, identity: second.identity ?? first?.identity, scoops: second.scoops ?? first?.scoops }) ?? firstReading;
+  } catch (error) {
+    // Personal readings are reviewed in the form, even when the second model is unavailable.
+    if (firstReading) return firstReading;
+    throw error;
+  }
+}
+
+export async function readGeminiFoodLabel(key: string, image: string, secondView: string) {
+  const first = await askGemini(key, PRIMARY_MODEL, image, false);
   if (first?.useLocal) return undefined;
   const firstReading = completeReading(first);
   if (hasCrossCheck(firstReading)) return firstReading;
 
-  const secondModel = model === DEFAULT_FOOD_LABEL_MODEL ? SECOND_FOOD_LABEL_MODEL : DEFAULT_FOOD_LABEL_MODEL;
-  const second = await askGemini(key, secondModel, secondView, true);
+  const second = await askGemini(key, CONFIRMATION_MODEL, secondView, true);
   if (second?.useLocal) return undefined;
   const secondReading = completeReading(second);
   if (!second || !secondReading || !agrees(first, second)) return null;
