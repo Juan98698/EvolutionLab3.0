@@ -75,6 +75,11 @@ jobs:
       - name: Tests E2E y regresión visual (Playwright)
         run: npx playwright test
 
+      - name: Recorte y lectura de fotos de etiquetas con Gemini simulado
+        env:
+          VITE_NUTRITION_LABEL_AI: 'true'
+        run: npx playwright test e2e/shared-food-labels.spec.ts --grep 'recorta el JPEG|sin tabla reconocible'
+
       - name: Reapertura de la PWA sin conexión
         run: npx playwright test --config=playwright.offline.config.ts
 

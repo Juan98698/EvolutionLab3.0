@@ -204,5 +204,5 @@ export function findFoodLabelGrid(source: HTMLCanvasElement, compact = false) {
   } : compact && caption.top > caption.height ? {
     left: caption.left, right: header[1].right, top: Math.max(0, caption.top - caption.height * 1.65), bottom: caption.top - 2,
   } : null;
-  return { caption, header, energy, rows, servingBox, compact, scale: raster.scale };
+  return { caption, header, energy, rows, valueRows: body, servingBox, compact, scale: raster.scale };
 }

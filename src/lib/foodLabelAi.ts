@@ -1,6 +1,6 @@
 import { labelCanvas } from './foodLabelCanvas';
 import { cropLabel } from './foodLabelCellImage';
-import { findFoodLabelGrid } from './foodLabelGridGeometry';
+import { findFoodLabelGrid, type LabelBox } from './foodLabelGridGeometry';
 import { normalizeLabelLighting } from './foodLabelLighting';
 import { supabase } from './supabaseClient';
 import type { NutritionLabelReading } from './nutritionLabel';
@@ -18,40 +18,39 @@ function jpegData(canvas: HTMLCanvasElement) {
   throw new Error('No se pudo preparar la foto para la lectura en línea.');
 }
 
-function secondLabelView(canvas: HTMLCanvasElement) {
-  const adjusted = normalizeLabelLighting(canvas);
-  const grid = findFoodLabelGrid(adjusted);
-  if (!grid?.servingBox || grid.rows.length < 3) return adjusted;
+function gridLabelBounds(canvas: HTMLCanvasElement): LabelBox | undefined {
+  const grid = findFoodLabelGrid(canvas);
+  if (!grid?.servingBox || grid.rows.length < 3) return undefined;
   const boxes = [grid.servingBox, grid.caption, ...grid.header, ...grid.energy,
-    ...grid.rows.flatMap(row => [row.label, ...row.values])];
-  const left = Math.min(...boxes.map(box => box.left)) / grid.scale;
-  const right = Math.max(...boxes.map(box => box.right)) / grid.scale;
-  const top = Math.min(...boxes.map(box => box.top)) / grid.scale;
-  const bottom = Math.max(...boxes.map(box => box.bottom)) / grid.scale;
-  const horizontalMargin = (right - left) * .15;
-  const verticalMargin = (bottom - top) * .20;
-  return cropLabel(adjusted, {
-    left: Math.max(0, left - horizontalMargin), right: Math.min(canvas.width, right + horizontalMargin),
-    top: Math.max(0, top - verticalMargin), bottom: Math.min(canvas.height, bottom + verticalMargin),
-  }, 1, 1);
+    ...grid.rows.map(row => row.label), ...grid.valueRows.flat()];
+  return {
+    left: Math.floor(Math.min(...boxes.map(box => box.left)) / grid.scale),
+    right: Math.min(canvas.width, Math.ceil((Math.max(...boxes.map(box => box.right)) + 1) / grid.scale)),
+    top: Math.floor(Math.min(...boxes.map(box => box.top)) / grid.scale),
+    bottom: Math.min(canvas.height, Math.ceil((Math.max(...boxes.map(box => box.bottom)) + 1) / grid.scale)),
+  };
 }
 
-async function requestReading(photo: File, signal: AbortSignal): Promise<AiFoodLabelResult | undefined> {
+async function requestReading(photo: File, signal: AbortSignal, purpose?: 'personal'): Promise<AiFoodLabelResult | undefined> {
   const { data: { session } } = await supabase.auth.getSession();
   signal.throwIfAborted();
   if (!session?.access_token) return undefined;
   const canvas = await labelCanvas(photo, signal);
+  const bounds = gridLabelBounds(canvas) ?? await import('./foodLabelOcr').then(({ locateFoodLabelText }) => locateFoodLabelText(canvas, signal));
+  signal.throwIfAborted();
+  if (!bounds || (bounds.left === 0 && bounds.top === 0 && bounds.right === canvas.width && bounds.bottom === canvas.height)) return undefined;
+  const cropped = cropLabel(canvas, bounds, 1, 1);
   const response = await fetch('/api/food-label', {
     method: 'POST',
     headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: jpegData(canvas), secondView: jpegData(secondLabelView(canvas)) }),
+    body: JSON.stringify({ image: jpegData(cropped), secondView: jpegData(normalizeLabelLighting(cropped)), purpose }),
     signal,
   });
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return undefined;
   return response.json();
 }
 
-export async function readFoodLabelWithAi(photo: File, signal: AbortSignal): Promise<AiFoodLabelResult | undefined> {
+export async function readFoodLabelWithAi(photo: File, signal: AbortSignal, purpose?: 'personal'): Promise<AiFoodLabelResult | undefined> {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(36_000)]);
   deadline.throwIfAborted();
   let onAbort = () => {};
@@ -60,7 +59,7 @@ export async function readFoodLabelWithAi(photo: File, signal: AbortSignal): Pro
     deadline.addEventListener('abort', onAbort, { once: true });
   });
   try {
-    return await Promise.race([requestReading(photo, deadline), interrupted]);
+    return await Promise.race([requestReading(photo, deadline, purpose), interrupted]);
   } finally {
     deadline.removeEventListener('abort', onAbort);
   }

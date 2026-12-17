@@ -10,6 +10,7 @@ import { convertFoodAmount, formatFoodUnitServing, getFoodGramsPerUnit, withVeri
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
 import { FoodCatalogReportForm } from './FoodCatalogReportForm';
 import { getFoodCatalogReviewReason } from '../../lib/foodCatalogQuality';
+import { isFoodLabelPhoto, LABEL_NUTRIENTS, readLabelQuantity } from '../../lib/nutritionLabel';
 import { searchCorrectedFoods, withFoodCatalogCorrection } from '../../lib/foodCatalogCorrections';
 import { useFoodCatalogCorrections } from '../../hooks/useFoodCatalogCorrections';
 import './NutritionEditing.css';
@@ -33,6 +34,8 @@ interface FoodSelectorModalProps {
 }
 
 const SharedFoodCapture = lazyWithRetry(() => import('./SharedFoodCapture'));
+const aiLabelEnabled = import.meta.env.VITE_NUTRITION_LABEL_AI === 'true';
+type CustomFoodSource = Pick<FoodItem, 'codigoBarras' | 'marca' | 'unidad' | 'cantidadPorcion' | 'cucharasPorcion' | 'fuente'>;
 
 function isPersonalFood(food: FoodItem) {
   return food.esPersonalizado || food.grupo === 'Mis Alimentos' || food.subgrupo?.startsWith('Personalizados');
@@ -79,7 +82,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   // Formulario de alimento personalizado
   const [customNombre, setCustomNombre] = useState<string>('');
   const [customGrupo, setCustomGrupo] = useState<FoodGroup>('Mis Alimentos');
-  const [customCantidadBase, setCustomCantidadBase] = useState<number>(100);
+  const [customCantidadBase, setCustomCantidadBase] = useState<number | ''>(100);
   const [customUnidad, setCustomUnidad] = useState<string>('gr');
   const [customCalorias, setCustomCalorias] = useState<number | ''>('');
   const [customProteina, setCustomProteina] = useState<number | ''>('');
@@ -88,7 +91,14 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   const [customWarning, setCustomWarning] = useState<string | null>(null);
   const [customError, setCustomError] = useState<string | null>(null);
   const [savingCustom, setSavingCustom] = useState(false);
-  const [customSourceFood, setCustomSourceFood] = useState<FoodItem | null>(null);
+  const [customSourceFood, setCustomSourceFood] = useState<CustomFoodSource | null>(null);
+  const [customPrepared, setCustomPrepared] = useState(false);
+  const hasCapturedLabel = Boolean(customSourceFood?.codigoBarras || customSourceFood?.fuente === 'Gemini 4 Hydrogen');
+  const [customCaptureNotice, setCustomCaptureNotice] = useState('');
+  const [readingCustomLabel, setReadingCustomLabel] = useState(false);
+  const customPhotoInput = useRef<HTMLInputElement>(null);
+  const customImageInput = useRef<HTMLInputElement>(null);
+  const customLabelRequest = useRef<AbortController | null>(null);
   const [libraryNotice, setLibraryNotice] = useState('');
   const [libraryError, setLibraryError] = useState('');
   const [reportingFood, setReportingFood] = useState<FoodItem | null>(null);
@@ -115,6 +125,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       setReportNotice('');
     }
   }, [isOpen]);
+
+  useEffect(() => () => customLabelRequest.current?.abort(), [isOpen, activeSourceTab]);
 
   // Carga diferida (Dynamic import) del catálogo base para no inflar el bundle inicial
   useEffect(() => {
@@ -336,7 +348,110 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     setCustomUnidad(food?.unidad ?? 'gr');
     setCustomWarning(null);
     setCustomError(null);
+    setCustomCaptureNotice('');
+    setCustomPrepared(false);
   };
+
+  function useCustomBarcode(code: string, { food, identity, lookupFailed }: Awaited<ReturnType<typeof findFoodByBarcode>>) {
+    setCaptureMode(null);
+    if (food) {
+      resetCustomForm(correctFood({ ...food, codigoBarras: code }));
+      setCustomCaptureNotice('Datos del producto cargados desde el catálogo.');
+      return;
+    }
+    const previousCode = normalizeFoodBarcode(customSourceFood?.codigoBarras ?? '');
+    const sameProduct = !previousCode || previousCode === code;
+    resetCustomForm(null, identity?.nombre || (sameProduct ? customNombre : ''));
+    const unit = identity?.unidad;
+    const nutrition = identity?.nutrition;
+    const base = unit && readLabelQuantity(nutrition?.cantidad_base ?? '');
+    const value = (text?: string) => text && /^\d+(?:[.,]\d+)?$/.test(text) ? Number(text.replace(',', '.')) : '';
+    setCustomCantidadBase(base || '');
+    setCustomUnidad(unit ?? '');
+    setCustomGrupo(unit === 'ml' ? 'Bebidas y Varios' : 'Mis Alimentos');
+    setCustomCalorias(base ? value(nutrition?.calorias) : '');
+    setCustomProteina(base ? value(nutrition?.proteina) : '');
+    setCustomCarbos(base ? value(nutrition?.carbohidratos) : '');
+    setCustomGrasa(base ? value(nutrition?.grasa) : '');
+    setCustomSourceFood({ codigoBarras: code, marca: identity?.marca, unidad: unit ?? '',
+      cantidadPorcion: identity?.cantidadPorcion, fuente: 'Código de barras' });
+    setCustomCaptureNotice(identity ? 'Producto identificado. Puedes completar los datos con una foto de la tabla.'
+      : lookupFailed ? 'El catálogo no respondió. Puedes cargar la etiqueta con el código ya registrado.'
+        : 'El código aún no tiene una ficha en el catálogo. Puedes cargar la etiqueta.');
+  }
+
+  async function readCustomLabel(event: React.ChangeEvent<HTMLInputElement>) {
+    const photo = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!photo) return;
+    if (!isFoodLabelPhoto(photo)) {
+      setCustomError('Elige una imagen de hasta 20 MB en JPG, PNG, WebP, BMP, AVIF o HEIC.');
+      return;
+    }
+    if (!navigator.onLine) {
+      setCustomError('Conéctate a internet para leer la tabla con Gemini.');
+      return;
+    }
+    customLabelRequest.current?.abort();
+    const controller = new AbortController();
+    customLabelRequest.current = controller;
+    setReadingCustomLabel(true);
+    setCustomWarning(null);
+    setCustomError(null);
+    setCustomCaptureNotice('');
+    try {
+      const { readFoodLabelWithAi } = await import('../../lib/foodLabelAi');
+      const result = await readFoodLabelWithAi(photo, controller.signal, 'personal');
+      if (controller.signal.aborted) return;
+      if (!result) {
+        setCustomError('Gemini no está disponible para esta foto. Encuadra solo la tabla nutricional y vuelve a intentar, o ingresa sus datos.');
+        return;
+      }
+      const reading = result.reading;
+      if (!reading) {
+        setCustomError('Gemini no pudo leer la tabla. Puedes ingresar los datos legibles de la etiqueta.');
+        return;
+      }
+      const { values, identity, serving, scoops, prepared } = reading;
+      const code = customSourceFood?.codigoBarras;
+      const name = code ? customNombre || identity?.name : identity?.name || customNombre;
+      const brand = code ? customSourceFood?.marca || identity?.brand : identity?.brand;
+      const number = (value?: string) => value === undefined ? '' : Number(value);
+      const base = readLabelQuantity(values.cantidad_base ?? '');
+      setCustomPrepared(Boolean(prepared));
+      setCustomNombre(name ?? '');
+      if (base && values.unidad) {
+        setCustomCantidadBase(base);
+        setCustomUnidad(values.unidad);
+        setCustomGrupo(previous => previous === 'Mis Alimentos' && values.unidad === 'ml' ? 'Bebidas y Varios' : previous);
+        setCustomCalorias(number(values.calorias));
+        setCustomProteina(number(values.proteina));
+        setCustomCarbos(number(values.carbohidratos));
+        setCustomGrasa(number(values.grasa));
+      } else if (!code || prepared) {
+        setCustomCantidadBase('');
+        setCustomUnidad('');
+        setCustomCalorias('');
+        setCustomProteina('');
+        setCustomCarbos('');
+        setCustomGrasa('');
+      }
+      const servingAmount = serving?.unidad === values.unidad ? readLabelQuantity(serving?.cantidad_base ?? '') : undefined;
+      setCustomSourceFood({ codigoBarras: prepared ? undefined : code, marca: brand, unidad: values.unidad ?? '', cantidadPorcion: servingAmount,
+        cucharasPorcion: servingAmount ? scoops : undefined, fuente: 'Gemini 4 Hydrogen' });
+      const missing = [
+        ...(!name?.trim() ? ['nombre del alimento'] : []),
+        ...(!base || !values.unidad ? ['cantidad base y unidad'] : []),
+        ...LABEL_NUTRIENTS.filter(([key]) => values[key] === undefined).map(([, name]) => name.split(' (')[0].toLowerCase()),
+      ];
+      setCustomCaptureNotice(missing.length ? `Completa los datos que faltan en la lectura: ${missing.join(', ')}.`
+        : 'Datos de la etiqueta cargados con Gemini.');
+    } catch {
+      if (!controller.signal.aborted) setCustomError('No se pudo procesar la imagen con Gemini. Puedes ingresar los datos de la etiqueta.');
+    } finally {
+      if (customLabelRequest.current === controller) setReadingCustomLabel(false);
+    }
+  }
 
   const barcodeQuery = normalizeFoodBarcode(offQuery);
   const recognizedFood = offResults.find(food => food.id === selectedFood?.id)
@@ -355,7 +470,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     setActiveSourceTab('custom');
   };
 
-  function findInLibrary(food: FoodItem) {
+  function findInLibrary(food: Pick<FoodItem, 'codigoBarras'>) {
     const barcode = normalizeFoodBarcode(food.codigoBarras ?? '');
     return barcode ? personalFoods.find(item => normalizeFoodBarcode(item.codigoBarras ?? '') === barcode) : undefined;
   }
@@ -396,7 +511,15 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
   // Guardar alimento personalizado
   const handleSaveCustomFood = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingCustom) return;
+    if (savingCustom || readingCustomLabel) return;
+    if (!customUnidad || !customCantidadBase || !Number.isFinite(customCantidadBase) || customCantidadBase <= 0) {
+      setCustomError('Indica la cantidad base y su unidad de medida.');
+      return;
+    }
+    if (hasCapturedLabel && customCalorias === '') {
+      setCustomError('Ingresa las calorías impresas en la etiqueta.');
+      return;
+    }
     if ([customProteina, customCarbos, customGrasa].some(value => value === '' || !Number.isFinite(value) || value < 0)
       || (customCalorias !== '' && (!Number.isFinite(customCalorias) || customCalorias < 0))) {
       setCustomError('Ingresa la proteína, los carbohidratos y la grasa de la etiqueta. Usa 0 cuando la etiqueta indique cero.');
@@ -404,7 +527,8 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
     }
     const { valid, food, warning, error } = validateAndSanitizeFood({
       id: (customSourceFood && findInLibrary(customSourceFood)?.id) || crypto.randomUUID(),
-      nombre: customNombre,
+      nombre: customPrepared && customNombre.trim() && !/\(preparado\)\s*$/i.test(customNombre)
+        ? `${customNombre.trim()} (preparado)` : customNombre,
       grupo: customGrupo,
       cantidadBase: customCantidadBase,
       unidad: customUnidad,
@@ -413,12 +537,12 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
       carbohidratosBase: Number(customCarbos) || 0,
       grasaBase: Number(customGrasa) || 0,
       esPersonalizado: true,
-      fuente: 'Personalizado',
+      fuente: customSourceFood?.fuente ?? 'Personalizado',
       marca: customSourceFood?.marca,
       codigoBarras: customSourceFood?.codigoBarras,
       cantidadPorcion: customSourceFood?.unidad === customUnidad ? customSourceFood.cantidadPorcion : undefined,
       cucharasPorcion: customSourceFood?.unidad === customUnidad ? customSourceFood.cucharasPorcion : undefined,
-    });
+    }, hasCapturedLabel);
 
     if (!valid || !food) {
       setCustomError(error || 'Completa los campos del alimento.');
@@ -1040,9 +1164,47 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
           )}
 
           {/* PESTAÑA 3: CREAR PERSONALIZADO */}
-          {activeSourceTab === 'custom' && (
+          {activeSourceTab === 'custom' && captureMode === 'barcode' && (
+            <React.Suspense fallback={<p role="status">Abriendo escáner.</p>}>
+              <SharedFoodCapture
+                initialBarcode={customSourceFood?.codigoBarras ?? ''}
+                initialMode="barcode"
+                library={personalFoods}
+                sharedCatalog={sharedCatalog}
+                onBack={() => setCaptureMode(null)}
+                onSelect={resetCustomForm}
+                onSave={saveRecognizedFood}
+                onPersonalBarcode={useCustomBarcode}
+                savingToLibrary={savingCustom}
+              />
+            </React.Suspense>
+          )}
+          {activeSourceTab === 'custom' && !showSharedCapture && (
             <form className="food-selector-custom-form" onSubmit={handleSaveCustomFood}
-              onChange={() => { setCustomWarning(null); setCustomError(null); }}>
+              onChange={event => {
+                if (event.target instanceof HTMLInputElement && event.target.type === 'file') return;
+                setCustomWarning(null);
+                setCustomError(null);
+                setCustomCaptureNotice('');
+              }}>
+              <div className="shared-food-actions">
+                <button type="button" className="btn btn-ghost" disabled={savingCustom || readingCustomLabel}
+                  onClick={() => setCaptureMode('barcode')}>Escanear código de barras</button>
+                {aiLabelEnabled && <>
+                  <button type="button" className="btn btn-ghost" disabled={savingCustom || readingCustomLabel}
+                    onClick={() => customPhotoInput.current?.click()}>Tomar foto</button>
+                  <button type="button" className="btn btn-ghost" disabled={savingCustom || readingCustomLabel}
+                    onClick={() => customImageInput.current?.click()}>Subir imagen</button>
+                  <input hidden ref={customPhotoInput} type="file" accept="image/*" capture="environment"
+                    aria-label="Foto de la tabla nutricional" onChange={readCustomLabel} />
+                  <input hidden ref={customImageInput} type="file" accept="image/*"
+                    aria-label="Imagen de la tabla nutricional" onChange={readCustomLabel} />
+                </>}
+              </div>
+              {aiLabelEnabled && <p className="food-selector-form-hint">Incluye la tabla completa y, si aparece en el mismo lado, el nombre del producto.</p>}
+              {readingCustomLabel && <p role="status">Leyendo la tabla con Gemini 4 Hydrogen.</p>}
+              {customCaptureNotice && <p role="status">{customCaptureNotice}</p>}
+              {customPrepared && <p className="food-selector-form-hint">Los valores corresponden al producto preparado. Se guardará con «(preparado)» en el nombre.</p>}
               <p className="food-selector-form-hint">Ingresa los macros para la misma cantidad que indica la etiqueta o tu receta.</p>
 
               <div>
@@ -1069,6 +1231,22 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                 />
               </div>
 
+              {customSourceFood && <div className="food-selector-custom-portion">
+                {customSourceFood.codigoBarras && <p className="food-selector-captured-barcode">Código de barras {customSourceFood.codigoBarras}</p>}
+                <label className="food-selector-custom-category">
+                  Marca (opcional)
+                  <input value={customSourceFood.marca ?? ''} maxLength={80}
+                    onChange={event => setCustomSourceFood({ ...customSourceFood, marca: event.target.value })} />
+                </label>
+                {(customUnidad === 'gr' || customUnidad === 'ml') && <label className="food-selector-custom-category">
+                  Tamaño de porción ({customUnidad === 'gr' ? 'g' : 'ml'}, opcional)
+                  <input type="number" min="0.001" max="10000" step="any"
+                    value={customSourceFood.unidad === customUnidad ? customSourceFood.cantidadPorcion ?? '' : ''}
+                    onChange={event => setCustomSourceFood({ ...customSourceFood, unidad: customUnidad,
+                      cucharasPorcion: undefined, cantidadPorcion: event.target.value === '' ? undefined : event.target.valueAsNumber })} />
+                </label>}
+              </div>}
+
               <label className="food-selector-custom-category">
                 Categoría
                 <select value={customGrupo} onChange={(e) => setCustomGrupo(e.target.value as FoodGroup)}>
@@ -1089,7 +1267,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                     min="0.001"
                     step="any"
                     value={customCantidadBase}
-                    onChange={(e) => setCustomCantidadBase(Number(e.target.value) || 100)}
+                    onChange={(e) => setCustomCantidadBase(e.target.value === '' ? '' : e.target.valueAsNumber)}
                     style={{
                       width: '100%',
                       background: 'rgba(0, 0, 0, 0.4)',
@@ -1108,6 +1286,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   </label>
                   <select
                     aria-label="Unidad de medida"
+                    required
                     value={customUnidad === 'cápsula' ? 'capsula' : customUnidad}
                     onChange={(e) => {
                       const newUnidad = e.target.value;
@@ -1129,6 +1308,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                       fontSize: '13px',
                     }}
                   >
+                    <option value="" disabled>Selecciona la unidad</option>
                     <option value="gr">Gramos (gr)</option>
                     <option value="ml">Mililitros (ml)</option>
                     <option value="u">Unidad (u)</option>
@@ -1153,8 +1333,10 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   </label>
                   <input
                     type="number"
-                    placeholder="Auto"
+                    placeholder={hasCapturedLabel ? undefined : 'Auto'}
                     min="0"
+                    step="any"
+                    required={hasCapturedLabel}
                     aria-label="Calorías"
                     value={customCalorias}
                     onChange={(e) => setCustomCalorias(e.target.value === '' ? '' : Number(e.target.value))}
@@ -1176,7 +1358,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   </label>
                   <input
                     type="number"
-                    step="0.1"
+                    step="any"
                     placeholder="0"
                     min="0"
                     required
@@ -1201,7 +1383,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   </label>
                   <input
                     type="number"
-                    step="0.1"
+                    step="any"
                     placeholder="0"
                     min="0"
                     required
@@ -1226,7 +1408,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
                   </label>
                   <input
                     type="number"
-                    step="0.1"
+                    step="any"
                     placeholder="0"
                     min="0"
                     required
@@ -1265,7 +1447,7 @@ export const FoodSelectorModal: React.FC<FoodSelectorModalProps> = ({
 
               <button
                 type="submit"
-                disabled={savingCustom}
+                disabled={savingCustom || readingCustomLabel}
                 style={{
                   marginTop: '8px',
                   background: 'var(--theme-primary, #91b6a1)',

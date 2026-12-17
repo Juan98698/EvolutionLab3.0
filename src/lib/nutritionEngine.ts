@@ -902,7 +902,7 @@ export function copyNutritionDay(
 /**
  * Validador y saneador de alimentos (Atwater & integridad de datos de comunidad)
  */
-export function validateAndSanitizeFood(food: Partial<FoodItem>): {
+export function validateAndSanitizeFood(food: Partial<FoodItem>, keepPrintedPrecision = false): {
   valid: boolean;
   food?: FoodItem;
   warning?: string;
@@ -949,10 +949,10 @@ export function validateAndSanitizeFood(food: Partial<FoodItem>): {
     unidad,
     cantidadPorcion: food.cantidadPorcion,
     ...(food.cucharasPorcion && unidad === 'gr' && food.cantidadPorcion ? { cucharasPorcion: food.cucharasPorcion } : {}),
-    caloriasBase: Math.round(calorias),
-    proteinaBase: round1(proteina),
-    carbohidratosBase: round1(carbohidratos),
-    grasaBase: round1(grasa),
+    caloriasBase: keepPrintedPrecision ? calorias : Math.round(calorias),
+    proteinaBase: keepPrintedPrecision ? proteina : round1(proteina),
+    carbohidratosBase: keepPrintedPrecision ? carbohidratos : round1(carbohidratos),
+    grasaBase: keepPrintedPrecision ? grasa : round1(grasa),
     esPersonalizado: Boolean(food.esPersonalizado),
     fuente: food.fuente || 'Manual',
     marca: food.marca,

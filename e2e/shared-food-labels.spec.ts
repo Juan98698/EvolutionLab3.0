@@ -8,6 +8,110 @@ function labelPicture(name: string) {
   return { name, mimeType: 'image/png', buffer: readFileSync(new URL(`./fixtures/${name}`, import.meta.url)) };
 }
 
+async function openCreateFood(page: Page) {
+  await page.goto('/trainer?preview=trainer');
+  const athlete = page.getByRole('article', { name: 'Atleta Valeria R.' });
+  await athlete.getByText('Seguimiento y herramientas').click();
+  await athlete.getByRole('button', { name: 'Nutrición', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan nutricional de Valeria R.' });
+  await planner.getByRole('button', { name: /Agregar alimento/i }).first().click();
+  const selector = page.getByRole('dialog', { name: /Agregar alimento a/ });
+  await selector.getByRole('button', { name: /Crear/i }).click();
+  return selector;
+}
+
+test('Crear alimento autocompleta el producto al escanear su código', async ({ page }, testInfo) => {
+  const code = '0708470387644';
+  const useCamera = testInfo.project.name === 'chromium';
+  if (useCamera) await mockBarcodeCamera(page, code);
+  await page.route('**/api/food-search?*', route => route.fulfill({ json: { product: {
+    code, product_name: 'Bebida de prueba', brands: 'Marca de prueba', nutrition_data_per: '100ml',
+    serving_quantity: 200, serving_quantity_unit: 'ml',
+    nutriments: { 'energy-kcal_100g': 90, proteins_100g: 0, carbohydrates_100g: 22, fat_100g: 0 },
+  } } }));
+  await page.route('https://test.supabase.co/rest/v1/alimentos_compartidos*', route => route.fulfill({ json: [] }));
+  const selector = await openCreateFood(page);
+  await selector.getByRole('button', { name: 'Escanear código de barras' }).click();
+  if (useCamera) await selector.getByRole('button', { name: 'Activar cámara' }).click();
+  else {
+    await selector.getByLabel('Código de barras del empaque').fill(code);
+    await selector.getByRole('button', { name: 'Consultar producto' }).click();
+  }
+  await expect(selector.getByLabel('Nombre del alimento o receta')).toHaveValue(/Bebida de prueba/, { timeout: 15000 });
+  await expect(selector.getByLabel('Marca (opcional)')).toHaveValue('Marca de prueba');
+  await expect(selector.getByLabel('Cantidad base')).toHaveValue('100');
+  await expect(selector.getByLabel('Unidad de medida')).toHaveValue('ml');
+  await expect(selector.getByLabel('Tamaño de porción (ml, opcional)')).toHaveValue('200');
+  await expect(selector.getByLabel('Calorías')).toHaveValue('90');
+  await expect(selector.getByLabel('Proteína (g)')).toHaveValue('0');
+  await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue('22');
+  await expect(selector.getByLabel('Grasa (g)')).toHaveValue('0');
+});
+
+for (const action of ['Tomar foto', 'Subir imagen']) {
+  test(`Crear alimento recorta el JPEG y carga la respuesta de Gemini desde ${action}`, async ({ page }) => {
+    test.skip(process.env.VITE_NUTRITION_LABEL_AI !== 'true', 'Requiere habilitar la lectura Gemini en el servidor de pruebas.');
+    let requests = 0;
+    let views: string[] = [];
+    await page.route('**/api/food-label', async route => {
+      requests++;
+      const request = route.request();
+      const { image, secondView, purpose } = request.postDataJSON();
+      expect(request.headers().authorization).toBe('Bearer mock-jwt');
+      expect(purpose).toBe('personal');
+      expect(image).toMatch(/^\/9j\//);
+      expect(secondView).toMatch(/^\/9j\//);
+      views = [image, secondView];
+      await route.fulfill({ json: { autoAccept: false, reading: {
+        values: { cantidad_base: '100', unidad: 'gr', calorias: '128', proteina: '10', carbohidratos: '6', grasa: '7' },
+        multipleColumns: false,
+      } } });
+    });
+    const selector = await openCreateFood(page);
+    const chooser = page.waitForEvent('filechooser');
+    const camera = action === 'Tomar foto';
+    await selector.getByRole('button', { name: action, exact: true }).click();
+    await (await chooser).setFiles(labelPicture(camera ? 'nutrition-label-two-columns.png' : 'nutrition-label.png'));
+    await expect(selector.getByLabel('Calorías')).toHaveValue('128', { timeout: 30_000 });
+    await expect(selector.getByLabel('Proteína (g)')).toHaveValue('10');
+    await expect(selector.getByLabel('Carbohidratos (g)')).toHaveValue('6');
+    await expect(selector.getByLabel('Grasa (g)')).toHaveValue('7');
+    await expect(selector.getByLabel('Nombre del alimento o receta')).toHaveValue('');
+    await expect(selector.getByText(/nombre del alimento/, { exact: false }).last()).toBeVisible();
+    expect(requests).toBe(1);
+    const sizes = await page.evaluate(payloads => Promise.all(payloads.map(async data => {
+      const image = new Image();
+      image.src = `data:image/jpeg;base64,${data}`;
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    })), views);
+    expect(sizes[0]).toEqual(sizes[1]);
+    expect(sizes[0][0]).toBeLessThan(camera ? 1100 : 600);
+    expect(sizes[0][1]).toBeLessThan(camera ? 1300 : 490);
+  });
+}
+
+test('Crear alimento conserva en el dispositivo una foto sin tabla reconocible', async ({ page }) => {
+  test.skip(process.env.VITE_NUTRITION_LABEL_AI !== 'true', 'Requiere habilitar la lectura Gemini en el servidor de pruebas.');
+  const requests: string[] = [];
+  await page.route('**/api/food-label', async route => {
+    requests.push(route.request().url());
+    await route.fulfill({ status: 503 });
+  });
+  const selector = await openCreateFood(page);
+  const whitePng = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.getContext('2d')!.fillStyle = 'white';
+    canvas.getContext('2d')!.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await selector.getByLabel('Imagen de la tabla nutricional').setInputFiles({
+    name: 'sin-tabla.png', mimeType: 'image/png', buffer: Buffer.from(whitePng, 'base64'),
+  });
+  await expect(selector.getByText(/Encuadra solo la tabla nutricional/)).toBeVisible({ timeout: 30_000 });
+  expect(requests).toEqual([]);
+});
+
 test('Supermercado lee la tabla localmente y reutiliza la ficha revisada por código', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const useCamera = testInfo.project.name === 'chromium';

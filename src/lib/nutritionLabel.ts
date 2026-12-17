@@ -121,6 +121,15 @@ export interface NutritionLabelReading {
   multipleColumns: boolean;
   columns?: NutritionLabelColumn[];
   serving?: Reference;
+  identity?: { name?: string; brand?: string };
+  scoops?: number;
+  prepared?: boolean;
+}
+
+export function isFoodLabelPhoto(file: File) {
+  const isImage = file.type ? /^image\/(?:jpeg|png|webp|bmp|avif|hei[cf])$/.test(file.type)
+    : /\.(?:jpe?g|png|webp|bmp|avif|hei[cf])$/i.test(file.name);
+  return isImage && file.size <= 20 * 1024 * 1024;
 }
 
 export function applyLabelSuggestion(values: NutritionValues, catalog: LabelDraft | null): NutritionValues {
