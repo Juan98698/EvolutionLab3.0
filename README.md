@@ -60,6 +60,8 @@ npm run dev
 
 Para probar el lector de tablas, configura `VITE_NUTRITION_LABEL_AI=true` y la clave del servidor en `.env.local` o en un entorno de Vercel. Compara los resultados con lo impreso en las etiquetas de la auditoría y en fotos nuevas de celular. Registra cuántas fichas quedan completas y cuántas lecturas aceptadas tienen algún error. Luego habilita `GEMINI_NUTRITION_AUTO_ACCEPT` para el guardado directo. El lector local se usa si la API no está disponible.
 
+El navegador localiza y recorta la tabla antes de solicitar la lectura a Gemini. Ambas vistas que recibe la API salen de ese recorte. Si el navegador no puede localizarlo, Supermercado intenta leer la foto en el dispositivo y Crear permite volver a tomarla o ingresar los valores a mano.
+
 ## Estructura
 
 ```

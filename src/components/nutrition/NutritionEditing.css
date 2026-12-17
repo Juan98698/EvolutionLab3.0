@@ -185,13 +185,20 @@
   font-weight: 600;
 }
 
-.food-selector-custom-category select {
+.food-selector-custom-category select, .food-selector-custom-category input {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.15));
   border-radius: 6px;
   background: var(--studio-surface, #121829);
   color: var(--studio-text, white);
+}
+
+.food-selector-captured-barcode {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--studio-muted, #a4b0a8);
+  font-size: 0.8125rem;
 }
 
 .food-selector-custom-portion, .food-selector-custom-macros {

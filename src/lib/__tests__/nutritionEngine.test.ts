@@ -796,6 +796,23 @@ describe('Nutrition Engine — Cálculos, Integridad y Flujo de Principio a Fin'
   });
 
   describe('8. Resiliencia de Modificación de Cantidad y Auto-curación de Alimentos (Aguacate Hass fix)', () => {
+    it.each([
+      ['evo_custom_0001', 'Maní Salado', 'Cereales y Tubérculos', 30, 'gr', 186, 7.9, 4.8, 15],
+      ['evo_custom_0031', 'Hígado de Cerdo Cocido o Asado', 'Carnes y Aves', 100, 'gr', 132, 29, 1.1, 1.3],
+      ['evo_custom_0012', 'Huevo entero AAA (una unidad)', 'Huevos', 1, 'u', 92, 8.5, 0.5, 6.2],
+      ['evo_custom_0013', 'Huevo entero AA (una unidad)', 'Huevos', 1, 'u', 84, 7.4, 0.5, 5.8],
+    ] as const)('conserva los valores históricos de %s aunque cambie su ficha del catálogo',
+      (foodId, nombre, grupo, cantidad, unidad, calorias, proteina, carbohidratos, grasa) => {
+        const original: MealFoodItem = {
+          id: 'historical-serving', foodId, nombre, grupo, cantidad, cantidadBase: cantidad, unidad,
+          calorias, proteina, carbohidratos, grasa,
+        };
+        const plan = createPlanFromValuation('client-1', null);
+        plan.datos_plan.days.lunes.meals[0].foods.push(original);
+        const restored = healPlanFoodItems(plan).datos_plan.days.lunes.meals[0].foods[0];
+        expect(restored).toMatchObject(original);
+      });
+
     it.each([true, false])('conserva el atún de una dieta anterior al reabrirla (con base guardada: %s)', (hasBase) => {
       const historical: MealFoodItem = {
         id: 'historical-tuna', foodId: 'evo_food_0464', nombre: 'Atún en aceite (Escurrido,AC.Soja)',

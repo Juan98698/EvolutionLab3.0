@@ -3,9 +3,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import handler from '../food-label';
 import type { VercelRequest, VercelResponse } from '../_lib/types';
 
+const { nextUser } = vi.hoisted(() => {
+  let id = 0;
+  return { nextUser: () => `trainer-${++id}` };
+});
 vi.mock('../_lib/verifyAuth', () => ({
   verifyAuth: async (req: VercelRequest) => req.headers.authorization
-    ? { user: { id: 'trainer' } } : { error: 'Acceso no autorizado.', status: 401 },
+    ? { user: { id: nextUser() } } : { error: 'Acceso no autorizado.', status: 401 },
   isAuthError: (result: object) => 'error' in result,
 }));
 
@@ -16,18 +20,88 @@ const per100 = { base: '100', cantidad: '100', unidad: 'g', calorias: '42', prot
 const perServing = { base: 'porcion', ...serving, calorias: '13', proteina: '2,6', carbohidratos: '0,6', grasa: '0' };
 
 function answer(...columnas: unknown[]) {
+  return geminiAnswer({ porcion: serving, columnas, formato_especial: false });
+}
+
+function geminiAnswer(payload: unknown) {
   return Response.json({ status: 'completed', steps: [{ type: 'model_output', content: [{
-    type: 'text', text: JSON.stringify({ porcion: serving, columnas, formato_especial: false }),
+    type: 'text', text: JSON.stringify(payload),
   }] }] });
 }
 
-async function post(authorized = true, body = { image: original, secondView: adjusted }) {
+async function post(authorized = true, body: { image: string; secondView: string; purpose?: 'personal' } = { image: original, secondView: adjusted }) {
   const response: VercelResponse = {
     setHeader: vi.fn(), status: vi.fn(() => response), json: vi.fn(() => response), end: vi.fn(),
   };
   await handler({ method: 'POST', body, query: {}, headers: authorized ? { authorization: 'Bearer token' } : {} }, response);
   return response;
 }
+
+it('usa Gemini 4 Hydrogen una sola vez por foto en Crear, con las dos vistas y la identidad impresa', async () => {
+  vi.stubEnv('GEMINI_NUTRITION_MODEL', 'gemini-3.5-flash-lite');
+  const fetch = vi.fn().mockResolvedValueOnce(geminiAnswer({
+    porcion: serving, columnas: [perServing, per100], formato_especial: false, nombre: 'Yogur natural', marca: 'Marca de prueba',
+  }));
+  vi.stubGlobal('fetch', fetch);
+
+  const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
+
+  expect(response.json).toHaveBeenCalledWith({ autoAccept: false, reading: expect.objectContaining({
+    serving: { cantidad_base: '30', unidad: 'gr' },
+    identity: { name: 'Yogur natural', brand: 'Marca de prueba' },
+    values: { cantidad_base: '100', unidad: 'gr', calorias: '42', proteina: '8.8', carbohidratos: '2', grasa: '0' },
+  }) });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: 'gemini-4-hydrogen', store: false, input: [
+    expect.any(Object), { type: 'image', data: original }, { type: 'image', data: adjusted },
+  ] });
+});
+
+it('carga una tabla por 100 ml sin suponer un nombre, una porción o un nutriente ausente', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(geminiAnswer({
+    porcion: { cantidad: null, unidad: null }, columnas: [{ ...per100, unidad: 'ml', grasa: null }],
+    nombre: 'Información nutricional', marca: null,
+  })));
+  const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
+  const { reading } = vi.mocked(response.json).mock.calls[0][0];
+  expect(reading.values).toEqual({ cantidad_base: '100', unidad: 'ml', calorias: '42', proteina: '8.8', carbohidratos: '2' });
+  expect(reading).not.toHaveProperty('identity');
+  expect(reading).not.toHaveProperty('serving');
+});
+
+it('omite una cifra que contradice la otra columna y conserva los otros nutrientes', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(answer(per100, { ...perServing, proteina: '26' })));
+  const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
+  const { reading } = vi.mocked(response.json).mock.calls[0][0];
+  expect(reading.values).toEqual({ cantidad_base: '100', unidad: 'gr', calorias: '42', carbohidratos: '2', grasa: '0' });
+  expect(reading.columns[1].values).not.toHaveProperty('proteina');
+});
+
+it('conserva el peso y el número de cucharas impresos del producto como se vende', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(geminiAnswer({
+    porcion: serving, columnas: [perServing], formato_especial: true, cucharas: '1,5',
+  })));
+  const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
+  expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ reading: expect.objectContaining({
+    serving: { cantidad_base: '30', unidad: 'gr' }, scoops: 1.5,
+    values: expect.objectContaining({ cantidad_base: '30', calorias: '13' }),
+  }) }));
+});
+
+it('conserva una base preparada explícita sin convertir el agua de la mezcla en una porción', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(geminiAnswer({
+    preparado: true, porcion: { cantidad: null, unidad: null }, formato_especial: true,
+    columnas: [
+      { ...per100, unidad: 'ml', calorias: '61', proteina: '13', carbohidratos: '0.9', grasa: '0.6' },
+      { ...perServing, cantidad: null, unidad: null, calorias: '122' },
+    ],
+  })));
+  const response = await post(true, { image: original, secondView: adjusted, purpose: 'personal' });
+  const { reading } = vi.mocked(response.json).mock.calls[0][0];
+  expect(reading.prepared).toBe(true);
+  expect(reading.values).toEqual({ cantidad_base: '100', unidad: 'ml', calorias: '61', proteina: '13', carbohidratos: '0.9', grasa: '0.6' });
+  expect(reading).not.toHaveProperty('serving');
+});
 
 beforeEach(() => {
   vi.stubEnv('GEMINI_API_KEY', 'test-key');

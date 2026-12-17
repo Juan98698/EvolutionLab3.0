@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from './_lib/types';
 import { isAuthError, verifyAuth } from './_lib/verifyAuth.js';
-import { DEFAULT_FOOD_LABEL_MODEL, isFreeFoodLabelModel, readGeminiFoodLabel } from './_lib/geminiFoodLabel.js';
+import { DEFAULT_FOOD_LABEL_MODEL, isFreeFoodLabelModel, readGeminiFoodLabel, readGeminiPersonalFoodLabel } from './_lib/geminiFoodLabel.js';
 
 const maxImageLength = 1_750_000;
 const photoRequests = new Map<string, number[]>();
@@ -31,9 +31,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const auth = await verifyAuth(req);
     if (isAuthError(auth)) return res.status(auth.status).json({ error: auth.error });
-    const { image, secondView } = req.body ?? {};
+    const { image, secondView, purpose } = req.body ?? {};
     if (!isJpeg(image) || !isJpeg(secondView)) return res.status(400).json({ error: 'La foto debe estar en formato JPEG.' });
     if (!allowPhoto(auth.user.id)) return res.status(429).json({ error: 'Se alcanzó el límite temporal de fotos.' });
+    if (purpose === 'personal') {
+      const reading = await readGeminiPersonalFoodLabel(key, image, secondView);
+      return res.status(200).json({ reading, autoAccept: false });
+    }
     const reading = await readGeminiFoodLabel(key, model, image, secondView);
     if (reading === undefined) return res.status(422).json({ error: 'La etiqueta requiere el lector de producto preparado o cuchara medidora.' });
     return res.status(200).json({ reading, autoAccept: Boolean(reading) && process.env.GEMINI_NUTRITION_AUTO_ACCEPT === 'true' });

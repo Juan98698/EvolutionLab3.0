@@ -2,9 +2,9 @@ import { createWorker, OEM, PSM } from 'tesseract.js';
 import workerPath from 'tesseract.js/dist/worker.min.js?url';
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url';
 import { FOOD_OCR_LANGUAGE_DIRECTORY } from './foodOcrAssets';
-import { columnBasis, LABEL_NUTRIENTS, readNutritionLabel, readTextNutritionLabel, type NutritionLabelReading } from './nutritionLabel';
+import { columnBasis, labelNutrient, LABEL_NUTRIENTS, readNutritionLabel, readTextNutritionLabel, type NutritionLabelReading } from './nutritionLabel';
 import { readRuledFoodLabel } from './foodLabelGridOcr';
-import { findFoodLabelGrid } from './foodLabelGridGeometry';
+import { findFoodLabelGrid, type LabelBox } from './foodLabelGridGeometry';
 import { cropLabel } from './foodLabelCellImage';
 import { normalizeLabelLighting } from './foodLabelLighting';
 import { labelCanvas } from './foodLabelCanvas';
@@ -55,8 +55,8 @@ function textPanels(canvas: HTMLCanvasElement, blocks: Block[]) {
   return panels;
 }
 
-export async function recognizeFoodLabel(photo: File, signal: AbortSignal, onPartial?: (result: NutritionLabelReading) => void): Promise<NutritionLabelReading> {
-  const canvas = await labelCanvas(photo, signal);
+async function withLabelWorker<Result>(signal: AbortSignal,
+  read: (worker: Awaited<ReturnType<typeof createWorker>>, interrupted: Promise<never>) => Promise<Result>): Promise<Result> {
   signal.throwIfAborted();
 
   let stop: () => void = () => undefined;
@@ -72,6 +72,51 @@ export async function recognizeFoodLabel(photo: File, signal: AbortSignal, onPar
   try {
     const worker = await Promise.race([creatingWorker, interrupted]);
     await Promise.race([worker.setParameters({ preserve_interword_spaces: '1' }), interrupted]);
+    return await read(worker, interrupted);
+  } finally {
+    signal.removeEventListener('abort', stop);
+    void creatingWorker.then(worker => worker.terminate()).catch(() => undefined);
+  }
+}
+
+export function locateFoodLabelText(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<LabelBox | undefined> {
+  return withLabelWorker(signal, async (worker, interrupted) => {
+    await Promise.race([worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT }), interrupted]);
+    const { data } = await Promise.race([worker.recognize(canvas, {}, { blocks: true }), interrupted]);
+    const lines = (data.blocks ?? []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines));
+    const nutrients = lines.map(line => ({ key: labelNutrient(line.text), box: line.bbox })).filter(line => line.key);
+    if (nutrients.length < 3 || new Set(nutrients.map(line => line.key)).size !== nutrients.length) return undefined;
+
+    const boxes = nutrients.map(line => line.box).sort((a, b) => a.y0 - b.y0);
+    const top = boxes[0].y0;
+    const bottom = Math.max(...boxes.map(box => box.y1));
+    const left = Math.min(...boxes.map(box => box.x0));
+    const right = Math.max(...boxes.map(box => box.x1));
+    const heights = boxes.map(box => box.y1 - box.y0).sort((a, b) => a - b);
+    const lineHeight = heights[Math.floor(heights.length / 2)];
+    if (boxes.some((box, index) => box.x0 - left > 3 * lineHeight ||
+      (index > 0 && box.y0 - boxes[index - 1].y1 > 6 * lineHeight))) return undefined;
+
+    // The serving details may sit above the macros, and values can occupy a separate column.
+    for (const { text, bbox } of lines) {
+      if (bbox.y1 < top - 6 * lineHeight || bbox.y0 > bottom || bbox.x0 < left - lineHeight || bbox.x0 > right + 3 * lineHeight) continue;
+      const value = text.trim();
+      if (/^(?:informaci[oó]n nutricional|tabla nutricional|nutrition facts|(?:tama[ñn]o|n[úu]mero) de porci[oó]n|serving size|(?:por|per)\s+(?:\d|porci[oó]n|serving))/i.test(value) ||
+        /^(?:[<>≤≥]\s*)?\d[\d., ]*(?:kcal|kj|mg|ml|g|%)?$/i.test(value)) boxes.push(bbox);
+    }
+    const margin = lineHeight / 3;
+    return {
+      top: Math.max(0, Math.floor(Math.min(...boxes.map(box => box.y0)) - margin)),
+      bottom: Math.min(canvas.height, Math.ceil(Math.max(...boxes.map(box => box.y1)) + margin)),
+      left: Math.max(0, Math.floor(Math.min(...boxes.map(box => box.x0)) - margin)),
+      right: Math.min(canvas.width, Math.ceil(Math.max(...boxes.map(box => box.x1)) + margin)),
+    };
+  });
+}
+
+export async function recognizeFoodLabel(photo: File, signal: AbortSignal, onPartial?: (result: NutritionLabelReading) => void): Promise<NutritionLabelReading> {
+  const canvas = await labelCanvas(photo, signal);
+  return withLabelWorker(signal, async (worker, interrupted) => {
     const readText = async (image: HTMLCanvasElement, mode: PSM) => {
       await Promise.race([worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: '' }), interrupted]);
       const { data } = await Promise.race([worker.recognize(image, {}, { text: true, blocks: mode === PSM.SPARSE_TEXT }), interrupted]);
@@ -165,8 +210,5 @@ export async function recognizeFoodLabel(photo: File, signal: AbortSignal, onPar
     if (physicalColumns && !primary.columns && !fallback.columns) return { values: {}, multipleColumns: true };
     if (fallback.multipleColumns !== primary.multipleColumns) return fallback.multipleColumns ? fallback : primary;
     return detectedNutrients(fallback) > detectedNutrients(primary) ? fallback : primary;
-  } finally {
-    signal.removeEventListener('abort', stop);
-    void creatingWorker.then(worker => worker.terminate()).catch(() => undefined);
-  }
+  });
 }

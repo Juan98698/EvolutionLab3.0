@@ -6,7 +6,7 @@ import { findFoodByBarcode, hasBarcodeMacros, hasBarcodeNutrition, publishShared
 import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
 import { formatFoodUnitServing, getFoodGramsPerUnit } from '../../lib/foodUnitPortion';
-import { applyLabelSuggestion, completeMatchingLabelColumns, EMPTY_LABEL, LABEL_NUTRIENTS, missingLabelFields, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
+import { applyLabelSuggestion, completeMatchingLabelColumns, EMPTY_LABEL, isFoodLabelPhoto, LABEL_NUTRIENTS, missingLabelFields, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
 import { calculatePortionMacros } from '../../lib/nutritionEngine';
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
 import './SharedFoodCapture.css';
@@ -21,6 +21,7 @@ interface SharedFoodCaptureProps {
   onBack: () => void;
   onSelect: (food: FoodItem) => void;
   onSave: (food: FoodItem, update?: boolean) => Promise<void>;
+  onPersonalBarcode?: (code: string, match: Awaited<ReturnType<typeof findFoodByBarcode>>) => void;
   savingToLibrary: boolean;
 }
 
@@ -43,7 +44,7 @@ function labelDraft(food?: FoodItem, identity?: BarcodeFoodLookup | null): Label
     ...(identity?.unidad === 'ml' && { grupo: 'Bebidas y Varios' }), ...identity?.nutrition };
 }
 
-export default function SharedFoodCapture({ initialBarcode, initialMode, initialFood, initialIdentity, library, sharedCatalog, onBack, onSelect, onSave, savingToLibrary }: SharedFoodCaptureProps) {
+export default function SharedFoodCapture({ initialBarcode, initialMode, initialFood, initialIdentity, library, sharedCatalog, onBack, onSelect, onSave, onPersonalBarcode, savingToLibrary }: SharedFoodCaptureProps) {
   const [step, setStep] = useState<Step>(initialMode === 'label' ? { name: 'label' } : { name: 'barcode' });
   const [code, setCode] = useState(normalizeFoodBarcode(initialBarcode) ? initialBarcode : '');
   const [draft, setDraft] = useState<LabelDraft>(() => labelDraft(initialFood, initialIdentity));
@@ -149,7 +150,8 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     try {
       const match = await findFoodByBarcode(input, library, sharedCatalog, reportExternalLookup);
       if (!active.current) return;
-      if (match.food && hasBarcodeMacros(match.food)) setStep({ name: 'product', food: match.food, lookupStartedAt });
+      if (onPersonalBarcode) onPersonalBarcode(gtin, match);
+      else if (match.food && hasBarcodeMacros(match.food)) setStep({ name: 'product', food: match.food, lookupStartedAt });
       else if (match.identity) setStep({ name: 'incomplete', identity: match.identity, lookupFailed: match.lookupFailed });
       else {
         setDraft(EMPTY_LABEL);
@@ -266,9 +268,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
-    const isImage = file.type ? /^image\/(?:jpeg|png|webp|bmp|avif|hei[cf])$/.test(file.type)
-      : /\.(?:jpe?g|png|webp|bmp|avif|hei[cf])$/i.test(file.name);
-    if (!isImage || file.size > 20 * 1024 * 1024) {
+    if (!isFoodLabelPhoto(file)) {
       setError('Elige una foto de hasta 20 MB, en JPG, PNG, WebP, BMP, AVIF o HEIC.');
       return;
     }
@@ -486,9 +486,9 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const barcodeInput = <label>Código de barras del empaque<input value={code} inputMode="numeric" maxLength={24} autoComplete="off"
     onChange={event => changeCode(event.target.value)} required readOnly={step.name === 'label' && Boolean(catalogDraft)} /></label>;
 
-  return <section className="shared-food-capture" aria-label="Ficha de supermercado">
+  return <section className="shared-food-capture" aria-label={onPersonalBarcode ? 'Escáner de código de barras' : 'Ficha de supermercado'}>
     <button className="food-selector-label-entry shared-food-back" type="button" disabled={saving || savingToLibrary} onClick={goBack}>
-      {step.name === 'label' && step.previousProduct ? 'Volver a la ficha' : 'Volver a Supermercado'}
+      {onPersonalBarcode ? 'Volver a Crear alimento' : step.name === 'label' && step.previousProduct ? 'Volver a la ficha' : 'Volver a Supermercado'}
     </button>
     {step.name === 'barcode' && <>
       <h3>Código de barras</h3>
