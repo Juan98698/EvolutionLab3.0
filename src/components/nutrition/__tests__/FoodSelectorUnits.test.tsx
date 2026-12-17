@@ -5,8 +5,12 @@ import { FoodSelectorModal } from '../FoodSelectorModal';
 
 vi.mock('../../../data/foodCatalog', async () => {
   const { default: catalog } = await import('../../../data/masterFoodCatalog.json');
+  const displayedIds = new Set([
+    'evo_food_0162', 'evo_food_0464', 'evo_food_0550', 'evo_food_1383',
+    'evo_food_1703', 'evo_food_1719', 'evo_food_1734',
+  ]);
   return {
-    BASE_FOOD_CATALOG: catalog.filter(food => ['evo_food_0464', 'evo_food_0550', 'evo_food_1383'].includes(food.id)),
+    BASE_FOOD_CATALOG: catalog.filter(food => displayedIds.has(food.id)),
     PENDING_FOOD_CATALOG: [],
   };
 });
@@ -214,6 +218,27 @@ describe('FoodSelectorModal — Unidades de Medida en Creación de Alimentos', (
     expect(onAddFoodMock).toHaveBeenLastCalledWith(expect.objectContaining({
       foodId: 'evo_food_0464', unidad: 'gr', cantidad: 113, cantidadBase: 113,
       calorias: 140, proteina: 23, carbohidratos: 0, grasa: 5,
+    }));
+  });
+
+  it.each([
+    ['Carne de Res / Vacuno', 'punta de anca parrilla', /^Punta de anca/, 'evo_food_1703', 578, 52.8, 0, 39],
+    ['Carne de Res / Vacuno', 'churrasco asado', /^Churrasco/, 'evo_food_0162', 350, 66.4, 0.8, 9],
+    ['Carne de Cerdo', 'canon frito', /^Cañón de cerdo/, 'evo_food_1719', 512, 65.8, 0, 27.8],
+    ['Carne de Cordero / Ovino', 'jarrete estofado', /^Jarrete delantero/, 'evo_food_1734', 418, 66.6, 0, 16.8],
+  ] as const)('agrega 200 g de %s al buscar %s', async (group, query, name, foodId, calorias, proteina, carbohidratos, grasa) => {
+    render(<FoodSelectorModal isOpen onClose={onCloseMock} mealName="Desayuno" onAddFood={onAddFoodMock} />);
+    const search = await screen.findByRole('textbox', { name: 'Buscar por nombre, marca o código de barras' });
+    await screen.findByRole('option', { name: new RegExp(group) });
+    fireEvent.change(screen.getByTitle('Filtrar por categoría o grupo de alimentos'), { target: { value: group } });
+    fireEvent.change(search, { target: { value: query } });
+    const cut = screen.getByRole('button', { name });
+    expect(cut).toHaveTextContent('Base: 100 gr');
+    fireEvent.click(cut);
+    fireEvent.change(screen.getByLabelText('Cantidad a agregar'), { target: { value: '200' } });
+    fireEvent.click(screen.getByRole('button', { name: /agregar a.*desayuno/i }));
+    expect(onAddFoodMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      foodId, unidad: 'gr', cantidad: 200, cantidadBase: 100, calorias, proteina, carbohidratos, grasa,
     }));
   });
 

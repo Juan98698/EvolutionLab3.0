@@ -39,13 +39,13 @@ describe('Nutrición 3.0: Opciones 4, 5 y 6 — Plantillas, WhatsApp y Calidad d
   });
 
   /* =========================================================================
-     OPCIÓN 6: CORRECCIÓN Y CONTROL DE CALIDAD EN EL CATÁLOGO DE 1.740 ALIMENTOS
+     OPCIÓN 6: CORRECCIÓN Y CONTROL DE CALIDAD EN EL CATÁLOGO MAESTRO
      ========================================================================= */
   describe('Opción 6: Verificación de Integridad y Erratas del Catálogo', () => {
-    it('debe contener exactamente 1.740 alimentos en el catálogo maestro', () => {
+    it('debe contener exactamente 1.775 alimentos en el catálogo maestro', () => {
       expect(masterFoodCatalog).toBeDefined();
       expect(Array.isArray(masterFoodCatalog)).toBe(true);
-      expect(masterFoodCatalog.length).toBe(1740);
+      expect(masterFoodCatalog).toHaveLength(1775);
     });
 
     it('debe tener corregida la errata de Anchoas en aceite (evo_food_0456)', () => {

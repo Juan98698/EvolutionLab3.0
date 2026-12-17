@@ -639,7 +639,7 @@ describe('Nutrition Planner & Food Selector Mobile Responsiveness Test Suite', (
   describe('Master Food Catalog Integrity & Sanitization', () => {
     it('guarantees clean EvolutionLab ID prefixes and zero third-party residuals', async () => {
       const rawCatalog = (await import('../../../data/masterFoodCatalog.json')).default;
-      expect(rawCatalog.length).toBe(1740);
+      expect(rawCatalog).toHaveLength(1775);
 
       // Zero nfs_ IDs
       const nfsItems = rawCatalog.filter((f: any) => f.id.startsWith('nfs_'));
