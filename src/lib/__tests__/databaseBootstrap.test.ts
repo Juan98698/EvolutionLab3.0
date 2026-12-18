@@ -52,12 +52,13 @@ it('reconstruye el esquema histórico desde una base de pruebas vacía', async (
         const sql = readFileSync(resolve(dirname(entrypoint), include[1]), 'utf8');
         await db.exec(sql);
       } catch (error) {
-        throw new Error(`No se pudo aplicar ${include[1]}`, { cause: error });
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`No se pudo aplicar ${include[1]}: ${message}`);
       }
     }
 
     const { rows: tables } = await db.query<{ relname: string; relrowsecurity: boolean }>(`
-      SELECT c.relname::text, c.relrowsecurity
+      SELECT c.relname::text AS relname, c.relrowsecurity
       FROM pg_class AS c
       JOIN pg_namespace AS n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind = 'r'
