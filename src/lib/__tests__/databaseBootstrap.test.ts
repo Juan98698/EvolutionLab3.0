@@ -1,11 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
-const entrypoint = resolve('supabase/bootstrap/legacy-core.sql');
+const entrypoint = resolve('supabase/bootstrap/rebuild.sql');
 
-it('reconstruye el esquema histórico desde una base de pruebas vacía', async () => {
+it('reconstruye el esquema de aplicación y ejecuta todos los SQL de migración', async () => {
   const db = new PGlite();
 
   try {
@@ -16,6 +16,7 @@ it('reconstruye el esquema histórico desde una base de pruebas vacía', async (
       CREATE ROLE service_role BYPASSRLS;
       CREATE SCHEMA auth;
       CREATE SCHEMA storage;
+      GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
 
       CREATE TABLE auth.users (
         id uuid PRIMARY KEY,
@@ -41,19 +42,27 @@ it('reconstruye el esquema histórico desde una base de pruebas vacía', async (
     const includes = readFileSync(entrypoint, 'utf8')
       .split(/\r?\n/)
       .map(line => line.trim())
-      .filter(line => line.length > 0 && !line.startsWith('--'));
+      .filter(line => line.length > 0 && !line.startsWith('--'))
+      .map(line => {
+        const include = /^\\ir ([\w./-]+\.sql)$/.exec(line);
+        if (!include) throw new Error(`Directiva SQL inesperada en el arranque: ${line}`);
+        return include[1];
+      });
 
-    expect(includes.length).toBeGreaterThan(0);
-    for (const line of includes) {
-      const include = /^\\ir (\.\.\/\.\.\/supabase_[a-z0-9_]+\.sql)$/.exec(line);
-      if (!include) throw new Error(`Directiva SQL inesperada en el arranque histórico: ${line}`);
+    const datedMigrations = readdirSync('supabase/migrations')
+      .filter(name => name.endsWith('.sql'))
+      .sort();
+    expect(datedMigrations.length).toBeGreaterThan(0);
+    expect(includes.filter(path => path.startsWith('../migrations/')).map(path => basename(path)))
+      .toEqual(datedMigrations);
 
+    for (const path of includes) {
       try {
-        const sql = readFileSync(resolve(dirname(entrypoint), include[1]), 'utf8');
+        const sql = readFileSync(resolve(dirname(entrypoint), path), 'utf8');
         await db.exec(sql);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`No se pudo aplicar ${include[1]}: ${message}`);
+        throw new Error(`No se pudo aplicar ${path}: ${message}`);
       }
     }
 
@@ -64,21 +73,34 @@ it('reconstruye el esquema histórico desde una base de pruebas vacía', async (
       WHERE n.nspname = 'public' AND c.relkind = 'r'
       ORDER BY c.relname
     `);
-    expect(tables).toEqual([
+    expect(tables).toEqual(expect.arrayContaining([
+      'alimentos_compartidos',
+      'alimentos_personalizados',
+      'coach_invitations',
+      'correcciones_alimentos',
       'data_integrity_alerts',
       'dias_plan',
+      'ejercicios_alias',
       'ejercicios_globales',
       'ejercicios_plan',
       'gamificacion',
+      'payment_ledger',
       'planes',
+      'planes_nutricionales',
+      'plantillas_entrenador',
+      'plantillas_nutricionales',
       'profiles',
       'push_subscriptions',
+      'recetas_nutricionales',
+      'registros_consumo_nutricional',
+      'reportes_alimentos',
       'sesiones_ejercicios',
       'sesiones_historial',
       'suscripciones',
       'sync_health_reports',
       'valoraciones_antropometricas',
-    ].map(relname => ({ relname, relrowsecurity: true })));
+    ].map(relname => ({ relname, relrowsecurity: true }))));
+    expect(tables.filter(table => !table.relrowsecurity)).toEqual([]);
 
     const userId = '00000000-0000-4000-8000-000000000001';
     await db.query(
@@ -90,6 +112,45 @@ it('reconstruye el esquema histórico desde una base de pruebas vacía', async (
       [userId],
     );
     expect(profiles).toEqual([{ nombre: 'Atleta de prueba', rol: 'cliente', modalidad: 'remoto' }]);
+
+    await db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [userId]);
+    await db.exec('SET ROLE authenticated');
+    await db.query(
+      'SELECT public.record_training_session($1, $2, $3::jsonb)',
+      [userId, 'rebuild-session', JSON.stringify({
+        fecha: '2026-12-18',
+        ejercicios: [{
+          nombre_ejercicio: 'Sentadilla',
+          series_reps: [8],
+          descanso: 60,
+          feedback_estimulo: 'good',
+          feedback_recuperacion: 'recovered',
+        }],
+      })],
+    );
+    const { rows: exercises } = await db.query(
+      'SELECT feedback_estimulo, feedback_recuperacion FROM public.sesiones_ejercicios',
+    );
+    expect(exercises).toEqual([{ feedback_estimulo: 'good', feedback_recuperacion: 'recovered' }]);
+
+    const porcion = {
+      nombre: 'Arroz', unidad: 'g', cantidad: 100, calorias: 130, proteina: 2.5,
+      carbohidratos: 28, grasa: 0.3,
+    };
+    const datos = {
+      comida: 'almuerzo',
+      planeado: porcion,
+      referencia: porcion,
+      consumido: { ...porcion, cantidad: 0, calorias: 0, proteina: 0, carbohidratos: 0, grasa: 0 },
+    };
+    await db.query(
+      'SELECT public.registrar_consumo_nutricional($1, current_date, $2, $3::jsonb, now(), $4)',
+      [userId, 'rebuild-arroz', JSON.stringify(datos), '00000000-0000-4000-8000-000000000002'],
+    );
+    const { rows: intake } = await db.query(
+      "SELECT (datos->'consumido'->>'cantidad')::integer AS cantidad FROM public.registros_consumo_nutricional",
+    );
+    expect(intake).toEqual([{ cantidad: 0 }]);
   } finally {
     await db.close();
   }
