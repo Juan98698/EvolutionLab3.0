@@ -82,6 +82,32 @@ Las migraciones nuevas van en `supabase/migrations/` con prefijo de fecha
 (`YYYYMMDD_descripcion.sql`). Los `supabase_*.sql` de la raíz son el historial
 anterior (setup inicial y migraciones v2–v15) y se conservan como referencia.
 
+### Reconstrucción del esquema histórico para pruebas
+
+`supabase/bootstrap/legacy-core.sql` aplica el setup original, las migraciones
+históricas hasta v13 y el módulo de antropometría. El orden se verifica desde
+una base vacía con PostgreSQL embebido y una infraestructura de Auth y Storage
+para pruebas. La prueba se ejecuta en CI como parte de `npm run test:run`.
+
+Para ejecutar solo esta prueba:
+
+```bash
+npm run test:run -- src/lib/__tests__/databaseBootstrap.test.ts
+```
+
+En una instancia nueva y desechable de Supabase local, con Auth y Storage
+inicializados, se puede aplicar el mismo orden con `psql`, usando la URL de
+base de datos local que devuelve `supabase status`:
+
+```bash
+psql "$LOCAL_DB_URL" -v ON_ERROR_STOP=1 --single-transaction -f supabase/bootstrap/legacy-core.sql
+```
+
+El alcance de este paso llega hasta la base histórica. La cadena completa
+requiere el DDL verificado de `plantillas_entrenador` y `ejercicios_alias`, así
+como aplicar los SQL de nutrición en el orden de sus dependencias. Las
+migraciones fechadas y los archivos de Storage quedan fuera de esta prueba.
+
 ## CI
 
 `.github/workflows/ci.yml` corre en cada push y PR a `main`: `tsc`, lint,
