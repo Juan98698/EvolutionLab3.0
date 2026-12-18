@@ -82,6 +82,35 @@ Las migraciones nuevas van en `supabase/migrations/` con prefijo de fecha
 (`YYYYMMDD_descripcion.sql`). Los `supabase_*.sql` de la raíz son el historial
 anterior (setup inicial y migraciones v2–v15) y se conservan como referencia.
 
+### Reconstrucción del esquema de aplicación para pruebas
+
+`supabase/bootstrap/rebuild.sql` ordena el setup original, los SQL históricos
+necesarios y todos los archivos de `supabase/migrations/`. La secuencia incluye
+las definiciones de aplicación recuperadas del catálogo de PostgreSQL para
+plantillas de entrenador, alias de ejercicios y columnas de entrenamiento.
+`20260930_nutrition_templates_and_recipes.sql` incorpora el SQL histórico v15.
+
+La suite de CI ejecuta este orden sobre PostgreSQL embebido con Auth y Storage
+simulados. Comprueba las tablas del esquema público y su RLS, el alta de un
+perfil, el registro de una sesión y un consumo explícito de cero.
+
+```bash
+npm run test:run -- src/lib/__tests__/databaseBootstrap.test.ts
+```
+
+En una instancia nueva y desechable de Supabase local, con Auth y Storage
+inicializados, usa la URL de base de datos local que devuelve `supabase status`:
+
+```bash
+psql "$LOCAL_DB_URL" -v ON_ERROR_STOP=1 -f supabase/bootstrap/rebuild.sql
+```
+
+Cada archivo de migración conserva sus límites de transacción. Si el arranque
+falla, corrige el SQL y vuelve a empezar con otra base de pruebas vacía.
+Los datos de clientes, archivos de Storage y configuración gestionada de
+Supabase quedan fuera de la reconstrucción. Añade cada nueva migración
+fechada al final de la secuencia para que CI la verifique.
+
 ## CI
 
 `.github/workflows/ci.yml` corre en cada push y PR a `main`: `tsc`, lint,
