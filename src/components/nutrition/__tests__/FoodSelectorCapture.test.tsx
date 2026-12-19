@@ -141,9 +141,9 @@ it('puede volver a Crear alimento y subir otra imagen mientras llega una lectura
   const firstSignal = vi.mocked(readFoodLabelWithAi).mock.calls[0][1];
   expect(screen.getByRole('button', { name: 'Subir imagen' })).toBeDisabled();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Catálogo Base' }));
+  fireEvent.click(screen.getByRole('button', { name: /Catálogo \(/ }));
   expect(firstSignal.aborted).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: /Crear alimento/i }));
+  fireEvent.click(screen.getByRole('button', { name: /Crear$/i }));
   expect(screen.getByRole('button', { name: 'Subir imagen' })).toBeEnabled();
   upload('Imagen de la tabla nutricional', { values, multipleColumns: false, identity: { name: 'Lectura nueva' } });
   await screen.findByText('Datos de la etiqueta cargados con Gemini.');
