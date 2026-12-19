@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readFoodLabelWithAi } from '../../../lib/foodLabelAi';
 import { saveCustomFood } from '../../../lib/nutritionEngine';
@@ -130,4 +130,26 @@ it('mantiene disponible el formulario si falla Gemini', async () => {
   expect(screen.getByText(/Gemini no está disponible/)).toBeVisible();
   expect(screen.getByLabelText('Nombre del alimento o receta')).toBeEnabled();
   expect(readFoodLabelWithAi).toHaveBeenCalledTimes(1);
+});
+
+it('puede volver a Crear alimento y subir otra imagen mientras llega una lectura cancelada', async () => {
+  await createFood();
+  let finishFirst!: (value: Awaited<ReturnType<typeof readFoodLabelWithAi>>) => void;
+  vi.mocked(readFoodLabelWithAi).mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }));
+  fireEvent.change(screen.getByLabelText('Foto de la tabla nutricional'), { target: { files: [photo] } });
+  await waitFor(() => expect(readFoodLabelWithAi).toHaveBeenCalledTimes(1));
+  const firstSignal = vi.mocked(readFoodLabelWithAi).mock.calls[0][1];
+  expect(screen.getByRole('button', { name: 'Subir imagen' })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Catálogo Base' }));
+  expect(firstSignal.aborted).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: /Crear alimento/i }));
+  expect(screen.getByRole('button', { name: 'Subir imagen' })).toBeEnabled();
+  upload('Imagen de la tabla nutricional', { values, multipleColumns: false, identity: { name: 'Lectura nueva' } });
+  await screen.findByText('Datos de la etiqueta cargados con Gemini.');
+
+  await act(async () => finishFirst({ reading: {
+    values, multipleColumns: false, identity: { name: 'Lectura cancelada' },
+  }, autoAccept: false }));
+  expect(screen.getByLabelText('Nombre del alimento o receta')).toHaveValue('Lectura nueva');
 });

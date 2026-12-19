@@ -1,0 +1,9 @@
+.food-label-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.food-label-photo-actions button {
+  min-height: 44px;
+}
