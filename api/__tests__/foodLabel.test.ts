@@ -3,10 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import handler from '../food-label';
 import type { VercelRequest, VercelResponse } from '../_lib/types';
 
-const { nextUser } = vi.hoisted(() => {
+const { nextUser, reserveQuota } = vi.hoisted(() => {
   let id = 0;
-  return { nextUser: () => `trainer-${++id}` };
+  return { nextUser: () => `trainer-${++id}`, reserveQuota: vi.fn() };
 });
+vi.mock('../_lib/foodLabelQuota', () => ({ foodLabelQuota: () => reserveQuota }));
 vi.mock('../_lib/verifyAuth', () => ({
   verifyAuth: async (req: VercelRequest) => req.headers.authorization
     ? { user: { id: nextUser() } } : { error: 'Acceso no autorizado.', status: 401 },
@@ -135,6 +136,7 @@ it('conserva una base preparada explícita sin convertir el agua de la mezcla en
 });
 
 beforeEach(() => {
+  reserveQuota.mockReset().mockResolvedValue('allowed');
   vi.stubEnv('GEMINI_API_KEY', 'test-key');
   vi.stubEnv('GEMINI_NUTRITION_MODEL', '');
   vi.stubEnv('GEMINI_NUTRITION_AUTO_ACCEPT', 'false');
@@ -177,17 +179,23 @@ it('confirma una sola columna con Hydrogen después de leer la primera vista con
 });
 
 it.each([
-  ['un decimal contradictorio', [per100, { ...perServing, proteina: '26' }], [per100, perServing]],
-  ['una cifra ausente en ambas lecturas', [{ ...perServing, grasa: null }], [{ ...perServing, grasa: null }]],
-  ['una porción en la unidad equivocada', [per100, { ...perServing, unidad: 'ml' }], [per100, perServing]],
-])('devuelve una lectura vacía ante %s', async (_name, first, second) => {
+  ['un decimal contradictorio', [{ ...perServing, proteina: '26' }], [perServing], 'proteina'],
+  ['una cifra ausente en ambas lecturas', [{ ...perServing, grasa: null }], [{ ...perServing, grasa: null }], 'grasa'],
+  ['una porción en la unidad equivocada', [per100, { ...perServing, unidad: 'ml' }], [per100, perServing], null],
+])('conserva las cifras legibles para revisión ante %s', async (_name, first, second, missing) => {
   const fetch = vi.fn().mockResolvedValueOnce(answer(...first)).mockResolvedValueOnce(answer(...second));
   vi.stubGlobal('fetch', fetch);
   vi.stubEnv('GEMINI_NUTRITION_AUTO_ACCEPT', 'true');
 
   const response = await post();
 
-  expect(response.json).toHaveBeenCalledWith({ autoAccept: false, reading: null });
+  const result = vi.mocked(response.json).mock.calls[0][0];
+  expect(result).toMatchObject({
+    autoAccept: false,
+    reading: { values: { unidad: 'gr', calorias: missing ? '13' : '42' } },
+  });
+  if (missing) expect(result.reading.values).not.toHaveProperty(missing);
+  else expect(result.reading.columns).toEqual([expect.objectContaining({ label: 'Por 100 g' })]);
 });
 
 it('rechaza sesiones e imágenes inválidas antes de enviar una foto, y distingue una caída del proveedor', async () => {
@@ -197,6 +205,7 @@ it('rechaza sesiones e imágenes inválidas antes de enviar una foto, y distingu
   expect((await post(false)).status).toHaveBeenCalledWith(401);
   expect((await post(true, { image: 'no es un JPEG', secondView: adjusted })).status).toHaveBeenCalledWith(400);
   expect(fetch).not.toHaveBeenCalled();
+  expect(reserveQuota).not.toHaveBeenCalled();
   expect((await post()).status).toHaveBeenCalledWith(503);
 });
 
@@ -209,11 +218,15 @@ it('devuelve indisponibilidad sin clave antes de llamar al proveedor', async () 
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it('devuelve indisponibilidad cuando se agota la cuota durante la segunda lectura', async () => {
+it('conserva el borrador si el proveedor limita la segunda lectura', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(answer(perServing)).mockResolvedValueOnce(new Response(null, { status: 429 }));
   vi.stubGlobal('fetch', fetch);
 
-  expect((await post()).status).toHaveBeenCalledWith(503);
+  const response = await post();
+  expect(response.json).toHaveBeenCalledWith({ autoAccept: false, reading: expect.objectContaining({
+    values: expect.objectContaining({ calorias: '13', grasa: '0' }),
+  }) });
+  expect(response.setHeader).toHaveBeenCalledWith('X-Food-Label-Hydrogen', 'attempted');
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
@@ -224,4 +237,54 @@ it('deriva al lector local una etiqueta de producto preparado o de cuchara medid
     }) }],
   }] })));
   expect((await post()).status).toHaveBeenCalledWith(422);
+});
+
+it.each(['account_limit', 'model_limit'])('responde 429 antes de llamar al proveedor ante %s', async status => {
+  reserveQuota.mockResolvedValueOnce(status);
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+
+  expect((await post()).status).toHaveBeenCalledWith(429);
+  expect(reserveQuota).toHaveBeenCalledExactlyOnceWith('flash');
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('usa el lector local cuando no puede reservar la cuota inicial', async () => {
+  reserveQuota.mockRejectedValueOnce(new Error('Base temporalmente indisponible'));
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+
+  expect((await post()).status).toHaveBeenCalledWith(503);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('omite Hydrogen con presupuesto agotado y conserva el borrador (personal=%s)', async personal => {
+  reserveQuota.mockResolvedValueOnce('allowed').mockResolvedValueOnce('model_limit');
+  const fetch = vi.fn().mockResolvedValueOnce(answer({ ...perServing, grasa: null }));
+  vi.stubGlobal('fetch', fetch);
+  vi.stubEnv('GEMINI_NUTRITION_AUTO_ACCEPT', 'true');
+
+  const response = await post(true, { image: original, secondView: adjusted, purpose: personal ? 'personal' : undefined });
+
+  expect(reserveQuota.mock.calls).toEqual([['flash'], ['hydrogen']]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(response.setHeader).toHaveBeenCalledWith('X-Food-Label-Hydrogen', 'not-attempted');
+  const result = vi.mocked(response.json).mock.calls[0][0];
+  expect(result.autoAccept).toBe(false);
+  expect(result.reading.values).toMatchObject({ calorias: '13', proteina: '2.6' });
+  expect(result.reading.values).not.toHaveProperty('grasa');
+});
+
+it('conserva una porción impresa aun cuando faltan las cifras nutricionales', async () => {
+  reserveQuota.mockResolvedValueOnce('allowed').mockResolvedValueOnce('model_limit');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(answer()));
+  vi.stubEnv('GEMINI_NUTRITION_AUTO_ACCEPT', 'true');
+
+  const response = await post();
+
+  expect(response.json).toHaveBeenCalledWith({ autoAccept: false, reading: {
+    values: { cantidad_base: '30', unidad: 'gr' },
+    serving: { cantidad_base: '30', unidad: 'gr' },
+    multipleColumns: false,
+  } });
 });

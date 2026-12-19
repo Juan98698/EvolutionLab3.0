@@ -75,3 +75,21 @@ it('mantiene en blanco las cifras cuando el servidor no pudo corroborarlas', asy
   expect(screen.getByRole('button', { name: 'Guardar en mi biblioteca' })).toBeDisabled();
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it('precarga la columna legible y exige revisar la lectura parcial de Gemini', async () => {
+  const partial = { ...portions, proteina: undefined };
+  vi.mocked(readFoodLabelWithAi).mockResolvedValueOnce({
+    reading: { ...reading, values: partial, columns: [reading.columns[0], { label: 'Por porción (30 g)', values: partial }] },
+    autoAccept: false,
+  });
+  const onSave = await takePhoto();
+  await screen.findByText('Revisa las cifras sugeridas y completa los campos que falten.');
+
+  expect(screen.getByRole('radio', { name: 'Por porción (30 g)' })).toBeChecked();
+  expect(screen.getByLabelText('Cantidad de referencia')).toHaveValue('30');
+  expect(screen.getByLabelText('Calorías (kcal)')).toHaveValue('13');
+  expect(screen.getByLabelText('Proteína (g)')).toHaveValue('');
+  expect(screen.getByRole('checkbox', { name: /Revisé los valores/ })).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Guardar en mi biblioteca' })).toBeDisabled();
+  expect(onSave).not.toHaveBeenCalled();
+});

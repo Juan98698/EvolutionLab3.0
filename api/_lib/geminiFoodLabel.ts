@@ -184,7 +184,7 @@ async function askGemini(key: string, model: typeof PRIMARY_MODEL | typeof CONFI
   catch { return null; }
 }
 
-function personalReading(extraction: Transcription | null): NutritionLabelReading | null {
+function reviewReading(extraction: Transcription | null): NutritionLabelReading | null {
   if (!extraction) return null;
   const { serving, identity, scoops } = extraction;
   const base = extraction.columns.find(column => column.basis === '100');
@@ -237,15 +237,18 @@ function personalReading(extraction: Transcription | null): NutritionLabelReadin
   };
 }
 
-export async function readGeminiPersonalFoodLabel(key: string, image: string, secondView: string): Promise<NutritionLabelReading | null> {
+export async function readGeminiPersonalFoodLabel(
+  key: string, image: string, secondView: string, reserveConfirmation: () => Promise<boolean>,
+): Promise<NutritionLabelReading | null> {
   const first = await askGemini(key, PRIMARY_MODEL, image, false, secondView);
-  const firstReading = personalReading(first);
+  const firstReading = reviewReading(first);
   if (firstReading && nutrients.every(key => firstReading.values[key] !== undefined)) return firstReading;
 
   try {
+    if (!await reserveConfirmation()) return firstReading;
     const second = await askGemini(key, CONFIRMATION_MODEL, image, true, secondView);
     if (!second || (first?.columns.length && (first.prepared !== second.prepared || !agrees(first, second)))) return firstReading;
-    return personalReading({ ...second, identity: second.identity ?? first?.identity, scoops: second.scoops ?? first?.scoops }) ?? firstReading;
+    return reviewReading({ ...second, identity: second.identity ?? first?.identity, scoops: second.scoops ?? first?.scoops }) ?? firstReading;
   } catch (error) {
     // Personal readings are reviewed in the form, even when the second model is unavailable.
     if (firstReading) return firstReading;
@@ -253,15 +256,62 @@ export async function readGeminiPersonalFoodLabel(key: string, image: string, se
   }
 }
 
-export async function readGeminiFoodLabel(key: string, image: string, secondView: string) {
+function sharedSuggestion(extraction: Transcription): NutritionLabelReading | null {
+  const reading = reviewReading(extraction);
+  if (reading) return reading;
+  const { cantidad_base, unidad } = extraction.serving;
+  if (!cantidad_base || !unidad) return null;
+
+  const serving = { cantidad_base, unidad };
+  return { values: serving, serving, multipleColumns: false };
+}
+
+function reviewSharedReading(first: Transcription | null, second: Transcription | null = null) {
+  const useFirst = first && (reviewReading(first) || !second);
+  const source = useFirst ? first : second;
+  if (!source) return null;
+  const comparison = useFirst ? second : first;
+  if (!comparison) return sharedSuggestion(source);
+
+  const servingAgrees = referencesAgree(source.serving, comparison.serving);
+  const columns = source.columns.flatMap(column => {
+    const other = comparison.columns.find(candidate => candidate.basis === column.basis);
+    if ((column.basis === 'porcion' && !servingAgrees) ||
+      (other && !referencesAgree(column.reference, other.reference))) return [];
+
+    const values = { ...column.values };
+    for (const key of nutrients) {
+      const alternative = other?.values[key];
+      if (values[key] !== undefined && alternative !== undefined && Number(values[key]) !== Number(alternative)) {
+        delete values[key];
+      }
+    }
+    return [{ ...column, values }];
+  });
+
+  return sharedSuggestion({ ...source, columns, serving: servingAgrees ? source.serving : {} });
+}
+
+export async function readGeminiFoodLabel(
+  key: string, image: string, secondView: string, reserveConfirmation: () => Promise<boolean>,
+) {
   const first = await askGemini(key, PRIMARY_MODEL, image, false);
   if (first?.useLocal) return undefined;
   const firstReading = completeReading(first);
-  if (hasCrossCheck(firstReading)) return firstReading;
+  if (hasCrossCheck(firstReading)) return { reading: firstReading, verified: true };
 
-  const second = await askGemini(key, CONFIRMATION_MODEL, secondView, true);
-  if (second?.useLocal) return undefined;
-  const secondReading = completeReading(second);
-  if (!second || !secondReading || !agrees(first, second)) return null;
-  return hasCrossCheck(secondReading) || firstReading ? secondReading : null;
+  const draft = { reading: reviewSharedReading(first), verified: false };
+  try {
+    if (!await reserveConfirmation()) return draft;
+    const second = await askGemini(key, CONFIRMATION_MODEL, secondView, true);
+    if (second?.useLocal) return undefined;
+    const secondReading = completeReading(second);
+    if (second && secondReading && agrees(first, second) && (hasCrossCheck(secondReading) || firstReading)) {
+      return { reading: secondReading, verified: true };
+    }
+    return { reading: reviewSharedReading(first, second), verified: false };
+  } catch (error) {
+    if (draft.reading) return draft;
+    throw error;
+  }
 }
