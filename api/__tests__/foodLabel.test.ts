@@ -288,3 +288,15 @@ it('conserva una porción impresa aun cuando faltan las cifras nutricionales', a
     multipleColumns: false,
   } });
 });
+
+it('completa un campo legible de la misma base y mantiene la revisión si no hay contraste', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(answer({ ...perServing, grasa: null })).mockResolvedValueOnce(answer(perServing));
+  vi.stubGlobal('fetch', fetch);
+  vi.stubEnv('GEMINI_NUTRITION_AUTO_ACCEPT', 'true');
+
+  const response = await post();
+
+  expect(response.json).toHaveBeenCalledWith({ autoAccept: false, reading: expect.objectContaining({
+    values: expect.objectContaining({ calorias: '13', proteina: '2.6', grasa: '0' }),
+  }) });
+});

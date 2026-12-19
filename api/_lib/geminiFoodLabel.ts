@@ -280,9 +280,14 @@ function reviewSharedReading(first: Transcription | null, second: Transcription 
       (other && !referencesAgree(column.reference, other.reference))) return [];
 
     const values = { ...column.values };
+    const samePrintedReference = column.reference.cantidad_base && column.reference.unidad &&
+      other?.reference.cantidad_base && other.reference.unidad;
     for (const key of nutrients) {
       const alternative = other?.values[key];
-      if (values[key] !== undefined && alternative !== undefined && Number(values[key]) !== Number(alternative)) {
+      if (alternative === undefined) continue;
+      if (values[key] === undefined) {
+        if (samePrintedReference) values[key] = alternative;
+      } else if (Number(values[key]) !== Number(alternative)) {
         delete values[key];
       }
     }
