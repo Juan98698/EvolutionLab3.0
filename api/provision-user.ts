@@ -148,7 +148,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       password: input.password,
       email_confirm: settings.mailer_autoconfirm,
       app_metadata: { staff_provisioning: { actor_id: auth.user.id, actor_role: actorRole } },
-      user_metadata: profile,
+      user_metadata: { staff_profile: profile },
     });
     if (error || !data.user) {
       if (input.kind === 'admin' && (error?.code === 'email_exists' || error?.code === 'user_already_exists')) {

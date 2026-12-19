@@ -39,69 +39,71 @@ END $$;
 REVOKE ALL ON FUNCTION public.check_staff_user_creation(uuid, text, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.check_staff_user_creation(uuid, text, uuid, text) TO service_role;
 
-CREATE OR REPLACE FUNCTION public.handle_new_user() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.apply_staff_user_profile() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
-  metadata jsonb := new.raw_user_meta_data;
-  -- Only the Auth Admin API can set app metadata.
-  provisioning jsonb := new.raw_app_meta_data->'staff_provisioning';
+  metadata jsonb;
+  provisioning jsonb;
   actor_id uuid;
   actor_role text;
-  requested_role text := metadata->>'rol';
+  requested_role text;
   validity_days integer;
   coach_id uuid;
-  training_mode text := CASE WHEN metadata->>'modalidad' = 'presencial' THEN 'presencial' ELSE 'remoto' END;
+  training_mode text;
 BEGIN
-  IF provisioning IS NOT NULL THEN
-    actor_id := (provisioning->>'actor_id')::uuid;
-    actor_role := provisioning->>'actor_role';
-    validity_days := (metadata->>'vigencia_dias')::integer;
+  -- Supabase Auth writes app metadata after inserting the user, in the same
+  -- transaction. Read the final Auth row when this deferred trigger fires.
+  SELECT raw_user_meta_data->'staff_profile', raw_app_meta_data->'staff_provisioning'
+  INTO metadata, provisioning FROM auth.users WHERE id = new.id;
+  IF provisioning IS NULL THEN RETURN new; END IF;
 
-    -- Recheck the current DB role inside the Auth transaction. Lock the actor
-    -- against concurrent role changes, and let the profile trigger check quotas.
-    PERFORM 1 FROM public.profiles WHERE id = actor_id AND rol = actor_role FOR UPDATE;
-    IF NOT FOUND OR actor_role NOT IN ('admin', 'entrenador')
-      OR requested_role IS NULL OR requested_role NOT IN ('admin', 'entrenador', 'cliente')
-      OR validity_days IS NULL OR validity_days NOT BETWEEN 1 AND 9999
-      OR (actor_role = 'entrenador' AND (requested_role <> 'cliente' OR validity_days <> 30)) THEN
-      RAISE EXCEPTION 'Alta de usuario no autorizada' USING ERRCODE = '42501';
-    END IF;
+  actor_id := (provisioning->>'actor_id')::uuid;
+  actor_role := provisioning->>'actor_role';
+  requested_role := metadata->>'rol';
+  validity_days := (metadata->>'vigencia_dias')::integer;
+  training_mode := metadata->>'modalidad';
 
-    IF actor_role = 'entrenador' THEN
-      coach_id := actor_id;
-    ELSIF requested_role = 'cliente' THEN
-      coach_id := nullif(metadata->>'entrenador_id', '')::uuid;
-    END IF;
-
-    INSERT INTO public.profiles (
-      id, email, nombre, rol, objetivo, vigencia_dias, entrenador_id,
-      modalidad, sexo, marca, onboarding_completado
-    ) VALUES (
-      new.id, new.email, metadata->>'nombre', requested_role, metadata->>'objetivo',
-      validity_days, coach_id, training_mode, coalesce(metadata->>'sexo', 'masculino'),
-      CASE WHEN requested_role = 'entrenador' THEN metadata->'marca' END, true
-    );
-    RETURN new;
+  -- Lock the actor so authorization cannot change while the profile is saved.
+  PERFORM 1 FROM public.profiles WHERE id = actor_id AND rol = actor_role FOR UPDATE;
+  IF NOT FOUND OR actor_role NOT IN ('admin', 'entrenador')
+    OR requested_role IS NULL OR requested_role NOT IN ('admin', 'entrenador', 'cliente')
+    OR validity_days IS NULL OR validity_days NOT BETWEEN 1 AND 9999
+    OR training_mode IS NULL OR training_mode NOT IN ('remoto', 'presencial')
+    OR (actor_role = 'entrenador' AND (requested_role <> 'cliente' OR validity_days <> 30)) THEN
+    RAISE EXCEPTION 'Alta de usuario no autorizada' USING ERRCODE = '42501';
   END IF;
 
-  -- Keep the public signup and its invitation flow on their existing defaults.
-  IF requested_role IS NULL OR requested_role NOT IN ('cliente', 'entrenador') THEN
-    requested_role := 'cliente';
+  IF actor_role = 'entrenador' THEN
+    coach_id := actor_id;
+  ELSIF requested_role = 'cliente' THEN
+    coach_id := nullif(metadata->>'entrenador_id', '')::uuid;
   END IF;
-  IF requested_role = 'cliente' AND nullif(metadata->>'entrenador_id', '') IS NOT NULL THEN
-    SELECT id INTO coach_id FROM public.profiles
-    WHERE id = (metadata->>'entrenador_id')::uuid AND rol = 'entrenador';
-    IF coach_id IS NULL THEN RAISE EXCEPTION 'Invitación de entrenador no válida'; END IF;
+  IF coach_id IS NOT NULL THEN
+    PERFORM public.assert_trainer_capacity(coach_id, training_mode);
   END IF;
 
-  INSERT INTO public.profiles (
-    id, email, nombre, rol, objetivo, vigencia_dias, entrenador_id, modalidad, onboarding_completado
-  ) VALUES (
-    new.id, new.email, coalesce(nullif(metadata->>'nombre', ''), 'Nuevo Atleta'),
-    requested_role, metadata->>'objetivo', 30, coach_id, training_mode,
-    coalesce(metadata->>'rol' IN ('cliente', 'entrenador'), false)
-  );
+  -- The existing signup trigger created the initial profile in this transaction.
+  UPDATE public.profiles SET
+    nombre = metadata->>'nombre',
+    rol = requested_role,
+    objetivo = metadata->>'objetivo',
+    vigencia_dias = validity_days,
+    entrenador_id = coach_id,
+    modalidad = training_mode,
+    sexo = coalesce(metadata->>'sexo', 'masculino'),
+    marca = CASE WHEN requested_role = 'entrenador' THEN metadata->'marca' END,
+    onboarding_completado = true
+  WHERE id = new.id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'No se pudo guardar el perfil de la nueva cuenta'; END IF;
+
   RETURN new;
 END $$;
+REVOKE ALL ON FUNCTION public.apply_staff_user_profile() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS apply_staff_user_profile ON auth.users;
+CREATE CONSTRAINT TRIGGER apply_staff_user_profile
+AFTER INSERT ON auth.users DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW WHEN (new.raw_user_meta_data ? 'staff_profile')
+EXECUTE FUNCTION public.apply_staff_user_profile();
 
 COMMIT;

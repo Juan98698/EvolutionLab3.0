@@ -51,7 +51,7 @@ beforeEach(() => {
   mocks.createUser.mockResolvedValue({ data: { user: { id: newId, email: account.email } }, error: null });
   mocks.profile.mockImplementation(async () => {
     const { user_metadata, email } = mocks.createUser.mock.calls[0][0];
-    return { data: { ...user_metadata, email, onboarding_completado: true }, error: null };
+    return { data: { ...user_metadata.staff_profile, email, onboarding_completado: true }, error: null };
   });
   mocks.resend.mockResolvedValue({ error: null });
 });
@@ -85,7 +85,7 @@ describe('POST /api/provision-user', () => {
       password: account.password,
       email_confirm: false,
       app_metadata: { staff_provisioning: { actor_id: staffId, actor_role: 'admin' } },
-      user_metadata: expect.objectContaining({ rol: 'admin', vigencia_dias: 180 }),
+      user_metadata: { staff_profile: expect.objectContaining({ rol: 'admin', vigencia_dias: 180 }) },
     });
     expect(mocks.resend).toHaveBeenCalledWith({ type: 'signup', email: account.email });
     expect(res.status).toHaveBeenCalledWith(201);
@@ -111,9 +111,11 @@ describe('POST /api/provision-user', () => {
       p_actor_id: staffId, p_actor_role: 'entrenador', p_trainer_id: staffId, p_modality: 'presencial',
     });
     expect(mocks.createUser).toHaveBeenCalledWith(expect.objectContaining({
-      user_metadata: expect.objectContaining({
-        entrenador_id: staffId, rol: 'cliente', modalidad: 'presencial', sexo: 'femenino',
-      }),
+      user_metadata: {
+        staff_profile: expect.objectContaining({
+          entrenador_id: staffId, rol: 'cliente', modalidad: 'presencial', sexo: 'femenino',
+        }),
+      },
     }));
     expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json).toHaveBeenCalledWith({ confirmation: 'pending' });

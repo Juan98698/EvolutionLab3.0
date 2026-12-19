@@ -123,12 +123,18 @@ it('reconstruye el esquema de aplicación y ejecuta todos los SQL de migración'
     await db.query('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [adminId, 'admin-inicial@example.test']);
     await db.query("UPDATE public.profiles SET rol = 'admin' WHERE id = $1", [adminId]);
 
+    // Auth inserts the user first and then stores admin app metadata before commit.
     const staffCreate = (id: string, actorId: string, actorRole: string, metadata: Record<string, unknown>) =>
-      db.query(
-        'INSERT INTO auth.users (id, email, raw_user_meta_data, raw_app_meta_data) VALUES ($1, $2, $3::jsonb, $4::jsonb)',
-        [id, `${metadata.rol}-${id.slice(-2)}@example.test`, JSON.stringify(metadata),
-          JSON.stringify({ staff_provisioning: { actor_id: actorId, actor_role: actorRole } })],
-      );
+      db.transaction(async tx => {
+        await tx.query(
+          'INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES ($1, $2, $3::jsonb)',
+          [id, `${metadata.rol}-${id.slice(-2)}@example.test`, JSON.stringify({ staff_profile: { modalidad: 'remoto', ...metadata } })],
+        );
+        await tx.query(
+          'UPDATE auth.users SET raw_app_meta_data = $2::jsonb WHERE id = $1',
+          [id, JSON.stringify({ staff_provisioning: { actor_id: actorId, actor_role: actorRole } })],
+        );
+      });
 
     const { rows: privileges } = await db.query(`
       SELECT
