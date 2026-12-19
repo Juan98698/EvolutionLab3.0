@@ -15,7 +15,12 @@ import {
 } from 'chart.js';
 import { Chart } from 'react-chartjs-2';
 import { useSupabase } from '../../context/SupabaseContext';
-import { LocalSesion } from '../../types/database.types';
+import type { LocalSesion, PlanData } from '../../types/database.types';
+import { loadAthletePlan } from '../../lib/athletePlanQuery';
+import { readPlanSnapshot } from '../../lib/planCache';
+import { calculate1RM } from '../../lib/periodizationCalculations';
+import { getWeeklyAdherence } from '../../lib/weeklyActivity';
+import './Analytics.css';
 import { loadAthleteSessions, readSessionsFromCache } from '../../lib/sessions';
 import AthleteNavbar from '../common/AthleteNavbar';
 import Toast from '../common/Toast';
@@ -35,11 +40,21 @@ ChartJS.register(
   Legend
 );
 
+const EMPTY_SESSIONS: LocalSesion[] = [];
+const weekLabel = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short' });
+
 export const Analytics: React.FC = () => {
   const { user } = useSupabase();
-
-  const [sesiones, setSesiones] = useState<LocalSesion[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const userId = user?.id;
+  const [history, setHistory] = useState<{ ownerId: string; sessions: LocalSesion[] } | null>(null);
+  const [schedule, setSchedule] = useState<{ ownerId: string; plan: PlanData | null; available: boolean } | null>(null);
+  const currentHistory = history?.ownerId === userId ? history : null;
+  const currentSchedule = schedule?.ownerId === userId ? schedule : null;
+  const sesiones = currentHistory?.sessions ?? EMPTY_SESSIONS;
+  const loading = Boolean(userId && !currentHistory);
+  const loadingAdherence = Boolean(userId && (!currentHistory || !currentSchedule));
+  const adherence = getWeeklyAdherence(sesiones, currentSchedule?.plan ?? null);
+  const adherencePercent = adherence.planned ? Math.min(100, Math.round(100 * adherence.completed / adherence.planned)) : null;
   const [selectedEx, setSelectedEx] = useState<string>('');
   const [themeTick, setThemeTick] = useState<number>(0);
 
@@ -79,35 +94,37 @@ export const Analytics: React.FC = () => {
     }, 3000);
   };
 
-  // Cargar Historial
-  const loadHistorial = async () => {
-    if (!user) return;
-    setLoading(true);
-
-    try {
-      // loadAthleteSessions ya sincroniza offline-first, fusiona sesiones
-      // pendientes y escribe al caché compartido de forma segura (mismo
-      // fix de la Fase 1). Antes esta función duplicaba esa lógica a mano
-      // acá y pisaba el caché sin fusionar — arriesgando perder sesiones
-      // offline si alguien abría esta pantalla de métricas con algo pendiente.
-      const sessions = await loadAthleteSessions(user.id);
-      setSesiones(sessions);
-      if (!navigator.onLine) {
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    const loadHistory = async () => {
+      try {
+        const sessions = await loadAthleteSessions(userId);
+        if (cancelled) return;
+        setHistory({ ownerId: userId, sessions });
+        if (!navigator.onLine) showToast('Cargado en modo offline 🔌', 'info');
+      } catch {
+        if (cancelled) return;
+        setHistory({ ownerId: userId, sessions: readSessionsFromCache(userId) });
         showToast('Cargado en modo offline 🔌', 'info');
       }
-    } catch (err) {
-      console.warn('No se pudo descargar el historial de la nube para gráficos, usando caché:', err);
-      setSesiones(readSessionsFromCache(user?.id));
-      showToast('Cargado en modo offline 🔌', 'info');
-    }
-
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    loadHistorial();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+    };
+    const loadSchedule = async () => {
+      try {
+        const { data, error } = await loadAthletePlan(userId);
+        if (cancelled) return;
+        if (error) throw error;
+        setSchedule({ ownerId: userId, plan: data?.[0]?.datos_plan ?? null, available: true });
+      } catch {
+        if (cancelled) return;
+        const plan = readPlanSnapshot(userId);
+        setSchedule({ ownerId: userId, plan, available: plan !== null });
+      }
+    };
+    void loadHistory();
+    void loadSchedule();
+    return () => { cancelled = true; };
+  }, [userId]);
 
   // Lista de todos los ejercicios únicos registrados para el filtro
   const allExercises = useMemo(() => {
@@ -127,7 +144,7 @@ export const Analytics: React.FC = () => {
   const activeExData = useMemo(() => {
     if (!selectedEx) return { labels: [], volumes: [], rms: [] };
 
-    const rows: { fecha: string; volumen: number; rm: number }[] = [];
+    const rows: { fecha: string; volumen: number; rm: number | null }[] = [];
 
     // Clonar sesiones y ordenar ascendente
     const sortedSesiones = [...sesiones].sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -140,13 +157,8 @@ export const Analytics: React.FC = () => {
           const pesoSafe = e.peso ?? 0;
           const volumen = pesoSafe * totalReps;
           
-          let rm = 0;
-          if (repsArray.length > 0 && e.peso != null && e.peso > 0) {
-            const maxReps = Math.max(...repsArray);
-            const epley = e.peso * (1 + maxReps / 30);
-            const brzycki = e.peso / (1.0278 - 0.0278 * maxReps);
-            rm = (epley + brzycki) / 2;
-          }
+          const maxReps = repsArray.reduce((max, reps) => Number.isFinite(reps) ? Math.max(max, reps) : max, 0);
+          const rm = Number.isFinite(pesoSafe) && pesoSafe > 0 && maxReps > 0 ? calculate1RM(pesoSafe, maxReps) : null;
 
           rows.push({
             fecha: s.fecha,
@@ -467,6 +479,35 @@ export const Analytics: React.FC = () => {
 
       <div className="container stagger-3" style={{ padding: '0 20px', maxWidth: '1200px', margin: '0 auto' }}>
         
+        <section className="analytics-adherence" aria-labelledby="analytics-adherence-title">
+          <header className="analytics-adherence-header">
+            <h2 id="analytics-adherence-title">Adherencia semanal</h2>
+            <p>{weekLabel.format(new Date(`${adherence.weekStart}T00:00:00`))} – {weekLabel.format(new Date(`${adherence.weekEnd}T00:00:00`))}</p>
+          </header>
+          {loadingAdherence ? <p role="status">Cargando la actividad semanal…</p> : (
+            <>
+              <dl className="analytics-adherence-counts">
+                <div><dt>Sesiones completadas</dt><dd>{adherence.completed}</dd></div>
+                <div><dt>Sesiones planificadas</dt><dd>{currentSchedule?.available ? adherence.planned : '—'}</dd></div>
+              </dl>
+              {adherencePercent !== null ? (
+                <div className="analytics-adherence-progress">
+                  <progress
+                    aria-label="Sesiones completadas frente a planificadas"
+                    max={adherence.planned}
+                    value={Math.min(adherence.completed, adherence.planned)}
+                  />
+                  <strong>{adherencePercent}%</strong>
+                </div>
+              ) : (
+                <p className="analytics-adherence-note">{currentSchedule?.available
+                  ? 'Sin sesiones planificadas esta semana.'
+                  : 'Planificación no disponible.'}</p>
+              )}
+            </>
+          )}
+        </section>
+
         {/* Header and Filter */}
         <div className="top-bar" style={{ marginTop: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '1.5rem', background: 'none', border: 'none', padding: 0 }}>
           <div id="chartTitle" style={{ margin: 0, flex: 1, fontSize: '15px', color: 'white', fontFamily: "'Inter',sans-serif", letterSpacing: '0.05em', textTransform: 'none' }}>

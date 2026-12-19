@@ -1,0 +1,59 @@
+.analytics-adherence {
+  margin: 0.5rem 0 1.5rem;
+  padding: clamp(1rem, 3.5vw, 1.5rem);
+  border: 1px solid var(--studio-border, var(--theme-border));
+  border-radius: 16px;
+  background: var(--studio-surface, var(--theme-card-bg));
+  color: var(--studio-text, var(--text));
+}
+
+.analytics-adherence-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+}
+
+.analytics-adherence-header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.analytics-adherence-header p,
+.analytics-adherence-note,
+.analytics-adherence-counts dt {
+  margin: 0;
+  color: var(--studio-muted, var(--text2));
+  font-size: 0.875rem;
+}
+
+.analytics-adherence-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.analytics-adherence-counts dd {
+  margin: 0.2rem 0 0;
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-adherence-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-adherence-progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 0.625rem;
+  accent-color: var(--studio-accent, var(--theme-primary));
+}
