@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 
 import foodSearch from './api/food-search';
 import foodLabel from './api/food-label.ts';
-import provisionUser from './api/provision-user';
+import provisionUser from './api/provision-user.ts';
 import { loadEnv, type Manifest, type Plugin } from 'vite';
 import type { ManifestTransform } from 'workbox-build';
 import type { VercelResponse } from './api/_lib/types';

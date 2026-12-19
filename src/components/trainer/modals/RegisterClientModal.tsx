@@ -154,6 +154,10 @@ const RegisterClientModal: React.FC<RegisterClientModalProps> = ({
   const handleRegisterClient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (registerLoading) return;
+    if (!isRealEmailDomain(newEmail.trim())) {
+      showToast('Error al registrar: Por favor ingresa un correo electrónico real y válido.', 'error');
+      return;
+    }
     setRegisterLoading(true);
     try {
       const confirmation = await provisionStaffUser({

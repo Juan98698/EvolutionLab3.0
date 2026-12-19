@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
-import { isRealEmailDomain } from '../src/lib/validations';
+import { isRealEmailDomain } from '../src/lib/validations.js';
 import type { StaffUserRequest } from '../src/types/staffUser';
 import type { VercelRequest, VercelResponse } from './_lib/types';
-import { isAuthError, verifyAuth } from './_lib/verifyAuth';
+import { isAuthError, verifyAuth } from './_lib/verifyAuth.js';
 
 type AdminRequest = Extract<StaffUserRequest, { kind: 'admin' }>;
 type AthleteRequest = Extract<StaffUserRequest, { kind: 'athlete' }>;
