@@ -297,13 +297,21 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
             setPhotoStatus('No pude confirmar las cifras o el tamaño de porción. Encuadra la tabla completa y toma otra foto, o escribe los datos impresos.');
             return;
           }
-          if (ai.reading.multipleColumns && ai.reading.columns) {
-            setColumns(ai.reading.columns);
-            setSelectedColumn(0);
+          const { reading: suggestion, autoAccept } = ai;
+          const { values, serving } = suggestion;
+          if (suggestion.multipleColumns && suggestion.columns) {
+            setColumns(suggestion.columns);
+            const selected = suggestion.columns.findIndex(column =>
+              column.values.cantidad_base === values.cantidad_base && column.values.unidad === values.unidad &&
+              LABEL_NUTRIENTS.every(([key]) => column.values[key] === values[key]));
+            setSelectedColumn(selected >= 0 ? selected : 0);
           }
-          applyValues(ai.reading.values, ai.reading.serving?.cantidad_base);
-          setAcceptedAiReading(ai.autoAccept ? ai.reading : null);
-          setPhotoStatus(ai.autoAccept ? 'Tabla leída y validada automáticamente.' : 'Revisa las cifras y la porción antes de guardar.');
+          applyValues(values, serving?.cantidad_base);
+          setAcceptedAiReading(autoAccept ? suggestion : null);
+          const missing = !serving || LABEL_NUTRIENTS.some(([key]) => values[key] === undefined);
+          setPhotoStatus(autoAccept ? 'Tabla leída y validada automáticamente.' : missing
+            ? 'Revisa las cifras sugeridas y completa los campos que falten.'
+            : 'Revisa las cifras y la porción antes de guardar.');
           return;
         }
       }
@@ -350,10 +358,15 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     const completed = applyLabelSuggestion(values, catalogDefaults);
     setDraft(previous => ({ ...previous,
       grupo: previous.grupo === 'Mis Alimentos' && values.unidad === 'ml' ? 'Bebidas y Varios' : previous.grupo,
-      cantidad_base: '', unidad: values.unidad ?? catalogDefaults?.unidad ?? '',
-      calorias: '', proteina: '', carbohidratos: '', grasa: '', cucharasPorcion: undefined,
+      cantidad_base: completed.cantidad_base ?? '',
+      unidad: completed.unidad ?? catalogDefaults?.unidad ?? '',
+      calorias: completed.calorias ?? '',
+      proteina: completed.proteina ?? '',
+      carbohidratos: completed.carbohidratos ?? '',
+      grasa: completed.grasa ?? '',
+      cucharasPorcion: completed.cucharasPorcion,
       cantidadPorcion: serving ?? (values.unidad && values.unidad === catalogDefaults?.unidad ? catalogDefaults.cantidadPorcion : undefined),
-      ...completed }));
+    }));
     setReviewed(false);
     setError('');
   }

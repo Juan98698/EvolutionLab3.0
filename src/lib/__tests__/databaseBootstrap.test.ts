@@ -176,6 +176,45 @@ it('reconstruye el esquema de aplicación y ejecuta todos los SQL de migración'
     `, [coachId]);
     expect(capacity).toEqual([{ status: 'trainer_unavailable' }]);
 
+
+    const { rows: quotaPrivileges } = await db.query(`
+      SELECT
+        has_function_privilege('service_role', 'public.reserve_food_label_request(uuid,text,integer,integer)', 'EXECUTE') AS server,
+        has_function_privilege('anon', 'public.reserve_food_label_request(uuid,text,integer,integer)', 'EXECUTE') AS anon,
+        has_function_privilege('authenticated', 'public.reserve_food_label_request(uuid,text,integer,integer)', 'EXECUTE') AS authenticated
+    `);
+    expect(quotaPrivileges).toEqual([{ server: true, anon: false, authenticated: false }]);
+
+    const reserve = async (accountId: string, model: string, budget: number, accountLimit = 30) => {
+      const { rows } = await db.query<{ status: string }>(
+        'SELECT public.reserve_food_label_request($1, $2, $3, $4) AS status',
+        [accountId, model, budget, accountLimit],
+      );
+      return rows[0].status;
+    };
+    await db.exec('SET ROLE service_role');
+    expect(await reserve(userId, 'flash', 2, 1)).toBe('allowed');
+    expect(await reserve(userId, 'flash', 2, 1)).toBe('account_limit');
+    expect(await reserve(coachId, 'flash', 2)).toBe('allowed');
+    expect(await reserve(athleteId, 'flash', 2)).toBe('model_limit');
+    expect(await reserve(athleteId, 'flash', 60, 1)).toBe('allowed');
+
+    expect(await reserve(userId, 'hydrogen', 0)).toBe('model_limit');
+    expect(await reserve(coachId, 'hydrogen', 1)).toBe('allowed');
+    expect(await reserve(userId, 'hydrogen', 1)).toBe('model_limit');
+
+    for (let index = 0; index < 10; index += 1) {
+      expect(await reserve(adminId, 'flash', 60)).toBe('allowed');
+    }
+    expect(await reserve(adminId, 'flash', 60)).toBe('account_limit');
+    await db.exec('RESET ROLE');
+    await db.query(`
+      UPDATE food_label_internal.account_quota
+      SET quota_day = quota_day - 1, recent_requests = ARRAY[now() - interval '2 minutes']
+      WHERE account_id = $1
+    `, [adminId]);
+    expect(await reserve(adminId, 'flash', 60, 1)).toBe('allowed');
+
     await db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [userId]);
     await db.exec('SET ROLE authenticated');
     await db.query(

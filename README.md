@@ -58,12 +58,17 @@ npm run dev
 | `VAPID_PRIVATE_KEY` | Clave privada para enviar notificaciones push |
 | `GEMINI_API_KEY` | Clave de la API de Gemini para el lector de tablas nutricionales |
 | `GEMINI_NUTRITION_AUTO_ACCEPT` | Con `true`, una lectura validada permite guardar directamente |
+| `GEMINI_NUTRITION_ACCOUNT_DAILY_LIMIT` | Máximo de fotos al día por cuenta (30 de forma predeterminada) |
+| `GEMINI_NUTRITION_FLASH_DAILY_BUDGET` | Presupuesto compartido de solicitudes diarias a Flash-Lite (400 de forma predeterminada) |
+| `GEMINI_NUTRITION_HYDROGEN_DAILY_BUDGET` | Presupuesto compartido de solicitudes diarias a Hydrogen (15 de forma predeterminada) |
 
 Para probar el lector de tablas, configura `VITE_NUTRITION_LABEL_AI=true` y la clave del servidor en `.env.local` o en un entorno de Vercel. Compara los resultados con lo impreso en las etiquetas de la auditoría y en fotos nuevas de celular. Registra cuántas fichas quedan completas y cuántas lecturas aceptadas tienen algún error. Luego habilita `GEMINI_NUTRITION_AUTO_ACCEPT` para el guardado directo. El lector local se usa si la API no está disponible.
 
 El navegador localiza y recorta la tabla antes de solicitar la lectura a Gemini. Ambas vistas que recibe la API salen de ese recorte. Si el navegador no puede localizarlo, Supermercado intenta leer la foto en el dispositivo y Crear permite volver a tomarla o ingresar los valores a mano.
 
 Crear y Supermercado usan `gemini-3.5-flash-lite` para la primera lectura. Si la lectura queda incompleta o necesita confirmación, el servidor consulta `gemini-4-hydrogen`.
+
+Aplica `supabase/migrations/20261219150000_food_label_gemini_quota.sql` antes de desplegar el lector. Postgres reserva cada solicitud antes de llamar a Gemini y mantiene el límite de 10 fotos por cuenta por minuto. Los presupuestos son límites de la app y se reinician a medianoche en la zona del Pacífico. Usa `0` en el presupuesto de un modelo para suspender sus llamadas. Con Flash-Lite sin cupo se usa el lector local. Si Hydrogen está indisponible o agota su presupuesto, se conservan las cifras legibles de Flash-Lite para revisión manual. Para medir las fotos, registra el tiempo de lectura y consulta `X-Food-Label-Hydrogen` en la respuesta.
 
 ## Estructura
 
