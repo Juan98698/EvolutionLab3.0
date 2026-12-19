@@ -47,3 +47,4 @@
 \ir ../migrations/20261213120000_review_training_volume.sql
 \ir ../migrations/20261213180000_nutrition_intake_log.sql
 \ir ../migrations/20261214120000_allow_explicit_zero_nutrition_intake.sql
+\ir ../migrations/20261219003000_provision_staff_users.sql
