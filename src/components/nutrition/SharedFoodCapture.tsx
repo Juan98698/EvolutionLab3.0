@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FOOD_CATEGORIES, type FoodGroup, type FoodItem } from '../../types/nutrition.types';
 import { getPrintedPackagedFoodColumns } from '../../data/packagedFoodLabels';
 import { normalizeFoodBarcode } from '../../lib/foodBarcode';
@@ -6,9 +6,11 @@ import { findFoodByBarcode, hasBarcodeMacros, hasBarcodeNutrition, publishShared
 import type { BarcodeFoodLookup } from '../../lib/openFoodFacts';
 import { formatFoodScoopPortion } from '../../lib/foodScoopPortion';
 import { formatFoodUnitServing, getFoodGramsPerUnit } from '../../lib/foodUnitPortion';
-import { applyLabelSuggestion, completeMatchingLabelColumns, EMPTY_LABEL, isFoodLabelPhoto, LABEL_NUTRIENTS, missingLabelFields, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
+import { applyLabelSuggestion, completeMatchingLabelColumns, EMPTY_LABEL, LABEL_NUTRIENTS, missingLabelFields, validateSharedLabel, type LabelDraft, type NutritionLabelColumn, type NutritionLabelReading } from '../../lib/nutritionLabel';
 import { calculatePortionMacros } from '../../lib/nutritionEngine';
 import { BarcodeFoodPreview } from './BarcodeFoodPreview';
+import { FoodLabelPhotoActions } from './FoodLabelPhotoActions';
+import { aiLabelEnabled, requestFoodLabelWithAi, useFoodLabelPhoto } from './useFoodLabelPhoto';
 import './SharedFoodCapture.css';
 
 interface SharedFoodCaptureProps {
@@ -30,7 +32,6 @@ type IncompleteStep = { name: 'incomplete'; identity: BarcodeFoodLookup; lookupF
 type ResultStep = ProductStep | IncompleteStep;
 type Step = { name: 'barcode' } | { name: 'label'; lookupFailed?: boolean; previousProduct?: ResultStep } | ResultStep;
 type VerifiedDraftField = 'cantidad_base' | 'cantidadPorcion' | (typeof LABEL_NUTRIENTS)[number][0];
-const aiLabelEnabled = import.meta.env.VITE_NUTRITION_LABEL_AI === 'true';
 
 function labelDraft(food?: FoodItem, identity?: BarcodeFoodLookup | null): LabelDraft {
   if (food && (food.unidad === 'ml' || food.unidad === 'gr')) {
@@ -56,7 +57,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const cameraOpen = cameraStatus !== null;
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState('');
-  const [reading, setReading] = useState(false);
+  const { reading, readPhoto, cancelReading } = useFoodLabelPhoto(step.name === 'label');
   const [reviewed, setReviewed] = useState(false);
   const [acceptedAiReading, setAcceptedAiReading] = useState<NutritionLabelReading | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,12 +67,9 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   const [selectedColumn, setSelectedColumn] = useState<number | null>(null);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const photoInput = useRef<HTMLInputElement>(null);
-  const imageInput = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<AbortController | null>(null);
   const cameraTiming = useRef<{ startedAt: number; readyAt?: number } | null>(null);
   const lastMeasuredLookup = useRef<number>();
-  const photoRef = useRef<AbortController | null>(null);
   const active = useRef(true);
   const printedCatalog = getPrintedPackagedFoodColumns(catalogFood, code);
   const catalogDefaults = printedCatalog ? null : catalogDraft;
@@ -81,7 +79,6 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     return () => {
       active.current = false;
       cameraRef.current?.abort();
-      photoRef.current?.abort();
     };
   }, []);
 
@@ -125,15 +122,14 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   }
 
   function goBack() {
+    cancelReading();
     if (step.name !== 'label' || !step.previousProduct) {
       onBack();
       return;
     }
     closeCamera();
-    photoRef.current?.abort();
     setPhoto(null);
     setAcceptedAiReading(null);
-    setReading(false);
     setError('');
     setStep(step.previousProduct);
   }
@@ -264,33 +260,20 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
     }
   }
 
-  async function takePhoto(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = '';
-    if (!file) return;
-    if (!isFoodLabelPhoto(file)) {
-      setError('Elige una foto de hasta 20 MB, en JPG, PNG, WebP, BMP, AVIF o HEIC.');
-      return;
-    }
-    photoRef.current?.abort();
-    const controller = new AbortController();
-    photoRef.current = controller;
+  async function recognizePhoto(file: File, signal: AbortSignal) {
     setPhoto(file);
     setReviewed(false);
     setAcceptedAiReading(null);
     setError('');
     setColumns([]);
     setSelectedColumn(null);
-    setReading(true);
     let partial: NutritionLabelReading | undefined;
     let timeout: number | undefined;
     try {
       if (aiLabelEnabled && navigator.onLine) {
         setPhotoStatus('Leyendo la tabla con Gemini…');
-        const ai = await import('../../lib/foodLabelAi')
-          .then(({ readFoodLabelWithAi }) => readFoodLabelWithAi(file, controller.signal))
-          .catch(() => undefined);
-        if (controller.signal.aborted) return;
+        const ai = await requestFoodLabelWithAi(file, signal).catch(() => undefined);
+        if (signal.aborted) return;
         if (ai) {
           if (!ai.reading) {
             applyValues({});
@@ -317,25 +300,23 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       }
       setPhotoStatus('Leyendo la tabla en este dispositivo…');
       timeout = window.setTimeout(() => {
-        if (controller.signal.aborted) return;
-        controller.abort();
-        setReading(false);
+        if (signal.aborted) return;
+        cancelReading();
         if (partial) presentReading(partial);
         else setPhotoStatus('La lectura tardó demasiado. Puedes copiar los valores de la foto.');
       }, 45_000);
       const { recognizeFoodLabel } = await import('../../lib/foodLabelOcr');
-      if (controller.signal.aborted) return;
-      const result = await recognizeFoodLabel(file, controller.signal, result => { partial = result; });
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
+      const result = await recognizeFoodLabel(file, signal, result => { partial = result; });
+      if (signal.aborted) return;
       presentReading(result);
     } catch {
-      if (!controller.signal.aborted) {
+      if (!signal.aborted) {
         if (partial) presentReading(partial);
         else setPhotoStatus('Puedes copiar las cifras de la foto o tomar otra para intentar la lectura.');
       }
     } finally {
       clearTimeout(timeout);
-      if (!controller.signal.aborted) setReading(false);
     }
   }
 
@@ -391,8 +372,7 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
   }
 
   function enterManually() {
-    photoRef.current?.abort();
-    setReading(false);
+    cancelReading();
     setPhotoStatus('Copia los valores de una sola columna en el formulario.');
   }
 
@@ -523,12 +503,15 @@ export default function SharedFoodCapture({ initialBarcode, initialMode, initial
       <p>Encuadra la tabla completa, incluidos los encabezados y el tamaño de la porción. Usa buena luz y evita reflejos.</p>
       {aiLabelEnabled && <p>Con conexión, Google Gemini procesa la foto. Incluye solo la etiqueta y evita mostrar datos personales.</p>}
       {step.lookupFailed && <p role="status">Una fuente del catálogo no respondió. Puedes continuar con la etiqueta del empaque.</p>}
-      <div className="shared-food-actions">
-        <button type="button" className="btn btn-primary" disabled={saving || checking} onClick={() => { closeCamera(); photoInput.current?.click(); }}>{photo ? 'Tomar otra foto' : 'Tomar foto'}</button>
-        <button type="button" className="btn btn-ghost" disabled={saving || checking} onClick={() => { closeCamera(); imageInput.current?.click(); }}>Elegir imagen</button>
-        <input hidden ref={photoInput} type="file" accept="image/*" capture="environment" aria-label="Foto de la tabla nutricional" onChange={takePhoto} disabled={saving} />
-        <input hidden ref={imageInput} type="file" accept="image/*" aria-label="Imagen de la tabla nutricional" onChange={takePhoto} disabled={saving} />
-      </div>
+      <FoodLabelPhotoActions
+        disabled={saving || checking}
+        hasPhoto={Boolean(photo)}
+        primaryCamera
+        uploadLabel="Elegir imagen"
+        onOpenPicker={closeCamera}
+        onPhoto={file => void readPhoto(file, recognizePhoto)}
+        onInvalidPhoto={setError}
+      />
       {photoUrl && <img className="shared-food-preview" src={photoUrl} alt="Tabla nutricional fotografiada" />}
       {photoStatus && <p role="status">{photoStatus}</p>}
       {reading && <button type="button" className="btn btn-ghost" onClick={enterManually}>Ingresar valores manualmente</button>}

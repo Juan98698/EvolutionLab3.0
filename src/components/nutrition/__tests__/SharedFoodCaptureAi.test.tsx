@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readFoodLabelWithAi } from '../../../lib/foodLabelAi';
 
@@ -92,4 +92,21 @@ it('precarga la columna legible y exige revisar la lectura parcial de Gemini', a
   expect(screen.getByRole('checkbox', { name: /Revisé los valores/ })).not.toBeChecked();
   expect(screen.getByRole('button', { name: 'Guardar en mi biblioteca' })).toBeDisabled();
   expect(onSave).not.toHaveBeenCalled();
+});
+
+it('permite escribir los valores mientras la lectura cancelada sigue pendiente', async () => {
+  let finishReading!: (value: Awaited<ReturnType<typeof readFoodLabelWithAi>>) => void;
+  vi.mocked(readFoodLabelWithAi).mockImplementationOnce(() => new Promise(resolve => { finishReading = resolve; }));
+  await takePhoto();
+  await waitFor(() => expect(readFoodLabelWithAi).toHaveBeenCalledTimes(1));
+  const signal = vi.mocked(readFoodLabelWithAi).mock.calls[0][1];
+
+  fireEvent.click(screen.getByRole('button', { name: 'Ingresar valores manualmente' }));
+  expect(signal.aborted).toBe(true);
+  const calories = screen.getByLabelText('Calorías (kcal)');
+  fireEvent.change(calories, { target: { value: '120' } });
+
+  await act(async () => finishReading({ reading, autoAccept: true }));
+  expect(calories).toHaveValue('120');
+  expect(screen.getByRole('checkbox', { name: /Revisé los valores/ })).not.toBeChecked();
 });
