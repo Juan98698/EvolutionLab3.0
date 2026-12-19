@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 
 import foodSearch from './api/food-search';
 import foodLabel from './api/food-label.ts';
+import provisionUser from './api/provision-user';
 import { loadEnv, type Manifest, type Plugin } from 'vite';
 import type { ManifestTransform } from 'workbox-build';
 import type { VercelResponse } from './api/_lib/types';
@@ -36,9 +37,13 @@ function foodApiDevPlugin(): Plugin {
   return {
     name: 'food-api-dev-plugin',
     configureServer(server) {
-      const env = loadEnv(server.config.mode, server.config.envDir, ['GEMINI_', 'VITE_SUPABASE_']);
+      const env = loadEnv(server.config.mode, server.config.envDir, ['GEMINI_', 'VITE_SUPABASE_', 'SUPABASE_']);
       for (const [key, value] of Object.entries(env)) process.env[key] ??= value;
-      const handlers = { '/api/food-search': foodSearch, '/api/food-label': foodLabel };
+      const handlers = {
+        '/api/food-search': foodSearch,
+        '/api/food-label': foodLabel,
+        '/api/provision-user': provisionUser,
+      };
       for (const [path, handler] of Object.entries(handlers)) server.middlewares.use(path, async (req, res) => {
         const parameters = new URL(req.url ?? '/', 'http://localhost').searchParams;
         const query = Object.fromEntries([...new Set(parameters.keys())].map(key => {
@@ -56,15 +61,19 @@ function foodApiDevPlugin(): Plugin {
           },
         };
         let body: unknown;
-        if (path === '/api/food-label' && req.method === 'POST') {
+        if (path !== '/api/food-search' && req.method === 'POST') {
+          const isFoodLabel = path === '/api/food-label';
+          const maxBytes = isFoodLabel ? 3_600_000 : 8192;
           const chunks: Buffer[] = [];
           let size = 0;
           try {
             for await (const chunk of req) {
               const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
               size += bytes.length;
-              if (size > 3_600_000) {
-                response.status(413).json({ error: 'La foto supera el límite de tamaño.' });
+              if (size > maxBytes) {
+                response.status(413).json({
+                  error: isFoodLabel ? 'La foto supera el límite de tamaño.' : 'La solicitud supera el límite de tamaño.',
+                });
                 return;
               }
               chunks.push(bytes);

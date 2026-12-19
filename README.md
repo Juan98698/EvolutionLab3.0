@@ -11,6 +11,8 @@ Requiere Node 22.12 o superior. La interfaz utiliza el diseño Estudio responsiv
 
 Consultar [arquitectura y migraciones](docs/implementation-foundation.md), [cierre de hallazgos](docs/finding-closure.md) y [diseño Estudio](docs/studio-design.md) antes de desplegar. Las migraciones no se ejecutan automáticamente.
 
+Aplica `supabase/migrations/20261219003000_provision_staff_users.sql` antes de habilitar el alta de usuarios desde Administración y el panel del entrenador. El endpoint usa la política de confirmación por correo de Supabase Auth.
+
 ## Puesta en marcha
 
 ```bash
@@ -46,7 +48,7 @@ npm run dev
 
 | Variable | Uso |
 |---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | Webhook de pagos y push (salta RLS) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Webhook de pagos, push y altas de usuarios desde los paneles (solo servidor) |
 | `MERCADOPAGO_ACCESS_TOKEN` | Crear preferencias y consultar pagos |
 | `MERCADOPAGO_WEBHOOK_SECRET` | Validar la firma `x-signature` del webhook (obligatoria) |
 | `MERCADOPAGO_WEBHOOK_URL` | Opcional: URL del webhook si no es `https://<host>/api/mercadopago-webhook` |

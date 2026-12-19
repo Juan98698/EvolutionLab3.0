@@ -21,7 +21,8 @@ it('reconstruye el esquema de aplicación y ejecuta todos los SQL de migración'
       CREATE TABLE auth.users (
         id uuid PRIMARY KEY,
         email text NOT NULL,
-        raw_user_meta_data jsonb NOT NULL DEFAULT '{}'
+        raw_user_meta_data jsonb NOT NULL DEFAULT '{}',
+        raw_app_meta_data jsonb NOT NULL DEFAULT '{}'
       );
       CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
         SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
@@ -112,6 +113,62 @@ it('reconstruye el esquema de aplicación y ejecuta todos los SQL de migración'
       [userId],
     );
     expect(profiles).toEqual([{ nombre: 'Atleta de prueba', rol: 'cliente', modalidad: 'remoto' }]);
+
+
+    const adminId = '00000000-0000-4000-8000-000000000010';
+    const createdAdminId = '00000000-0000-4000-8000-000000000011';
+    const coachId = '00000000-0000-4000-8000-000000000012';
+    const athleteId = '00000000-0000-4000-8000-000000000013';
+    const secondAthleteId = '00000000-0000-4000-8000-000000000014';
+    await db.query('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [adminId, 'admin-inicial@example.test']);
+    await db.query("UPDATE public.profiles SET rol = 'admin' WHERE id = $1", [adminId]);
+
+    const staffCreate = (id: string, actorId: string, actorRole: string, metadata: Record<string, unknown>) =>
+      db.query(
+        'INSERT INTO auth.users (id, email, raw_user_meta_data, raw_app_meta_data) VALUES ($1, $2, $3::jsonb, $4::jsonb)',
+        [id, `${metadata.rol}-${id.slice(-2)}@example.test`, JSON.stringify(metadata),
+          JSON.stringify({ staff_provisioning: { actor_id: actorId, actor_role: actorRole } })],
+      );
+
+    const { rows: privileges } = await db.query(`
+      SELECT
+        has_function_privilege('authenticated', 'public.check_staff_user_creation(uuid,text,uuid,text)', 'EXECUTE') AS authenticated,
+        has_function_privilege('anon', 'public.check_staff_user_creation(uuid,text,uuid,text)', 'EXECUTE') AS anon,
+        has_function_privilege('service_role', 'public.check_staff_user_creation(uuid,text,uuid,text)', 'EXECUTE') AS service
+    `);
+    expect(privileges).toEqual([{ authenticated: false, anon: false, service: true }]);
+
+    await staffCreate(createdAdminId, adminId, 'admin', { nombre: 'Admin nuevo', rol: 'admin', vigencia_dias: 120 });
+    await staffCreate(coachId, adminId, 'admin', {
+      nombre: 'Entrenador nuevo', rol: 'entrenador', vigencia_dias: 90,
+      marca: { nombre_display: 'Entrenador nuevo', whatsapp: '+573001234567' },
+    });
+    const athleteMetadata = {
+      nombre: 'Atleta presencial', rol: 'cliente', objetivo: 'Fuerza',
+      vigencia_dias: 30, modalidad: 'presencial', sexo: 'femenino',
+    };
+    await staffCreate(athleteId, coachId, 'entrenador', athleteMetadata);
+
+    const { rows: provisioned } = await db.query(`
+      SELECT nombre, rol, vigencia_dias, entrenador_id, modalidad, sexo, marca, objetivo, onboarding_completado
+      FROM public.profiles WHERE id IN ($1, $2, $3) ORDER BY id
+    `, [createdAdminId, coachId, athleteId]);
+    expect(provisioned).toMatchObject([
+      { nombre: 'Admin nuevo', rol: 'admin', vigencia_dias: 120, onboarding_completado: true },
+      { rol: 'entrenador', vigencia_dias: 90, marca: { nombre_display: 'Entrenador nuevo', whatsapp: '+573001234567' } },
+      { rol: 'cliente', entrenador_id: coachId, modalidad: 'presencial', sexo: 'femenino', objetivo: 'Fuerza' },
+    ]);
+
+    await expect(staffCreate(secondAthleteId, coachId, 'entrenador', athleteMetadata)).rejects.toThrow(/límite de atletas/);
+    expect((await db.query('SELECT id FROM auth.users WHERE id = $1', [secondAthleteId])).rows).toEqual([]);
+
+
+    await staffCreate(secondAthleteId, coachId, 'entrenador', { ...athleteMetadata, modalidad: 'remoto' });
+    await db.query('UPDATE public.profiles SET modalidad = NULL WHERE id = $1', [secondAthleteId]);
+    const { rows: capacity } = await db.query(`
+      SELECT public.check_staff_user_creation($1, 'entrenador', $1, 'remoto') AS status
+    `, [coachId]);
+    expect(capacity).toEqual([{ status: 'trainer_unavailable' }]);
 
     await db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [userId]);
     await db.exec('SET ROLE authenticated');

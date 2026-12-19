@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { provisionStaffUser } from '../../../lib/staffUserProvisioning';
 import { supabase } from '../../../lib/supabaseClient';
 import { Profile } from '../../../types/database.types';
 import { isRealEmailDomain } from '../../../lib/validations';
@@ -92,7 +92,7 @@ const RegisterClientModal: React.FC<RegisterClientModalProps> = ({
 
     const countRemotos = clientes.filter(c => c.modalidad === 'remoto' || !c.modalidad).length;
     const countPresenciales = clientes.filter(c => c.modalidad === 'presencial').length;
-    const modality = mode === 'crear' ? newModality : linkModality;
+    const modality = linkModality;
 
     if (plan === 'free') {
       if (modality === 'remoto' && countRemotos >= 1)
@@ -108,7 +108,7 @@ const RegisterClientModal: React.FC<RegisterClientModalProps> = ({
   };
 
   const resetAll = () => {
-    setNewEmail(''); setNewPassword(''); setNewName(''); setNewGoal(''); setNewModality('remoto');
+    setNewEmail(''); setNewPassword(''); setNewName(''); setNewGoal(''); setNewModality('remoto'); setNewSexo('masculino');
     setLinkEmail(''); setLinkModality('remoto'); setLinkPreview(null);
   };
 
@@ -153,52 +153,31 @@ const RegisterClientModal: React.FC<RegisterClientModalProps> = ({
   // ── Crear cuenta nueva ────────────────────────────────────────────────────
   const handleRegisterClient = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (registerLoading) return;
     setRegisterLoading(true);
     try {
-      if (!profile?.id) throw new Error('Sesión de entrenador no válida.');
-      await validatePlanLimits();
-
-      const isBypass = profile?.rol === 'admin';
-      if (!isBypass && !isRealEmailDomain(newEmail)) {
-        throw new Error('Por favor ingresa un correo electrónico real y válido (ej: usuario@gmail.com, usuario@hotmail.com). No se admiten correos temporales ni ficticios.');
-      }
-
-      const secondarySupabase = createClient(
-        import.meta.env.VITE_SUPABASE_URL || '',
-        import.meta.env.VITE_SUPABASE_ANON_KEY || '',
-        { auth: { persistSession: false } }
-      );
-
-      const { data: signUpData, error } = await secondarySupabase.auth.signUp({
-        email: newEmail.trim(),
+      const confirmation = await provisionStaffUser({
+        kind: 'athlete',
+        nombre: newName,
+        email: newEmail,
         password: newPassword,
-        options: {
-          data: {
-            nombre: newName.trim(),
-            rol: 'cliente',
-            objetivo: newGoal.trim(),
-            entrenador_id: profile?.id,
-            modalidad: newModality,
-            sexo: newSexo,
-          },
-        },
+        objetivo: newGoal,
+        modalidad: newModality,
+        sexo: newSexo,
       });
 
-      if (error) throw error;
-
-      if (signUpData?.user?.id) {
-        await supabase
-          .from('profiles')
-          .update({ modalidad: newModality, sexo: newSexo })
-          .eq('id', signUpData.user.id);
+      if (confirmation === 'requested') {
+        showToast(`Atleta ${newName.trim()} registrado. Debe confirmar su correo para ingresar.`, 'success');
+      } else if (confirmation === 'pending') {
+        showToast('Atleta registrado. No se pudo solicitar el correo de confirmación.', 'info');
+      } else {
+        showToast(`Atleta ${newName.trim()} registrado.`, 'success');
       }
-
-      showToast(`🎉 ¡Atleta ${newName} registrado con éxito!`, 'success');
       resetAll();
       onClose();
       fetchClientes(true);
-    } catch (err: any) {
-      showToast('Error al registrar: ' + err.message, 'error');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo registrar al atleta.', 'error');
     } finally {
       setRegisterLoading(false);
     }
@@ -300,7 +279,7 @@ const RegisterClientModal: React.FC<RegisterClientModalProps> = ({
             </div>
             <div>
               <label style={labelStyle}>CONTRASEÑA TEMPORAL</label>
-              <input type="password" required placeholder="Min. 6 caracteres" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={inputStyle} />
+              <input type="password" required minLength={6} placeholder="Min. 6 caracteres" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={inputStyle} />
             </div>
             <div>
               <label style={labelStyle}>OBJETIVO / FOCO PRINCIPAL</label>

@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { createClient } from '@supabase/supabase-js';
 import { useSupabase } from '../../context/SupabaseContext';
 import { supabase } from '../../lib/supabaseClient';
 import { Profile } from '../../types/database.types';
 import Toast from '../common/Toast';
-import { isRealEmailDomain } from '../../lib/validations';
+import { provisionStaffUser } from '../../lib/staffUserProvisioning';
 import { useConfirm } from '../../context/ConfirmDialogContext';
 import { useModalA11y } from '../../hooks/useModalA11y';
 
@@ -136,65 +135,32 @@ export const AdminDashboard: React.FC = () => {
     return { total: users.length, admins, trainers: trainersList, clients };
   }, [users]);
 
-  // handle registration using a secondary client instance (prevents admin logout)
   const handleCreateUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!createNombre || !createEmail || !createPassword) {
-      showToast('⚠️ Por favor completa los campos requeridos.', 'error');
-      return;
-    }
-
-    const isBypass = profile?.rol === 'admin' || profile?.email === 'jmanuel8.5@outlook.com';
-    if (!isBypass && !isRealEmailDomain(createEmail)) {
-      showToast('⚠️ Por favor ingresa un correo electrónico real y válido (ej: usuario@gmail.com, usuario@hotmail.com). No se admiten correos temporales ni ficticios.', 'error');
-      return;
-    }
+    if (creatingUser) return;
 
     setCreatingUser(true);
     try {
-      const secondarySupabase = createClient(
-        import.meta.env.VITE_SUPABASE_URL || '',
-        import.meta.env.VITE_SUPABASE_ANON_KEY || '',
-        {
-          auth: {
-            persistSession: false,
-          },
-        }
-      );
-
-      const { data, error } = await secondarySupabase.auth.signUp({
-        email: createEmail.trim(),
+      const confirmation = await provisionStaffUser({
+        kind: 'admin',
+        nombre: createNombre,
+        email: createEmail,
         password: createPassword,
-        options: {
-          data: {
-            nombre: createNombre.trim(),
-            rol: createRol,
-            vigencia_dias: parseInt(createVigencia, 10) || 28,
-            objetivo: createRol === 'cliente' ? createObjetivo.trim() : null,
-            entrenador_id: createRol === 'cliente' && createEntrenadorId ? createEntrenadorId : null,
-          },
-        },
+        rol: createRol,
+        vigencia_dias: Number(createVigencia),
+        objetivo: createRol === 'cliente' ? createObjetivo : undefined,
+        entrenador_id: createRol === 'cliente' ? createEntrenadorId : undefined,
+        whatsapp: createRol === 'entrenador' ? createWhatsapp : undefined,
+        instagram: createRol === 'entrenador' ? createInstagram : undefined,
       });
 
-      if (error) throw error;
-
-      if (createRol === 'entrenador' && data?.user?.id) {
-        const defaultMarca = {
-          nombre_display: createNombre.trim(),
-          color_primario: '#91b6a1',
-          color_secundario: '#0070a0',
-          tipografia: 'Inter' as const,
-          eslogan: '',
-          whatsapp: createWhatsapp.trim() || undefined,
-          instagram: createInstagram.trim() || undefined
-        };
-        await supabase
-          .from('profiles')
-          .update({ marca: defaultMarca })
-          .eq('id', data.user.id);
+      if (confirmation === 'requested') {
+        showToast(`Usuario "${createNombre.trim()}" creado. Debe confirmar su correo para ingresar.`, 'success');
+      } else if (confirmation === 'pending') {
+        showToast('Usuario creado. No se pudo solicitar el correo de confirmación.', 'info');
+      } else {
+        showToast(`Usuario "${createNombre.trim()}" creado.`, 'success');
       }
-
-      showToast(`🎉 Usuario "${createNombre}" creado correctamente.`, 'success');
       setCreateOpen(false);
 
       // Limpiar campos
@@ -210,9 +176,8 @@ export const AdminDashboard: React.FC = () => {
 
       // Recargar datos
       fetchUsers();
-    } catch (err: any) {
-      console.error('Error al crear usuario:', err);
-      showToast('Error al crear usuario: ' + err.message, 'error');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo completar el alta.', 'error');
     } finally {
       setCreatingUser(false);
     }
@@ -982,7 +947,7 @@ export const AdminDashboard: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={{ fontSize: '12px', color: '#a4b0a8', fontWeight: 700, fontFamily: "'Inter', sans-serif" }}>CONTRASEÑA TEMPORAL *</label>
                 <input
-                  type="password" required placeholder="Min. 6 caracteres"
+                  type="password" required minLength={6} placeholder="Min. 6 caracteres"
                   value={createPassword} onChange={(e) => setCreatePassword(e.target.value)}
                   style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: 'white', padding: '10px', fontSize: '13px' }}
                 />
